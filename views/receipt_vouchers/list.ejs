@@ -1,0 +1,22 @@
+<%- include('../layout/header') %>
+<div class="d-flex justify-content-end mb-3">
+  <a href="/receipt-vouchers/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> إذن إضافة جديد</a>
+</div>
+<div class="card-x">
+  <table class="table table-x mb-0">
+    <thead><tr><th>رقم الإذن</th><th>المورد</th><th>المخزن</th><th>التاريخ</th><th>نوع الدفع</th></tr></thead>
+    <tbody>
+      <% if (rows.length===0) { %><tr><td colspan="5" class="text-center text-muted py-4">لا توجد أذون إضافة</td></tr><% } %>
+      <% rows.forEach(v => { %>
+      <tr>
+        <td class="num"><%= v.voucher_no %></td>
+        <td><%= v.supplier_name %></td>
+        <td><%= v.warehouse_name %></td>
+        <td class="num"><%= v.voucher_date %></td>
+        <td><%= v.payment_type==='cash' ? 'كاش':'آجل' %></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

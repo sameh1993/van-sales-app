@@ -1,0 +1,36 @@
+<%- include('../layout/header') %>
+<% if (role === 'rep') { %>
+<div class="d-flex justify-content-end mb-3">
+  <a href="/visits/new" class="btn btn-brand px-3"><i class="fa-solid fa-location-dot ms-1"></i> زيارة جديدة</a>
+</div>
+<% } %>
+<div class="card-x">
+  <div class="table-responsive">
+  <table class="table table-x mb-0">
+    <thead><tr>
+      <th>رقم الزيارة</th><th>العميل</th><th>المندوب</th><th>التاريخ</th>
+      <th>فواتير</th><th>مرتجعات</th><th>الحالة</th><th></th>
+    </tr></thead>
+    <tbody>
+      <% if (rows.length === 0) { %><tr><td colspan="8" class="text-center text-muted py-4">لا توجد زيارات بعد</td></tr><% } %>
+      <% rows.forEach(v => { %>
+      <tr>
+        <td class="num"><%= v.visit_no %></td>
+        <td><%= v.customer_name %></td>
+        <td><%= v.rep_name %></td>
+        <td class="num"><%= v.visit_date %></td>
+        <td class="num"><%= v.invoice_count %></td>
+        <td class="num"><%= v.return_count %></td>
+        <td>
+          <span class="badge-status <%= v.status === 'open' ? 'badge-proposed' : (v.status === 'completed' ? 'badge-active' : 'badge-rejected') %>">
+            <%= v.status === 'open' ? 'مفتوحة' : (v.status === 'completed' ? 'مقفولة' : 'ملغاة') %>
+          </span>
+        </td>
+        <td><a href="/visits/<%= v.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

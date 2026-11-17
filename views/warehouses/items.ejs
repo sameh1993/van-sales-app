@@ -1,0 +1,39 @@
+<%- include('../layout/header') %>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h5 class="mb-1"><%= warehouse.name %></h5>
+    <div class="text-muted small">الكود: <%= warehouse.code %></div>
+  </div>
+  <a href="/warehouses" class="btn btn-brand-outline"><i class="fa-solid fa-arrow-right ms-1"></i> العودة للمخازن</a>
+</div>
+
+<div class="card-x">
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead>
+        <tr>
+          <th>الكود</th>
+          <th>اسم الصنف</th>
+          <th>الوحدة</th>
+          <th>الرصيد</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (items.length === 0) { %>
+          <tr><td colspan="4" class="text-center text-muted py-4">لا توجد أصناف لها رصيد في هذا المخزن</td></tr>
+        <% } %>
+        <% items.forEach(item => { %>
+          <tr>
+            <td><%= item.sku %></td>
+            <td><%= item.name %></td>
+            <td><%= item.unit %></td>
+            <td><span class="num"><%= Number(item.qty).toLocaleString('en-US') %></span></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<%- include('../layout/footer') %>

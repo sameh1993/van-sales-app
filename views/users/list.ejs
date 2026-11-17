@@ -1,0 +1,28 @@
+<%- include('../layout/header') %>
+<div class="d-flex justify-content-end mb-3">
+  <a href="/users/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> إضافة مستخدم</a>
+</div>
+<div class="card-x">
+  <table class="table table-x mb-0">
+    <thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th style="width:110px">إجراءات</th></tr></thead>
+    <tbody>
+      <% rows.forEach(u => {
+           const roleLabel = roles.find(r=>r.value===u.role);
+      %>
+      <tr>
+        <td><%= u.name %></td>
+        <td><%= u.username %></td>
+        <td><%= roleLabel ? roleLabel.label : u.role %></td>
+        <td><span class="badge-status <%= u.is_active ? 'badge-approved':'badge-rejected' %>"><%= u.is_active ? 'مفعل':'موقوف' %></span></td>
+        <td>
+          <a href="/users/<%= u.id %>/edit" class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-pen"></i></a>
+          <form method="POST" action="/users/<%= u.id %>?_method=DELETE" class="d-inline" onsubmit="return confirm('إيقاف المستخدم؟')">
+            <button class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-ban"></i></button>
+          </form>
+        </td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

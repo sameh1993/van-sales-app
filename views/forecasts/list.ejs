@@ -1,0 +1,25 @@
+<%- include('../layout/header') %>
+<% if (role === 'rep') { %>
+<div class="d-flex justify-content-end mb-3">
+  <a href="/forecasts/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> اقتراح فوركاست جديد</a>
+</div>
+<% } %>
+<div class="card-x">
+  <table class="table table-x mb-0">
+    <thead><tr><th>#</th><th>المندوب</th><th>تاريخ الجولة</th><th>الحالة</th><th></th></tr></thead>
+    <tbody>
+      <% if (rows.length===0) { %><tr><td colspan="5" class="text-center text-muted py-4">لا يوجد فوركاست</td></tr><% } %>
+      <% const statusLabels = {proposed:'بانتظار الاعتماد', approved:'معتمد', converted:'تحول لإذن صرف', rejected:'مرفوض'}; %>
+      <% rows.forEach(f => { %>
+      <tr>
+        <td class="num">#<%= f.id %></td>
+        <td><%= f.rep_name %></td>
+        <td class="num"><%= f.forecast_date %></td>
+        <td><span class="badge-status badge-<%= f.status %>"><%= statusLabels[f.status] %></span></td>
+        <td><a href="/forecasts/<%= f.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

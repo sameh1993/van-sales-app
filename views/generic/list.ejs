@@ -1,0 +1,51 @@
+<%- include('../layout/header') %>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div></div>
+  <a href="<%= routeBase %>/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> إضافة <%= singular %></a>
+</div>
+
+<div class="card-x">
+  <div class="table-responsive">
+  <table class="table table-x mb-0">
+    <thead>
+      <tr>
+        <% fields.forEach(f => { %><th><%= f.label %></th><% }) %>
+        <th style="width:110px;">إجراءات</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if (rows.length === 0) { %>
+        <tr><td colspan="<%= fields.length+1 %>" class="text-center text-muted py-4">لا توجد بيانات بعد</td></tr>
+      <% } %>
+      <% rows.forEach(row => { %>
+        <tr>
+          <% fields.forEach(f => { %>
+            <td>
+              <% if (f.type === 'select') {
+                   const opt = f.options.find(o => o.value == row[f.name]);
+              %><%= opt ? opt.label : (row[f.name] ?? '-') %>
+              <% } else if (f.numeric) { %>
+                <span class="num"><%= row[f.name] !== null ? Number(row[f.name]).toLocaleString('en-US') : '0' %></span>
+              <% } else { %>
+                <%= row[f.name] ?? '-' %>
+              <% } %>
+            </td>
+          <% }) %>
+          <td>
+            <% if (typeof rowActions !== 'undefined' && rowActions.includes('items') && routeBase === '/warehouses') { %>
+              <a href="<%= routeBase %>/<%= row.id %>/items" class="btn btn-sm btn-brand-outline" title="عرض الأصناف"><i class="fa-solid fa-boxes-stacked"></i> الأصناف</a>
+            <% } %>
+            <a href="<%= routeBase %>/<%= row.id %>/edit" class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-pen"></i></a>
+            <form method="POST" action="<%= routeBase %>/<%= row.id %>?_method=DELETE" class="d-inline" onsubmit="return confirm('تأكيد الحذف؟')">
+              <button class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<%- include('../layout/footer') %>

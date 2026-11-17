@@ -1,0 +1,35 @@
+<%- include('../layout/header') %>
+<div class="d-flex justify-content-end mb-3">
+  <a href="/invoices/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> فاتورة جديدة</a>
+</div>
+<div class="card-x">
+  <div class="table-responsive">
+  <table class="table table-x mb-0">
+    <thead><tr>
+      <th>رقم الفاتورة</th><th>العميل</th><th>نوع الدفع</th>
+      <th>قبل الخصم</th><th>الخصم</th><th>الصافي</th><th>العرض</th><th>الزيارة</th><th>الوقت</th>
+    </tr></thead>
+    <tbody>
+      <% if (rows.length===0) { %><tr><td colspan="9" class="text-center text-muted py-4">لا توجد فواتير اليوم بعد</td></tr><% } %>
+      <% rows.forEach(v => { %>
+      <tr>
+        <td class="num"><%= v.invoice_no %></td>
+        <td><%= v.customer_name %></td>
+        <td><span class="badge-status <%= v.payment_type==='cash'?'badge-approved':'badge-proposed' %>"><%= v.payment_type==='cash'?'كاش':'آجل' %></span></td>
+        <td class="num"><%= Number(v.subtotal).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+        <td class="num" style="color:var(--amber-dark);font-weight:700;">
+          <%= Number(v.discount_total) > 0 ? Number(v.discount_total).toLocaleString('en-US', {maximumFractionDigits:2}) : '—' %>
+        </td>
+        <td class="num fw-bold"><%= Number(v.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</td>
+        <td class="small"><%= v.promotion_name || '—' %></td>
+        <td class="num">
+          <% if (v.visit_id) { %><a href="/visits/<%= v.visit_id %>"><%= v.visit_no %></a><% } else { %>—<% } %>
+        </td>
+        <td class="num"><%= new Date(v.invoice_time).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}) %></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

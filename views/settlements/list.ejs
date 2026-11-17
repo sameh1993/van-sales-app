@@ -1,0 +1,25 @@
+<%- include('../layout/header') %>
+<% if (role==='rep') { %>
+<div class="d-flex justify-content-end mb-3">
+  <a href="/settlements/new" class="btn btn-brand px-3"><i class="fa-solid fa-scale-balanced ms-1"></i> تسوية جديدة</a>
+</div>
+<% } %>
+<div class="card-x">
+  <table class="table table-x mb-0">
+    <thead><tr><th>#</th><th>المندوب</th><th>إذن الصرف</th><th>التاريخ</th><th>الحالة</th><th></th></tr></thead>
+    <tbody>
+      <% if (rows.length===0) { %><tr><td colspan="6" class="text-center text-muted py-4">لا توجد تسويات</td></tr><% } %>
+      <% rows.forEach(s => { %>
+      <tr>
+        <td class="num">#<%= s.id %></td>
+        <td><%= s.rep_name %></td>
+        <td class="num"><%= s.voucher_no %></td>
+        <td class="num"><%= s.settlement_date %></td>
+        <td><span class="badge-status badge-<%= s.status %>"><%= s.status==='closed'?'مغلقة':'مفتوحة' %></span></td>
+        <td><a href="/settlements/<%= s.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

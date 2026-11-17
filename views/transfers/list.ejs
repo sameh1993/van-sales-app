@@ -1,0 +1,24 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h5 class="mb-0">التحويلات بين المخازن</h5>
+    <a href="/transfers/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> تحويل جديد</a>
+  </div>
+  <table class="table table-x mb-0">
+    <thead><tr><th>رقم التحويل</th><th>من</th><th>إلى</th><th>التاريخ</th><th>الحالة</th><th>أنشأه</th></tr></thead>
+    <tbody>
+      <% if (rows.length === 0) { %><tr><td colspan="6" class="text-center text-muted py-4">لا توجد تحويلات بعد</td></tr><% } %>
+      <% rows.forEach(r => { %>
+      <tr>
+        <td class="num"><%= r.voucher_no %></td>
+        <td><%= r.from_name %></td>
+        <td><%= r.to_name %></td>
+        <td class="num"><%= r.voucher_date %></td>
+        <td><span class="badge-status badge-<%= r.status %>"><%= r.status === 'completed' ? 'مكتمل' : 'معلق' %></span></td>
+        <td class="small"><%= r.created_by_name %></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

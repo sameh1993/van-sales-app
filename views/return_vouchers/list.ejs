@@ -1,0 +1,25 @@
+<%- include('../layout/header') %>
+<div class="d-flex justify-content-end mb-3">
+  <a href="/return-vouchers/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> مرتجع جديد</a>
+</div>
+<div class="card-x">
+  <table class="table table-x mb-0">
+    <thead><tr><th>رقم الإذن</th><th>المخزن</th><th>النوع</th><th>المصير</th><th>المورد</th><th>التاريخ</th></tr></thead>
+    <tbody>
+      <% if (rows.length===0) { %><tr><td colspan="6" class="text-center text-muted py-4">لا توجد مرتجعات</td></tr><% } %>
+      <% const typeLabels = {expired:'اكسبير', quality:'جودة', production_defect:'عيب إنتاج'}; %>
+      <% const dispLabels = {written_off:'خسارة (شطب)', returned_to_supplier:'يرجع للمورد'}; %>
+      <% rows.forEach(v => { %>
+      <tr>
+        <td class="num"><%= v.voucher_no %></td>
+        <td><%= v.warehouse_name %></td>
+        <td><span class="badge-status <%= v.return_type==='production_defect'?'badge-approved':'badge-rejected' %>"><%= typeLabels[v.return_type] %></span></td>
+        <td><%= dispLabels[v.disposition] %></td>
+        <td><%= v.supplier_name || '-' %></td>
+        <td class="num"><%= v.voucher_date %></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

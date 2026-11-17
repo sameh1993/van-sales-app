@@ -1,0 +1,75 @@
+<%- include('../layout/header') %>
+
+<% if (role === 'rep') { %>
+  <div class="row g-3 mb-3">
+    <div class="col-6 col-md-4">
+      <div class="stat-card"><i class="fa-solid fa-file-invoice mb-2 fs-4"></i>
+        <div class="v num"><%= stats.todaySalesCount %></div>
+        <div class="l">فواتير اليوم</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4">
+      <div class="stat-card"><i class="fa-solid fa-sack-dollar mb-2 fs-4"></i>
+        <div class="v num"><%= Number(stats.todaySalesTotal).toLocaleString('en-US') %></div>
+        <div class="l">إجمالي مبيعات اليوم (ج.م)</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4">
+      <div class="stat-card"><i class="fa-solid fa-vault mb-2 fs-4"></i>
+        <div class="v num"><%= Number(stats.treasuryBalance).toLocaleString('en-US', {maximumFractionDigits:2}) %></div>
+        <div class="l">رصيد خزنتك (ج.م)</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card-x">
+    <h5><i class="fa-solid fa-boxes-stacked ms-1"></i> بضاعة مخزنك الحالية</h5>
+    <table class="table table-x mb-0">
+      <thead><tr><th>الصنف</th><th>الكمية المتبقية</th></tr></thead>
+      <tbody>
+        <% if (stats.custody.length === 0) { %>
+          <tr><td colspan="2" class="text-center text-muted py-3">لا توجد بضاعة في مخزنك حالياً</td></tr>
+        <% } %>
+        <% stats.custody.forEach(c => { %>
+          <tr><td><%= c.name %></td><td class="num"><%= c.qty %></td></tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="d-flex gap-2 mt-3">
+    <a href="/invoices/new" class="btn btn-brand px-4"><i class="fa-solid fa-plus ms-1"></i> فاتورة جديدة</a>
+    <a href="/settlements/new" class="btn btn-brand-outline px-4">تسوية اليوم</a>
+    <a href="/cash-remittances/new" class="btn btn-brand-outline px-4">توريد نقدية</a>
+  </div>
+
+<% } else { %>
+  <div class="row g-3 mb-3">
+    <div class="col-6 col-md-3">
+      <div class="stat-card"><i class="fa-solid fa-file-invoice mb-2 fs-4"></i>
+        <div class="v num"><%= stats.todaySalesCount %></div><div class="l">فواتير اليوم</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="stat-card"><i class="fa-solid fa-sack-dollar mb-2 fs-4"></i>
+        <div class="v num"><%= Number(stats.todaySalesTotal).toLocaleString('en-US') %></div><div class="l">مبيعات اليوم (ج.م)</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="stat-card"><i class="fa-solid fa-chart-line mb-2 fs-4"></i>
+        <div class="v num"><%= stats.pendingForecast %></div><div class="l">فوركاست بانتظار الاعتماد</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="stat-card"><i class="fa-solid fa-scale-balanced mb-2 fs-4"></i>
+        <div class="v num"><%= stats.openSettlements %></div><div class="l">تسويات مفتوحة</div>
+      </div>
+    </div>
+  </div>
+  <div class="card-x">
+    <h5><i class="fa-solid fa-users ms-1"></i> إجمالي أرصدة العملاء (آجل مستحق)</h5>
+    <div class="v num" style="font-size:28px;color:var(--red);"><%= Number(stats.custBalance).toLocaleString('en-US') %> ج.م</div>
+  </div>
+<% } %>
+
+<%- include('../layout/footer') %>

@@ -1,0 +1,74 @@
+<%- include('../layout/header') %>
+<div class="row g-3 mb-3">
+  <div class="col-md-4">
+    <div class="stat-card">
+      <div class="l">الرصيد الحالي</div>
+      <div class="v num"><%= Number(treasury.balance).toLocaleString('en-US', {maximumFractionDigits:2}) %></div>
+      <div class="l">ج.م</div>
+    </div>
+  </div>
+  <div class="col-md-8">
+    <div class="card-x h-100">
+      <h5 class="mb-1"><%= treasury.name %></h5>
+      <div class="text-muted small">
+        الكود: <span class="num"><%= treasury.code %></span> ·
+        النوع: <%= treasury.type === 'main' ? 'رئيسية' : 'مندوب' %>
+        <%= treasury.rep_name ? ' · ' + treasury.rep_name : '' %>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card-x">
+  <h5><i class="fa-solid fa-lock ms-1"></i> إقفال يومي</h5>
+  <form method="POST" action="/treasuries/<%= treasury.id %>/close" class="row g-2 align-items-end">
+    <div class="col-md-4">
+      <label class="form-label">تاريخ الإقفال</label>
+      <input type="date" name="closing_date" class="form-control" value="<%= today %>" required>
+    </div>
+    <div class="col-md-4">
+      <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> إقفال اليوم</button>
+    </div>
+  </form>
+</div>
+
+<div class="card-x">
+  <h5>الإقفالات اليومية</h5>
+  <table class="table table-x mb-0">
+    <thead><tr><th>التاريخ</th><th>افتتاحي</th><th>محصّل</th><th>مدفوع/موّرد</th><th>ختامي</th></tr></thead>
+    <tbody>
+      <% if (closings.length === 0) { %><tr><td colspan="5" class="text-center text-muted py-3">لا توجد إقفالات بعد</td></tr><% } %>
+      <% closings.forEach(c => { %>
+      <tr>
+        <td class="num"><%= c.closing_date %></td>
+        <td class="num"><%= Number(c.opening_balance).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+        <td class="num" style="color:var(--green)"><%= Number(c.total_collected).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+        <td class="num" style="color:var(--red)"><%= Number(c.total_paid_out).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+        <td class="num fw-bold"><%= Number(c.closing_balance).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+
+<div class="card-x">
+  <h5>حركات الخزنة</h5>
+  <table class="table table-x mb-0">
+    <thead><tr><th>التاريخ</th><th>النوع</th><th>من</th><th>إلى</th><th>المبلغ</th><th>البيان</th></tr></thead>
+    <tbody>
+      <% if (transactions.length === 0) { %><tr><td colspan="6" class="text-center text-muted py-3">لا توجد حركات بعد</td></tr><% } %>
+      <% const typeLabels = {opening:'رصيد افتتاحي',sale_cash:'بيع كاش',collection:'تحصيل آجل',remittance:'توريد',expense:'مصروف',settlement_variance:'فرق جرد',adjustment:'تسوية'}; %>
+      <% transactions.forEach(t => { %>
+      <tr>
+        <td class="num"><%= t.transaction_date %></td>
+        <td><%= typeLabels[t.transaction_type] || t.transaction_type %></td>
+        <td class="small"><%= t.from_name || '—' %></td>
+        <td class="small"><%= t.to_name || '—' %></td>
+        <td class="num fw-bold"><%= Number(t.amount).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+        <td class="small"><%= t.description || '' %></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

@@ -1,0 +1,21 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <h5>تسوية #<%= s.id %> - <%= s.rep_name %></h5>
+  <div class="text-muted small mb-3">إذن الصرف: <%= s.voucher_no %> | التاريخ: <%= s.settlement_date %></div>
+  <table class="table table-x">
+    <thead><tr><th>الصنف</th><th>متوقع</th><th>فعلي</th><th>الفرق</th></tr></thead>
+    <tbody>
+      <% items.forEach(it => { %>
+      <tr>
+        <td><%= it.name %></td><td class="num"><%= it.expected_qty %></td><td class="num"><%= it.actual_qty %></td>
+        <td class="num" style="color:<%= it.variance_qty==0 ? 'var(--muted)' : (it.variance_qty<0 ? 'var(--red)':'var(--green)') %>"><%= it.variance_qty %></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  <div class="row g-3 mt-2">
+    <div class="col-6"><div class="stat-card"><div class="l">المتوقع نقدياً</div><div class="v num"><%= Number(s.expected_amount).toLocaleString('en-US') %></div></div></div>
+    <div class="col-6"><div class="stat-card"><div class="l">الموّرد فعلياً</div><div class="v num"><%= Number(s.remitted_amount).toLocaleString('en-US') %></div></div></div>
+  </div>
+</div>
+<%- include('../layout/footer') %>

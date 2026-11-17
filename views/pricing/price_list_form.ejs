@@ -1,0 +1,65 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:620px;">
+  <h5><%= priceList ? 'تعديل شريحة ' + priceList.name : 'إضافة شريحة سعر' %></h5>
+  <form method="POST" action="<%= priceList ? '/price-lists/' + priceList.id : '/price-lists' %>">
+    <div class="mb-3">
+      <label class="form-label">اسم الشريحة</label>
+      <input type="text" name="name" class="form-control" required
+             value="<%= priceList ? priceList.name : '' %>" placeholder="مثال: جملة">
+    </div>
+    <div class="mb-3">
+      <label class="form-label">الكود</label>
+      <input type="text" name="code" class="form-control num" required
+             value="<%= priceList ? priceList.code : '' %>" placeholder="wholesale">
+      <div class="form-text">حروف إنجليزية صغيرة بدون مسافات، وميصحش يتكرر.</div>
+    </div>
+    <div class="form-check mb-2">
+      <input type="checkbox" class="form-check-input" name="is_default" id="isDefault" value="1"
+             <%= priceList && priceList.is_default ? 'checked' : '' %>>
+      <label class="form-check-label" for="isDefault">الشريحة الافتراضية (للعملاء اللي من غير شريحة)</label>
+    </div>
+    <% if (priceList) { %>
+    <div class="form-check mb-3">
+      <input type="checkbox" class="form-check-input" name="is_active" id="isActive" value="1"
+             <%= priceList.is_active ? 'checked' : '' %>>
+      <label class="form-check-label" for="isActive">مفعّلة</label>
+    </div>
+    <% } %>
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ</button>
+    <a href="/price-lists" class="btn btn-outline-secondary px-4">رجوع</a>
+  </form>
+</div>
+
+<% if (priceList) { %>
+<div class="card-x">
+  <h5><i class="fa-solid fa-tags ms-1"></i> أسعار الأصناف في الشريحة</h5>
+  <form method="POST" action="/price-lists/<%= priceList.id %>/prices">
+    <div class="table-responsive">
+    <table class="table table-x mb-3">
+      <thead><tr><th>الصنف</th><th>الكود</th><th style="width:180px;">السعر في الشريحة</th></tr></thead>
+      <tbody>
+        <% if (items.length === 0) { %><tr><td colspan="3" class="text-center text-muted py-4">لا توجد أصناف مفعّلة</td></tr><% } %>
+        <% items.forEach(i => { %>
+        <tr>
+          <td class="fw-bold"><%= i.name %></td>
+          <td class="num"><%= i.sku %></td>
+          <td>
+            <input type="number" step="0.0001" min="0" class="form-control num"
+                   name="price_<%= i.id %>"
+                   value="<%= prices[i.id] !== undefined ? prices[i.id] : '' %>"
+                   placeholder="<%= i.sale_price %>">
+          </td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+    </div>
+    <div class="alert alert-info py-2 small" style="font-size:12px;">
+      <i class="fa-solid fa-circle-info ms-1"></i>
+      لو سيبت سعر الصنف فاضي، الفاتورة هتستخدم سعر الصنف الافتراضي.
+    </div>
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-floppy-disk ms-1"></i> حفظ الأسعار</button>
+  </form>
+</div>
+<% } %>
+<%- include('../layout/footer') %>

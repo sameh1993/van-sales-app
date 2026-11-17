@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title><%= typeof title !== 'undefined' ? title : 'نظام المناديب' %></title>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/5.3.2/css/bootstrap.rtl.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="app-shell">
+  <div class="sidebar" id="sidebar">
+    <div class="brand"><i class="fa-solid fa-truck-fast"></i> نظام المناديب</div>
+
+    <a href="/dashboard" class="<%= active==='dashboard'?'active':'' %>"><i class="fa-solid fa-gauge"></i> الرئيسية</a>
+
+    <% if (['admin','warehouse_manager','sales_manager'].includes(currentUser.role)) { %>
+    <div class="section-label">الفوركاست</div>
+    <a href="/forecasts" class="<%= active==='forecasts'?'active':'' %>"><i class="fa-solid fa-chart-line"></i> الفوركاست</a>
+    <% } %>
+
+    <% if (['admin','warehouse_manager','warehouse_keeper'].includes(currentUser.role)) { %>
+    <a href="/issue-vouchers" class="<%= active==='issue_vouchers'?'active':'' %>"><i class="fa-solid fa-dolly"></i> أذون الصرف</a>
+    <% } %>
+
+    <% if (currentUser.role === 'rep') { %>
+    <div class="section-label">شغلي اليومي</div>
+    <a href="/forecasts" class="<%= active==='forecasts'?'active':'' %>"><i class="fa-solid fa-chart-line"></i> الفوركاست</a>
+    <a href="/visits" class="<%= active==='visits'?'active':'' %>"><i class="fa-solid fa-location-dot"></i> زيارات العملاء</a>
+    <a href="/invoices" class="<%= active==='invoices'?'active':'' %>"><i class="fa-solid fa-file-invoice"></i> فاتورة بيع</a>
+    <a href="/invoice-returns" class="<%= active==='invoice_returns'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> مرتجعات العملاء</a>
+    <a href="/settlements" class="<%= active==='settlements'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> التسوية اليومية</a>
+    <a href="/cash-remittances" class="<%= active==='cash_remittances'?'active':'' %>"><i class="fa-solid fa-sack-dollar"></i> توريد نقدية</a>
+    <a href="/treasuries" class="<%= active==='treasuries'?'active':'' %>"><i class="fa-solid fa-vault"></i> خزنتي</a>
+    <% } %>
+
+    <% if (['admin','warehouse_keeper','warehouse_manager'].includes(currentUser.role)) { %>
+    <div class="section-label">المخزن</div>
+    <a href="/issue-vouchers" class="<%= active==='issue_vouchers'?'active':'' %>"><i class="fa-solid fa-dolly"></i> أذون الصرف</a>
+    <a href="/receipt-vouchers" class="<%= active==='receipt_vouchers'?'active':'' %>"><i class="fa-solid fa-truck-ramp-box"></i> أذون الإضافة</a>
+    <a href="/return-vouchers" class="<%= active==='return_vouchers'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> المرتجعات</a>
+    <a href="/transfers" class="<%= active==='transfers'?'active':'' %>"><i class="fa-solid fa-right-left"></i> تحويلات المخازن</a>
+    <a href="/settlements" class="<%= active==='settlements'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> تسويات المناديب</a>
+    <% } %>
+
+    <% if (['admin','accountant','sales_manager'].includes(currentUser.role)) { %>
+    <div class="section-label">المحاسبة</div>
+    <a href="/cash-remittances" class="<%= active==='cash_remittances'?'active':'' %>"><i class="fa-solid fa-sack-dollar"></i> التوريدات النقدية</a>
+    <a href="/treasuries" class="<%= active==='treasuries'?'active':'' %>"><i class="fa-solid fa-vault"></i> الخزائن</a>
+    <a href="/invoice-returns" class="<%= active==='invoice_returns'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> مرتجعات العملاء</a>
+    <a href="/customers" class="<%= active==='customers'?'active':'' %>"><i class="fa-solid fa-users"></i> أرصدة العملاء</a>
+    <a href="/suppliers" class="<%= active==='suppliers'?'active':'' %>"><i class="fa-solid fa-truck-field"></i> الموردين</a>
+    <% } %>
+
+    <div class="section-label">التقارير</div>
+    <a href="/reports" class="<%= active==='reports'?'active':'' %>"><i class="fa-solid fa-chart-pie"></i> التقارير</a>
+
+    <% if (['admin'].includes(currentUser.role)) { %>
+    <div class="section-label">الإعدادات</div>
+    <a href="/warehouses" class="<%= active==='warehouses'?'active':'' %>"><i class="fa-solid fa-warehouse"></i> المخازن</a>
+    <a href="/items" class="<%= active==='items'?'active':'' %>"><i class="fa-solid fa-boxes-stacked"></i> الأصناف</a>
+    <a href="/customers" class="<%= active==='customers'?'active':'' %>"><i class="fa-solid fa-users"></i> العملاء</a>
+    <a href="/suppliers" class="<%= active==='suppliers'?'active':'' %>"><i class="fa-solid fa-truck-field"></i> الموردين</a>
+    <a href="/users" class="<%= active==='users'?'active':'' %>"><i class="fa-solid fa-user-gear"></i> المستخدمين</a>
+
+    <div class="section-label">التسعير والعروض</div>
+    <a href="/price-lists" class="<%= active==='price_lists'?'active':'' %>"><i class="fa-solid fa-tags"></i> شرائح الأسعار</a>
+    <a href="/promotions" class="<%= active==='promotions'?'active':'' %>"><i class="fa-solid fa-percent"></i> العروض</a>
+    <% } %>
+  </div>
+
+  <div class="main-content">
+    <div class="topbar">
+      <button class="btn btn-sm d-md-none" onclick="document.getElementById('sidebar').classList.toggle('open')"><i class="fa-solid fa-bars"></i></button>
+      <h1 class="h6 mb-0 fw-bold"><%= typeof pageTitle !== 'undefined' ? pageTitle : '' %></h1>
+      <div class="user-chip">
+        <div class="text-end d-none d-sm-block">
+          <div class="small fw-bold"><%= currentUser.name %></div>
+          <div class="small text-muted" style="font-size:11px;"><%= currentUser.role %></div>
+        </div>
+        <div class="avatar"><%= currentUser.name.substring(0,2) %></div>
+        <form method="POST" action="/logout" class="d-inline">
+          <button class="btn btn-sm btn-outline-secondary" title="خروج"><i class="fa-solid fa-right-from-bracket"></i></button>
+        </form>
+      </div>
+    </div>
+    <div class="page-body">
+      <% const flashErr = typeof messages !== 'undefined' ? messages.error : []; %>
+      <% const flashOk = typeof messages !== 'undefined' ? messages.success : []; %>
+      <% if (flashErr && flashErr.length) { %><div class="alert alert-danger py-2 small"><%= flashErr[0] %></div><% } %>
+      <% if (flashOk && flashOk.length) { %><div class="alert alert-success py-2 small"><%= flashOk[0] %></div><% } %>

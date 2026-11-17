@@ -1,0 +1,21 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <h5>إذن صرف <%= voucher.voucher_no %></h5>
+  <div class="text-muted small mb-3">المندوب: <%= voucher.rep_name %> | من المخزن: <%= voucher.warehouse_name %> | إلى: <%= voucher.to_warehouse_name || 'مخزن المندوب' %> | التاريخ: <%= voucher.voucher_date %></div>
+  <% const st = {draft:'مسودة', issued:'مصروف', settled:'مُسوّى'}; %>
+  <span class="badge-status badge-<%= voucher.status %> mb-3 d-inline-block"><%= st[voucher.status] %></span>
+
+  <table class="table table-x">
+    <thead><tr><th>الصنف</th><th>الكمية</th></tr></thead>
+    <tbody>
+      <% items.forEach(it => { %><tr><td><%= it.name %></td><td class="num"><%= it.qty %></td></tr><% }) %>
+    </tbody>
+  </table>
+
+  <% if (voucher.status === 'draft') { %>
+  <form method="POST" action="/issue-vouchers/<%= voucher.id %>/issue" onsubmit="return confirm('تأكيد صرف البضاعة من المخزن؟')">
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> اعتماد وصرف البضاعة</button>
+  </form>
+  <% } %>
+</div>
+<%- include('../layout/footer') %>

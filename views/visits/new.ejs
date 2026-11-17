@@ -1,0 +1,39 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:680px;">
+  <h5><i class="fa-solid fa-location-dot ms-1"></i> فتح زيارة جديدة</h5>
+  <div class="alert alert-info py-2 small" style="font-size:12px;">
+    <i class="fa-solid fa-circle-info ms-1"></i>
+    الزيارة بتربط الفاتورة والمرتجع اللي بيحصلوا عند العميل. لو فيه زيارة مفتوحة لنفس العميل
+    النهاردة هنستخدمها بدل ما نفتح واحدة جديدة.
+  </div>
+
+  <% if (openVisits.length > 0) { %>
+  <div class="alert alert-warning py-2 small" style="font-size:12px;">
+    عندك <%= openVisits.length %> زيارة مفتوحة:
+    <% openVisits.slice(0, 5).forEach(v => { %>
+      <a href="/visits/<%= v.id %>" class="ms-1"><%= v.visit_no %> - <%= v.customer_name %></a>
+    <% }) %>
+  </div>
+  <% } %>
+
+  <form method="POST" action="/visits">
+    <div class="mb-3">
+      <label class="form-label">العميل</label>
+      <select name="customer_id" class="form-select" required>
+        <option value="">اختر العميل...</option>
+        <% customers.forEach(c => { %><option value="<%= c.id %>"><%= c.name %></option><% }) %>
+      </select>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">تاريخ الزيارة</label>
+      <input type="date" name="visit_date" class="form-control" value="<%= today %>" required>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">ملاحظات (اختياري)</label>
+      <input type="text" name="notes" class="form-control" maxlength="255" placeholder="مثال: زيارة تحصيل">
+    </div>
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> فتح الزيارة</button>
+    <a href="/visits" class="btn btn-outline-secondary px-4">إلغاء</a>
+  </form>
+</div>
+<%- include('../layout/footer') %>

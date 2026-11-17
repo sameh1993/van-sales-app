@@ -1,0 +1,39 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h5 class="mb-0">التوريدات النقدية</h5>
+    <% if (role === 'rep') { %>
+    <a href="/cash-remittances/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> توريد جديد</a>
+    <% } %>
+  </div>
+  <table class="table table-x mb-0">
+    <thead><tr>
+      <th>رقم الإذن</th><th>المندوب</th><th>التاريخ</th>
+      <th>رصيد قبل التوريد</th><th>المبلغ الموّرد</th><th>المتبقي</th><th>الحالة</th><th>المستلم</th><th></th>
+    </tr></thead>
+    <tbody>
+      <% if (rows.length===0) { %><tr><td colspan="9" class="text-center text-muted py-4">لا توجد توريدات نقدية بعد</td></tr><% } %>
+      <% const st = {pending:'بانتظار التأكيد', matched:'مطابق', partial:'توريد جزئي', shortage:'عجز', excess:'زيادة'}; %>
+      <% rows.forEach(v => { %>
+      <tr>
+        <td class="num"><%= v.voucher_no %></td>
+        <td><%= v.rep_name %></td>
+        <td class="num"><%= v.remittance_date %></td>
+        <td class="num"><%= Number(v.expected_amount).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+        <td class="num fw-bold"><%= Number(v.remitted_amount).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+        <td class="num"><%= Number(v.variance).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+        <td><span class="badge-status badge-<%= v.status %>"><%= st[v.status] || v.status %></span></td>
+        <td class="small"><%= v.received_name || '—' %></td>
+        <td>
+          <% if (v.status === 'pending' && ['admin','accountant'].includes(role)) { %>
+          <form method="POST" action="/cash-remittances/<%= v.id %>/confirm" onsubmit="return confirm('تأكيد استلام النقدية؟')">
+            <button class="btn btn-sm btn-brand">تأكيد الاستلام</button>
+          </form>
+          <% } %>
+        </td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

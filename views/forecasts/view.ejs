@@ -1,0 +1,44 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <h5>فوركاست #<%= forecast.id %> - <%= forecast.rep_name %></h5>
+  <div class="text-muted small mb-3">تاريخ الجولة: <%= forecast.forecast_date %> | مخزن المندوب: <%= forecast.warehouse_name %></div>
+
+  <% const statusLabels = {proposed:'بانتظار الاعتماد', approved:'معتمد', converted:'تحول لإذن صرف', rejected:'مرفوض'}; %>
+  <span class="badge-status badge-<%= forecast.status %> mb-3 d-inline-block"><%= statusLabels[forecast.status] %></span>
+
+  <% if (forecast.status === 'proposed' && ['admin','warehouse_manager'].includes(role)) { %>
+  <form method="POST" action="/forecasts/<%= forecast.id %>/approve">
+    <table class="table table-x">
+      <thead><tr><th>الصنف</th><th>المقترح</th><th>المرحّل</th><th>إجمالي المطلوب</th><th style="width:160px">الكمية المعتمدة</th></tr></thead>
+      <tbody>
+        <% items.forEach(it => { const total = Number(it.proposed_qty) + Number(it.carried_qty || 0); %>
+        <tr>
+          <td><%= it.name %><input type="hidden" name="item_id" value="<%= it.item_id %>"></td>
+          <td class="num"><%= it.proposed_qty %></td>
+          <td class="num text-muted"><%= it.carried_qty || 0 %></td>
+          <td class="num fw-bold"><%= total %></td>
+          <td><input type="number" name="approved_qty" class="form-control" value="<%= total %>" min="0"></td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> اعتماد وتحويل لإذن صرف</button>
+    <button formaction="/forecasts/<%= forecast.id %>/reject" class="btn btn-outline-danger px-4">رفض</button>
+  </form>
+  <% } else { %>
+  <table class="table table-x">
+    <thead><tr><th>الصنف</th><th>المقترح</th><th>المرحّل</th><th>المعتمد</th></tr></thead>
+    <tbody>
+      <% items.forEach(it => { %>
+      <tr><td><%= it.name %></td><td class="num"><%= it.proposed_qty %></td>
+        <td class="num text-muted"><%= it.carried_qty || 0 %></td>
+        <td class="num"><%= it.approved_qty ?? '-' %></td></tr>
+      <% }) %>
+    </tbody>
+  </table>
+  <% if (forecast.converted_issue_voucher_id) { %>
+    <a href="/issue-vouchers/<%= forecast.converted_issue_voucher_id %>" class="btn btn-brand-outline">عرض إذن الصرف المرتبط</a>
+  <% } %>
+  <% } %>
+</div>
+<%- include('../layout/footer') %>

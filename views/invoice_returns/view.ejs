@@ -1,0 +1,57 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+    <div>
+      <h5 class="mb-1"><i class="fa-solid fa-rotate-left ms-1"></i> <%= doc.return_no %></h5>
+      <div class="text-muted small">
+        الفاتورة الأصلية: <strong class="num"><%= doc.invoice_no %></strong> ·
+        العميل: <strong><%= doc.customer_name %></strong> ·
+        المندوب: <strong><%= doc.rep_name %></strong>
+      </div>
+      <div class="text-muted small mt-1">
+        الزيارة:
+        <% if (doc.visit_id) { %>
+          <a href="/visits/<%= doc.visit_id %>" class="num"><%= doc.visit_no %></a>
+        <% } else { %>—<% } %>
+        · التاريخ: <span class="num"><%= doc.return_date %></span>
+      </div>
+      <% if (doc.notes) { %><div class="text-muted small mt-1">ملاحظات: <%= doc.notes %></div><% } %>
+    </div>
+    <div class="text-end">
+      <span class="badge-status <%= doc.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>">
+        <%= doc.refund_type === 'cash' ? 'رد كاش من الخزنة' : 'خصم من رصيد العميل' %>
+      </span>
+      <div class="mt-2">
+        <span class="badge-status <%= doc.status === 'active' ? 'badge-active' : 'badge-rejected' %>">
+          <%= doc.status === 'active' ? 'نشط' : 'ملغي' %>
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card-x">
+  <h5><i class="fa-solid fa-boxes-stacked ms-1"></i> الأصناف المرتجعة</h5>
+  <div class="table-responsive">
+  <table class="table table-x mb-0">
+    <thead><tr><th>الصنف</th><th>الكمية</th><th>صافي سعر الوحدة</th><th>الإجمالي</th></tr></thead>
+    <tbody>
+      <% items.forEach(it => { %>
+      <tr>
+        <td><%= it.name %></td>
+        <td class="num"><%= Number(it.qty) %></td>
+        <td class="num"><%= Number(it.unit_price).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+        <td class="num fw-bold"><%= Number(it.line_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</td>
+      </tr>
+      <% }) %>
+    </tbody>
+    <tfoot>
+      <tr>
+        <th colspan="3" class="text-start">إجمالي المرتجع</th>
+        <th class="num"><%= Number(doc.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</th>
+      </tr>
+    </tfoot>
+  </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

@@ -1,0 +1,40 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:560px;">
+  <h5><%= item ? 'تعديل' : 'إضافة' %> مستخدم</h5>
+  <form method="POST" action="<%= item ? '/users/'+item.id+'?_method=PUT' : '/users' %>">
+    <div class="mb-3"><label class="form-label">الاسم بالكامل</label>
+      <input type="text" name="name" class="form-control" value="<%= item ? item.name : '' %>" required></div>
+    <div class="mb-3"><label class="form-label">رقم الموبايل</label>
+      <input type="text" name="phone" class="form-control" value="<%= item ? (item.phone||'') : '' %>"></div>
+    <div class="mb-3"><label class="form-label">اسم المستخدم (Username)</label>
+      <input type="text" name="username" class="form-control" value="<%= item ? item.username : '' %>" required></div>
+    <% if (!item) { %>
+    <div class="mb-3"><label class="form-label">كلمة المرور</label>
+      <input type="password" name="password" class="form-control" autocomplete="new-password" minlength="6" required>
+      <div class="form-text">أدخل كلمة مرور من 6 أحرف على الأقل.</div>
+    </div>
+    <% } %>
+    <div class="mb-3"><label class="form-label">الدور</label>
+      <select name="role" class="form-select" id="roleSelect" required>
+        <% roles.forEach(r => { %><option value="<%= r.value %>" <%= item && item.role===r.value ? 'selected':'' %>><%= r.label %></option><% }) %>
+      </select>
+    </div>
+    <% if (!item) { %>
+    <div class="alert alert-info py-2 small" style="font-size:12px;">
+      <i class="fa-solid fa-circle-info ms-1"></i>
+      لو الدور "مندوب"، النظام هيعمل له مخزن وخزنة خاصة تلقائياً.
+    </div>
+    <div class="mb-3"><label class="form-label">المنطقة (اختياري)</label>
+      <input type="text" name="region" class="form-control"></div>
+    <% } %>
+    <% if (item) { %>
+    <div class="form-check mb-3">
+      <input type="checkbox" name="is_active" class="form-check-input" id="isActive" <%= item.is_active ? 'checked':'' %>>
+      <label class="form-check-label" for="isActive">مفعل</label>
+    </div>
+    <% } %>
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ</button>
+    <a href="/users" class="btn btn-outline-secondary px-4">إلغاء</a>
+  </form>
+</div>
+<%- include('../layout/footer') %>

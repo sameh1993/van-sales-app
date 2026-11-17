@@ -1,0 +1,53 @@
+/**
+ * مخازن + رصيد المخزن اللحظي (قراءة).
+ * ملاحظة: الكتابة على المخزون بتمر على services/stockService.js
+ */
+const { db } = require('./base');
+
+async function findById(id, conn) {
+  const [rows] = await db(conn).query(
+    'SELECT id, name, code, type FROM warehouses WHERE id = ?',
+    [id]
+  );
+  return rows[0] || null;
+}
+
+async function findAll(conn) {
+  const [rows] = await db(conn).query('SELECT * FROM warehouses ORDER BY type, name');
+  return rows;
+}
+
+async function findActive(conn) {
+  const [rows] = await db(conn).query('SELECT * FROM warehouses WHERE is_active = 1 ORDER BY type, name');
+  return rows;
+}
+
+/** المخزن الرئيسي (لازم يكون موجود) */
+async function findMain(conn) {
+  const [rows] = await db(conn).query("SELECT * FROM warehouses WHERE type='main' ORDER BY id LIMIT 1");
+  return rows[0] || null;
+}
+
+/** أصناف مخزن معيّن ورصيدها اللحظي */
+async function stockItems(warehouseId, conn) {
+  const [rows] = await db(conn).query(
+    `SELECT i.id, i.sku, i.name, i.unit, wcs.qty
+     FROM warehouse_current_stock wcs
+     JOIN items i ON i.id = wcs.item_id
+     WHERE wcs.warehouse_id = ?
+     ORDER BY i.name`,
+    [warehouseId]
+  );
+  return rows;
+}
+
+/** رصيد صنف في مخزن مع قفل الصف — لازم يتنادى جوه transaction */
+async function stockForUpdate(warehouseId, itemId, conn) {
+  const [rows] = await db(conn).query(
+    'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=? FOR UPDATE',
+    [warehouseId, itemId]
+  );
+  return rows[0] || null;
+}
+
+module.exports = { findById, findAll, findActive, findMain, stockItems, stockForUpdate };

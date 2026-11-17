@@ -1,0 +1,63 @@
+<%- include('../layout/header') %>
+
+<div class="card-x">
+  <form method="GET" action="/reports" class="row g-2 align-items-end">
+    <div class="col-md-4">
+      <label class="form-label">نوع التقرير</label>
+      <select name="type" class="form-select" onchange="this.form.submit()">
+        <% types.forEach(t => { %><option value="<%= t.value %>" <%= type===t.value?'selected':'' %>><%= t.label %></option><% }) %>
+      </select>
+    </div>
+    <div class="col-md-3"><label class="form-label">من تاريخ</label><input type="date" name="from" value="<%= from %>" class="form-control"></div>
+    <div class="col-md-3"><label class="form-label">إلى تاريخ</label><input type="date" name="to" value="<%= to %>" class="form-control"></div>
+    <% if (type === 'warehouse_ledger') { %>
+    <div class="col-md-3"><label class="form-label">المخزن</label>
+      <select name="warehouse_id" class="form-select">
+        <% warehouses.forEach(w => { %><option value="<%= w.id %>"><%= w.name %></option><% }) %>
+      </select>
+    </div>
+    <% } %>
+    <% if (type === 'treasury_ledger') { %>
+    <div class="col-md-3"><label class="form-label">الخزنة</label>
+      <select name="treasury_id" class="form-select">
+        <% treasuries.forEach(t => { %><option value="<%= t.id %>"><%= t.name %></option><% }) %>
+      </select>
+    </div>
+    <% } %>
+    <div class="col-md-2"><button class="btn btn-brand w-100">تطبيق</button></div>
+  </form>
+</div>
+
+<div class="card-x">
+  <div class="table-responsive">
+  <table class="table table-x mb-0">
+    <thead><tr><% columns.forEach(c => { %><th><%= c.l %></th><% }) %></tr></thead>
+    <tbody>
+      <% if (rows.length === 0) { %>
+        <tr><td colspan="<%= columns.length %>" class="text-center text-muted py-4">لا توجد بيانات لهذه الفترة</td></tr>
+      <% } %>
+      <% rows.forEach(row => { %>
+      <tr>
+        <% columns.forEach(c => { %>
+          <td class="<%= ['qty','total','balance','amount','value','issued_qty','lost_qty','approved_qty'].some(s => c.k.includes(s)) ? 'num' : '' %>">
+            <% if (c.k === 'variance_qty' || c.k === 'lost_qty' || c.k === 'cash_variance') { %>
+              <span style="color:<%= Number(row[c.k])===0?'var(--muted)':(Number(row[c.k])<0?'var(--red)':'var(--green)') %>;font-weight:700;"><%= row[c.k] %></span>
+            <% } else if (c.k === 'direction') { %>
+              <span class="badge-status <%= row[c.k]==='in'?'badge-approved':'badge-rejected' %>"><%= row[c.k]==='in'?'دخول':'خروج' %></span>
+            <% } else if (c.k === 'type') { %>
+              <%= row[c.k] === 'main' ? 'رئيسية' : 'مندوب' %>
+            <% } else if (c.k === 'promotion_type') { %>
+              <%= row[c.k] === 'percent_invoice' ? 'نسبة على الفاتورة' : 'عرض كمية' %>
+            <% } else { %>
+              <%= (!isNaN(row[c.k]) && row[c.k] !== '' && row[c.k] !== null) ? Number(row[c.k]).toLocaleString('en-US', {maximumFractionDigits:2}) : row[c.k] %>
+            <% } %>
+          </td>
+        <% }) %>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<%- include('../layout/footer') %>

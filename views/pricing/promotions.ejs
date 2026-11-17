@@ -1,0 +1,52 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h5 class="mb-0">العروض والخصومات</h5>
+    <a href="/promotions/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> عرض جديد</a>
+  </div>
+  <div class="table-responsive">
+  <table class="table table-x mb-0">
+    <thead><tr>
+      <th>العرض</th><th>النوع</th><th>الشريحة</th><th>التفاصيل</th>
+      <th>الفترة</th><th>الأولوية</th><th>الاستخدام</th><th>الحالة</th><th style="width:150px;">إجراءات</th>
+    </tr></thead>
+    <tbody>
+      <% if (rows.length === 0) { %><tr><td colspan="9" class="text-center text-muted py-4">لا توجد عروض بعد</td></tr><% } %>
+      <% rows.forEach(p => {
+           const running = p.is_active && (!p.end_date || p.end_date >= today) && p.start_date <= today; %>
+      <tr>
+        <td class="fw-bold"><%= p.name %><% if (p.code) { %><div class="small text-muted num"><%= p.code %></div><% } %></td>
+        <td><%= p.promotion_type === 'percent_invoice' ? 'نسبة على الفاتورة' : 'عرض كمية' %></td>
+        <td><%= p.price_list_name || 'كل الشرائح' %></td>
+        <td class="small">
+          <% if (p.promotion_type === 'percent_invoice') { %>
+            خصم <strong class="num"><%= Number(p.discount_percent) %>%</strong>
+            <% if (Number(p.min_invoice_total) > 0) { %> · أقل فاتورة <span class="num"><%= Number(p.min_invoice_total).toLocaleString('en-US', {maximumFractionDigits:2}) %></span><% } %>
+          <% } else { %>
+            <%= p.item_name || '—' %> · اشتري <strong class="num"><%= Number(p.buy_qty) %></strong> وخد <strong class="num"><%= Number(p.bonus_qty) %></strong> مجاناً
+          <% } %>
+        </td>
+        <td class="num small"><%= p.start_date %><br><%= p.end_date || 'بدون نهاية' %></td>
+        <td class="num"><%= p.priority %></td>
+        <td class="num"><%= p.usage_count %></td>
+        <td>
+          <% if (running) { %><span class="badge-status badge-active">شغّل</span>
+          <% } else if (!p.is_active) { %><span class="badge-status badge-draft">موقوف</span>
+          <% } else { %><span class="badge-status badge-proposed">خارج الفترة</span><% } %>
+        </td>
+        <td>
+          <a href="/promotions/<%= p.id %>/edit" class="btn btn-sm btn-brand-outline">تعديل</a>
+          <form method="POST" action="/promotions/<%= p.id %>/toggle" class="d-inline"
+                onsubmit="return confirm('تغيير حالة العرض؟')">
+            <button class="btn btn-sm <%= p.is_active ? 'btn-outline-danger' : 'btn-brand' %>">
+              <%= p.is_active ? 'إيقاف' : 'تشغيل' %>
+            </button>
+          </form>
+        </td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

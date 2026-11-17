@@ -1,0 +1,51 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:680px;">
+  <h5>اقتراح فوركاست للجولة الجاية</h5>
+  <div class="alert alert-info py-2 small" style="font-size:12px;">
+    <i class="fa-solid fa-circle-info ms-1"></i>
+    فاقد البيع من الفوركاست السابق بيترحّل تلقائياً ويتضاف على المطلوب. اكتب طلبك الأساسي فقط.
+  </div>
+  <form method="POST" action="/forecasts">
+    <div class="mb-3">
+      <label class="form-label">تاريخ الجولة</label>
+      <input type="date" name="forecast_date" class="form-control" required>
+    </div>
+    <label class="form-label">الأصناف والكميات المتوقعة</label>
+    <div id="rowsWrap"></div>
+    <button type="button" id="addRow" class="btn btn-sm btn-brand-outline mb-3"><i class="fa-solid fa-plus ms-1"></i> إضافة صنف</button>
+    <br>
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-paper-plane ms-1"></i> إرسال للمراجعة</button>
+    <a href="/forecasts" class="btn btn-outline-secondary px-4">إلغاء</a>
+  </form>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+<script>
+  const items = <%- JSON.stringify(items) %>;
+  const carried = <%- JSON.stringify(carried) %>;
+
+  function addRow(){
+    let opts = items.map(i => `<option value="${i.id}">${i.name}</option>`).join('');
+    const row = $(`
+      <div class="row g-2 mb-2 align-items-center">
+        <div class="col-7"><select name="item_id" class="form-select item-select">${opts}</select>
+          <div class="carried-hint text-muted" style="font-size:11px;"></div>
+        </div>
+        <div class="col-3"><input type="number" name="proposed_qty" class="form-control" placeholder="الكمية" min="0"></div>
+        <div class="col-2"><button type="button" class="btn btn-sm btn-outline-danger removeRow">حذف</button></div>
+      </div>`);
+    $('#rowsWrap').append(row);
+    updateHint(row);
+  }
+
+  function updateHint(row){
+    const id = row.find('.item-select').val();
+    const qty = carried[id] || 0;
+    row.find('.carried-hint').text(qty > 0 ? `مرحّل من الفوركاست السابق: ${qty}` : '');
+  }
+
+  $('#addRow').on('click', addRow);
+  $(document).on('change', '.item-select', function(){ updateHint($(this).closest('.row')); });
+  $(document).on('click', '.removeRow', function(){ $(this).closest('.row').remove(); });
+  addRow();
+</script>
+<%- include('../layout/footer') %>

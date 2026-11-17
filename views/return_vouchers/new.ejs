@@ -1,0 +1,59 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:720px;">
+  <h5>تسجيل مرتجع</h5>
+  <form method="POST" action="/return-vouchers">
+    <div class="row g-3 mb-3">
+      <div class="col-md-4"><label class="form-label">المخزن</label>
+        <select name="warehouse_id" class="form-select" required>
+          <% warehouses.forEach(w => { %><option value="<%= w.id %>"><%= w.name %></option><% }) %>
+        </select></div>
+      <div class="col-md-4"><label class="form-label">نوع المرتجع</label>
+        <select name="return_type" id="returnType" class="form-select" required>
+          <option value="expired">اكسبير</option>
+          <option value="quality">جودة</option>
+          <option value="production_defect">عيب إنتاج</option>
+        </select></div>
+      <div class="col-md-4" id="supplierField" style="display:none;"><label class="form-label">المورد (يرجع له)</label>
+        <select name="supplier_id" class="form-select">
+          <% suppliers.forEach(s => { %><option value="<%= s.id %>"><%= s.name %></option><% }) %>
+        </select></div>
+      <div class="col-12"><label class="form-label">ملاحظات</label>
+        <input type="text" name="notes" class="form-control"></div>
+    </div>
+    <div class="alert alert-info py-2 small" id="dispositionHint">
+      <i class="fa-solid fa-circle-info ms-1"></i> اكسبير/جودة = خسارة يتم شطبها من المخزون
+    </div>
+    <label class="form-label">الأصناف</label>
+    <div id="rowsWrap"></div>
+    <button type="button" id="addRow" class="btn btn-sm btn-brand-outline mb-3"><i class="fa-solid fa-plus ms-1"></i> إضافة صنف</button><br>
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ المرتجع</button>
+    <a href="/return-vouchers" class="btn btn-outline-secondary px-4">إلغاء</a>
+  </form>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+<script>
+  const items = <%- JSON.stringify(items) %>;
+  function addRow(){
+    let opts = items.map(i => `<option value="${i.id}">${i.name}</option>`).join('');
+    $('#rowsWrap').append(`
+      <div class="row g-2 mb-2">
+        <div class="col-8"><select name="item_id" class="form-select">${opts}</select></div>
+        <div class="col-3"><input type="number" name="qty" class="form-control" placeholder="الكمية" min="1"></div>
+        <div class="col-1"><button type="button" class="btn btn-sm btn-outline-danger removeRow">×</button></div>
+      </div>`);
+  }
+  $('#addRow').on('click', addRow);
+  $(document).on('click', '.removeRow', function(){ $(this).closest('.row').remove(); });
+  $('#returnType').on('change', function(){
+    const v = $(this).val();
+    if (v === 'production_defect') {
+      $('#supplierField').show();
+      $('#dispositionHint').html('<i class="fa-solid fa-circle-info ms-1"></i> عيب إنتاج = يرجع للمورد (إشعار مدين)');
+    } else {
+      $('#supplierField').hide();
+      $('#dispositionHint').html('<i class="fa-solid fa-circle-info ms-1"></i> اكسبير/جودة = خسارة يتم شطبها من المخزون');
+    }
+  });
+  addRow();
+</script>
+<%- include('../layout/footer') %>

@@ -1,0 +1,186 @@
+<%- include('../layout/header') %>
+
+<style>
+  .item-pick{ display:flex; align-items:center; gap:10px; padding:11px 0; border-bottom:1px dashed var(--border); }
+  .item-pick:last-child{ border-bottom:none; }
+  .item-pick .nm{ font-weight:700; font-size:13.5px; }
+  .item-pick .av{ font-size:11.5px; color:var(--muted); }
+  .qty-stepper{ display:flex; align-items:center; background:var(--petrol-light); border-radius:10px; overflow:hidden; }
+  .qty-stepper button{ width:30px;height:30px; border:none; background:transparent; color:var(--petrol); font-weight:800; }
+  .qty-stepper input{ width:36px; border:none; background:transparent; text-align:center; font-weight:800; font-family:'Cairo',sans-serif; }
+  .line-total{ width:75px; text-align:left; font-weight:800; font-size:13px; }
+  .pay-toggle{ display:flex; gap:8px; }
+  .pay-toggle label{ flex:1; text-align:center; padding:10px 6px; border-radius:12px; border:1.5px solid var(--border); font-size:13px; font-weight:700; color:var(--muted); cursor:pointer; }
+  .pay-toggle input{ display:none; }
+  .pay-toggle input:checked + label{ border-color:var(--green); background:var(--green-bg); color:var(--green); }
+  .pay-toggle input#payCredit:checked + label{ border-color:var(--amber-dark); background:#FDF3E3; color:var(--amber-dark); }
+  .sticky-total{
+    position:sticky; bottom:14px; margin-top:16px;
+    background:linear-gradient(135deg,var(--amber) 0%, var(--amber-dark) 100%);
+    color:#3a2a05; border-radius:16px; padding:14px 18px;
+    display:flex; align-items:center; justify-content:space-between;
+    box-shadow:0 10px 24px rgba(0,0,0,.15);
+  }
+  .sticky-total .amount{ font-size:23px; font-weight:800; font-family:'Cairo',sans-serif; }
+  .sticky-total button{ background:var(--petrol-dark); color:#fff; border:none; border-radius:12px; padding:11px 20px; font-weight:700; }
+</style>
+
+<form method="POST" action="/invoices" id="invoiceForm">
+<div class="card-x">
+  <h5><i class="fa-solid fa-user ms-1"></i> بيانات العميل</h5>
+  <select name="customer_id" id="customerSelect" class="form-select mb-3" required>
+    <option value="">اختر العميل...</option>
+    <% customers.forEach(c => { %><option value="<%= c.id %>" data-price-list="<%= c.price_list_id || '' %>"><%= c.name %></option><% }) %>
+  </select>
+  <div class="alert alert-info py-2 small mb-3" style="font-size:12px;">
+    <i class="fa-solid fa-tags ms-1"></i>
+    شريحة الأسعار: <strong id="priceListName">—</strong> · الأسعار والعروض بتتحدد تلقائياً من السيرفر، ومش مسموح تعديلها.
+  </div>
+  <div class="pay-toggle">
+    <input type="radio" name="payment_type" id="payCash" value="cash" checked>
+    <label for="payCash"><i class="fa-solid fa-money-bill-wave d-block mb-1"></i>كاش</label>
+    <input type="radio" name="payment_type" id="payCredit" value="credit">
+    <label for="payCredit"><i class="fa-solid fa-file-signature d-block mb-1"></i>آجل</label>
+  </div>
+</div>
+
+<div class="card-x">
+  <h5><i class="fa-solid fa-location-dot ms-1"></i> الزيارة</h5>
+  <select name="visit_id" id="visitSelect" class="form-select">
+    <option value="">تلقائي — الزيارة المفتوحة للعميل النهاردة</option>
+    <% openVisits.forEach(v => { %>
+    <option value="<%= v.id %>" data-customer="<%= v.customer_id %>"><%= v.visit_no %> — <%= v.customer_name %> (<%= v.visit_date %>)</option>
+    <% }) %>
+  </select>
+  <div class="form-text">لو اخترت زيارة لازم تكون لنفس العميل ومفتوحة، وإلا هنستخدم/نفتح زيارة تلقائياً.</div>
+</div>
+
+<div class="card-x">
+  <h5><i class="fa-solid fa-boxes-stacked ms-1"></i> الأصناف المتاحة في مخزنك</h5>
+  <% if (custody.length === 0) { %>
+    <div class="text-center text-muted py-4">لا توجد بضاعة في مخزنك حالياً - راجع إذن الصرف أولاً</div>
+  <% } %>
+  <div id="itemsList">
+  <% custody.forEach((c, idx) => { %>
+    <div class="item-pick" data-item="<%= c.item_id %>" data-price="<%= c.sale_price %>" data-avail="<%= c.qty %>">
+      <div style="flex:1;">
+        <div class="nm"><%= c.name %></div>
+        <div class="av">متاح: <%= c.qty %> · <span class="price-label num"><%= Number(c.sale_price).toLocaleString('en-US', {maximumFractionDigits:2}) %></span> ج.م/الوحدة</div>
+      </div>
+      <div class="qty-stepper">
+        <button type="button" class="qty-minus">−</button>
+        <input type="text" class="qty-val" value="0" readonly>
+        <button type="button" class="qty-plus">+</button>
+      </div>
+      <div class="line-total num">0</div>
+      <input type="hidden" class="hidden-item-id" name="item_id[]" value="<%= c.item_id %>">
+      <input type="hidden" class="hidden-qty" name="qty[]" value="0">
+    </div>
+  <% }) %>
+  </div>
+</div>
+
+<div id="hiddenFieldsWrap"></div>
+
+<div class="sticky-total">
+  <div>
+    <div style="font-size:12px;font-weight:700;opacity:.85;">إجمالي الفاتورة (قبل العروض)</div>
+    <div class="amount"><span id="grandTotal" class="num">0</span> ج.م</div>
+  </div>
+  <button type="submit" id="submitBtn" <%= custody.length===0 ? 'disabled' : '' %>>
+    <i class="fa-solid fa-check ms-1"></i> حفظ الفاتورة
+  </button>
+</div>
+</form>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+<script>
+  const PRICES = <%- JSON.stringify(prices) %>;
+  const PRICE_LISTS = <%- JSON.stringify(priceLists) %>;
+  const DEFAULT_LIST_ID = <%- JSON.stringify(defaultPriceListId) %>;
+</script>
+<script>
+$(function(){
+  function fmt(n){ return Number(n).toLocaleString('en-US', {maximumFractionDigits:2}); }
+
+  function currentListId(){
+    const selected = $('#customerSelect option:selected').data('price-list');
+    return selected ? String(selected) : (DEFAULT_LIST_ID ? String(DEFAULT_LIST_ID) : null);
+  }
+
+  function applyPriceList(){
+    const listId = currentListId();
+    const list = listId ? PRICES[listId] : null;
+    const listInfo = PRICE_LISTS.find(l => String(l.id) === listId);
+    $('#priceListName').text(listInfo ? listInfo.name : 'السعر الافتراضي');
+
+    $('.item-pick').each(function(){
+      const row = $(this);
+      const itemId = String(row.data('item'));
+      if (list && list[itemId] !== undefined) {
+        row.data('price', list[itemId]);
+      }
+      const price = Number(row.data('price')) || 0;
+      row.find('.price-label').text(fmt(price));
+    });
+    recalc();
+  }
+
+  function recalc(){
+    let total = 0;
+    $('.item-pick').each(function(){
+      const qty = parseInt($(this).find('.qty-val').val()) || 0;
+      const price = Number($(this).data('price')) || 0;
+      const lineTotal = qty * price;
+      $(this).find('.line-total').text(fmt(lineTotal));
+      $(this).find('.hidden-qty').val(qty);
+      total += lineTotal;
+    });
+    $('#grandTotal').text(fmt(total));
+  }
+
+  function filterVisits(){
+    const customerId = $('#customerSelect').val();
+    $('#visitSelect option').each(function(){
+      const c = $(this).data('customer');
+      if (c === undefined) return; // خيار "تلقائي"
+      const show = String(c) === String(customerId);
+      $(this).prop('disabled', !show).toggle(show);
+      if (!show && $(this).is(':selected')) $('#visitSelect').val('');
+    });
+  }
+
+  $('#customerSelect').on('change', function(){ applyPriceList(); filterVisits(); });
+  applyPriceList();
+  filterVisits();
+
+  $('.qty-plus').on('click', function(){
+    const row = $(this).closest('.item-pick');
+    const avail = parseInt(row.data('avail'));
+    const input = row.find('.qty-val');
+    let v = parseInt(input.val()) || 0;
+    if (v < avail) { input.val(v+1); recalc(); }
+  });
+  $('.qty-minus').on('click', function(){
+    const row = $(this).closest('.item-pick');
+    const input = row.find('.qty-val');
+    let v = parseInt(input.val()) || 0;
+    if (v > 0) { input.val(v-1); recalc(); }
+  });
+
+  // قبل الإرسال: احذف الصفوف اللي كميتها صفر عشان مايتسجلوش فاضيين
+  $('#invoiceForm').on('submit', function(e){
+    let hasAny = false;
+    $('.item-pick').each(function(){
+      const qty = parseInt($(this).find('.qty-val').val()) || 0;
+      if (qty > 0) hasAny = true;
+      else {
+        $(this).find('.hidden-item-id, .hidden-qty').prop('disabled', true);
+      }
+    });
+    if (!hasAny) { e.preventDefault(); alert('أضف كمية لصنف واحد على الأقل'); }
+  });
+});
+</script>
+
+<%- include('../layout/footer') %>

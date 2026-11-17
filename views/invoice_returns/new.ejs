@@ -1,0 +1,152 @@
+<%- include('../layout/header') %>
+
+<% if (!invoice) { %>
+<div class="card-x" style="max-width:680px;">
+  <h5><i class="fa-solid fa-rotate-left ms-1"></i> مرتجع عميل جديد</h5>
+  <div class="alert alert-info py-2 small" style="font-size:12px;">
+    <i class="fa-solid fa-circle-info ms-1"></i>
+    اختار الفاتورة الأصلية الأول، وبعدها حدد الكميات المرتجعة. الأسعار بتتجاب من الفاتورة نفسها.
+  </div>
+
+  <% if (invoices.length === 0) { %>
+    <div class="text-center text-muted py-4">مفيش فواتير نشطة لعملائك</div>
+  <% } else { %>
+  <form method="GET" action="/invoice-returns/new">
+    <% if (selectedVisitId) { %><input type="hidden" name="visit_id" value="<%= selectedVisitId %>"><% } %>
+    <div class="mb-3">
+      <label class="form-label">الفاتورة الأصلية</label>
+      <select name="invoice_id" class="form-select" required>
+        <option value="">اختر الفاتورة...</option>
+        <% invoices.forEach(inv => { %>
+        <option value="<%= inv.id %>">
+          <%= inv.invoice_no %> — <%= inv.customer_name %> — <%= Number(inv.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م
+          (<%= inv.payment_type === 'cash' ? 'كاش' : 'آجل' %>)
+        </option>
+        <% }) %>
+      </select>
+    </div>
+    <button class="btn btn-brand px-4">تحميل الفاتورة</button>
+    <a href="/invoice-returns" class="btn btn-outline-secondary px-4">إلغاء</a>
+  </form>
+  <% } %>
+</div>
+
+<% } else { %>
+
+<div class="card-x">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+    <div>
+      <h5 class="mb-1">مرتجع على الفاتورة <span class="num"><%= invoice.invoice_no %></span></h5>
+      <div class="text-muted small">
+        العميل: <strong><%= invoice.customer_name %></strong> ·
+        نوع الدفع: <strong><%= invoice.payment_type === 'cash' ? 'كاش (هيترد من خزنتك)' : 'آجل (هيتخصم من رصيد العميل)' %></strong> ·
+        الإجمالي: <span class="num"><%= Number(invoice.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %></span> ج.م
+      </div>
+    </div>
+    <a href="/invoice-returns/new" class="btn btn-sm btn-outline-secondary">تغيير الفاتورة</a>
+  </div>
+</div>
+
+<form method="POST" action="/invoice-returns" id="returnForm">
+  <input type="hidden" name="invoice_id" value="<%= invoice.id %>">
+
+  <div class="card-x">
+    <h5><i class="fa-solid fa-location-dot ms-1"></i> الزيارة</h5>
+    <select name="visit_id" class="form-select">
+      <option value="">تلقائي — الزيارة المفتوحة لنفس العميل النهاردة</option>
+      <% openVisits.forEach(v => { %>
+      <option value="<%= v.id %>" <%= String(selectedVisitId) === String(v.id) ? 'selected' : '' %>>
+        <%= v.visit_no %> — <%= v.customer_name %> (<%= v.visit_date %>)
+      </option>
+      <% }) %>
+    </select>
+  </div>
+
+  <div class="card-x">
+    <h5><i class="fa-solid fa-boxes-stacked ms-1"></i> أصناف الفاتورة</h5>
+    <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead><tr>
+        <th>الصنف</th><th>كمية الفاتورة</th><th>مرتجع قبل كده</th><th>المتاح</th>
+        <th>صافي سعر الوحدة</th><th style="width:110px;">كمية المرتجع</th>
+      </tr></thead>
+      <tbody>
+        <% items.forEach(it => {
+             const remaining = Number(it.qty) - Number(it.returned_qty);
+             const netPrice = Number(it.qty) > 0 ? Number(it.line_total) / Number(it.qty) : 0;
+        %>
+        <tr class="<%= remaining <= 0 ? 'text-muted' : '' %>">
+          <td>
+            <%= it.name %>
+            <% if (Number(it.is_bonus) === 1) { %><span class="badge-status badge-converted ms-1">بونص</span><% } %>
+          </td>
+          <td class="num"><%= Number(it.qty) %></td>
+          <td class="num"><%= Number(it.returned_qty) %></td>
+          <td class="num fw-bold"><%= remaining %></td>
+          <td class="num"><%= netPrice.toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+          <td>
+            <input type="hidden" name="invoice_item_id[]" value="<%= it.id %>">
+            <input type="number" name="qty[]" class="form-control form-control-sm num return-qty"
+                   min="0" max="<%= remaining %>" step="1" value="0"
+                   data-remaining="<%= remaining %>" data-price="<%= netPrice %>" <%= remaining <= 0 ? 'disabled' : '' %>>
+          </td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+    </div>
+    <div class="form-text mt-2">
+      الكمية المجانية (بونص) سعرها صفر، فمرتجعها بيرجّع البضاعة للمخزن من غير أي مبلغ.
+    </div>
+  </div>
+
+  <div class="card-x">
+    <div class="mb-2">
+      <label class="form-label">ملاحظات (اختياري)</label>
+      <input type="text" name="notes" class="form-control" maxlength="255" placeholder="سبب المرتجع">
+    </div>
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+      <div class="fw-bold">قيمة المرتجع التقريبية: <span id="returnTotal" class="num">0</span> ج.م</div>
+      <div>
+        <button class="btn btn-brand px-4" id="submitBtn"><i class="fa-solid fa-check ms-1"></i> حفظ المرتجع</button>
+        <a href="/invoice-returns" class="btn btn-outline-secondary px-4">إلغاء</a>
+      </div>
+    </div>
+  </div>
+</form>
+
+<script>
+(function () {
+  const rows = Array.from(document.querySelectorAll('.return-qty'));
+
+  function recalc() {
+    let total = 0;
+    rows.forEach((input) => {
+      const remaining = Number(input.dataset.remaining) || 0;
+      let qty = Number(input.value) || 0;
+      if (qty > remaining) { qty = remaining; input.value = remaining; }
+      if (qty < 0) { qty = 0; input.value = 0; }
+      total += qty * (Number(input.dataset.price) || 0);
+    });
+    document.getElementById('returnTotal').textContent = total.toLocaleString('en-US', { maximumFractionDigits: 2 });
+    return total;
+  }
+
+  rows.forEach((input) => input.addEventListener('input', recalc));
+
+  document.getElementById('returnForm').addEventListener('submit', function (event) {
+    let any = false;
+    rows.forEach((input) => {
+      if ((Number(input.value) || 0) > 0) any = true;
+    });
+    if (!any) {
+      event.preventDefault();
+      alert('حدد كمية لسطر واحد على الأقل');
+    }
+  });
+})();
+</script>
+
+<% } %>
+
+<%- include('../layout/footer') %>

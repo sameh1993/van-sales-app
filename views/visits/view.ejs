@@ -1,0 +1,92 @@
+<%- include('../layout/header') %>
+
+<div class="card-x">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+    <div>
+      <h5 class="mb-1"><i class="fa-solid fa-location-dot ms-1"></i> <%= visit.visit_no %></h5>
+      <div class="text-muted small">
+        العميل: <strong><%= visit.customer_name %></strong> ·
+        المندوب: <strong><%= visit.rep_name %></strong> ·
+        التاريخ: <span class="num"><%= visit.visit_date %></span>
+      </div>
+      <% if (visit.notes) { %><div class="text-muted small mt-1">ملاحظات: <%= visit.notes %></div><% } %>
+    </div>
+    <div class="text-end">
+      <span class="badge-status <%= visit.status === 'open' ? 'badge-proposed' : (visit.status === 'completed' ? 'badge-active' : 'badge-rejected') %>">
+        <%= visit.status === 'open' ? 'مفتوحة' : (visit.status === 'completed' ? 'مقفولة' : 'ملغاة') %>
+      </span>
+      <% if (visit.status === 'open' && role === 'rep') { %>
+      <div class="mt-2 d-flex gap-2 justify-content-end">
+        <form method="POST" action="/visits/<%= visit.id %>/close" class="d-inline">
+          <button class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-lock ms-1"></i> قفل الزيارة</button>
+        </form>
+        <form method="POST" action="/visits/<%= visit.id %>/cancel" class="d-inline"
+              onsubmit="return confirm('إلغاء الزيارة؟')">
+          <button class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-ban ms-1"></i> إلغاء</button>
+        </form>
+      </div>
+      <% } %>
+    </div>
+  </div>
+</div>
+
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h5 class="mb-0"><i class="fa-solid fa-file-invoice ms-1"></i> الفواتير</h5>
+    <% if (visit.status === 'open' && role === 'rep') { %>
+    <a href="/invoices/new" class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-plus ms-1"></i> فاتورة جديدة</a>
+    <% } %>
+  </div>
+  <div class="table-responsive">
+  <table class="table table-x mb-0">
+    <thead><tr><th>رقم الفاتورة</th><th>نوع الدفع</th><th>الصافي</th><th>التاريخ</th><th></th></tr></thead>
+    <tbody>
+      <% if (invoices.length === 0) { %><tr><td colspan="5" class="text-center text-muted py-4">لا توجد فواتير في الزيارة</td></tr><% } %>
+      <% invoices.forEach(inv => { %>
+      <tr>
+        <td class="num"><%= inv.invoice_no %></td>
+        <td><span class="badge-status <%= inv.payment_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= inv.payment_type === 'cash' ? 'كاش' : 'آجل' %></span></td>
+        <td class="num fw-bold"><%= Number(inv.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</td>
+        <td class="num"><%= inv.invoice_date %></td>
+        <td>
+          <% if (inv.status === 'active' && visit.status === 'open' && role === 'rep') { %>
+          <a href="/invoice-returns/new?invoice_id=<%= inv.id %>&visit_id=<%= visit.id %>" class="btn btn-sm btn-brand-outline">
+            <i class="fa-solid fa-rotate-left ms-1"></i> مرتجع
+          </a>
+          <% } %>
+        </td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h5 class="mb-0"><i class="fa-solid fa-rotate-left ms-1"></i> المرتجعات</h5>
+    <% if (visit.status === 'open' && role === 'rep') { %>
+    <a href="/invoice-returns/new?visit_id=<%= visit.id %>" class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-plus ms-1"></i> مرتجع جديد</a>
+    <% } %>
+  </div>
+  <div class="table-responsive">
+  <table class="table table-x mb-0">
+    <thead><tr><th>رقم المرتجع</th><th>الفاتورة الأصلية</th><th>نوع الاسترداد</th><th>القيمة</th><th>التاريخ</th><th></th></tr></thead>
+    <tbody>
+      <% if (returns.length === 0) { %><tr><td colspan="6" class="text-center text-muted py-4">لا توجد مرتجعات في الزيارة</td></tr><% } %>
+      <% returns.forEach(r => { %>
+      <tr>
+        <td class="num"><%= r.return_no %></td>
+        <td class="num"><%= r.invoice_no %></td>
+        <td><span class="badge-status <%= r.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= r.refund_type === 'cash' ? 'كاش' : 'خصم آجل' %></span></td>
+        <td class="num fw-bold"><%= Number(r.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</td>
+        <td class="num"><%= r.return_date %></td>
+        <td><a href="/invoice-returns/<%= r.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<%- include('../layout/footer') %>

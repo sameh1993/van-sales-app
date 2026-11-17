@@ -1,0 +1,32 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h5 class="mb-0">شرائح الأسعار</h5>
+    <a href="/price-lists/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> شريحة جديدة</a>
+  </div>
+  <div class="table-responsive">
+  <table class="table table-x mb-0">
+    <thead><tr>
+      <th>الشريحة</th><th>الكود</th><th>افتراضية</th><th>الحالة</th>
+      <th>عدد الأسعار</th><th>عدد العملاء</th><th style="width:100px;">إجراءات</th>
+    </tr></thead>
+    <tbody>
+      <% if (rows.length === 0) { %><tr><td colspan="7" class="text-center text-muted py-4">لا توجد شرائح أسعار بعد</td></tr><% } %>
+      <% rows.forEach(r => { %>
+      <tr>
+        <td class="fw-bold"><%= r.name %></td>
+        <td class="num"><%= r.code %></td>
+        <td>
+          <% if (r.is_default) { %><span class="badge-status badge-approved">افتراضية</span><% } else { %><span class="text-muted">—</span><% } %>
+        </td>
+        <td><span class="badge-status badge-<%= r.is_active ? 'active' : 'draft' %>"><%= r.is_active ? 'مفعّلة' : 'موقوفة' %></span></td>
+        <td class="num"><%= r.item_count %></td>
+        <td class="num"><%= r.customer_count %></td>
+        <td><a href="/price-lists/<%= r.id %>/edit" class="btn btn-sm btn-brand-outline">تعديل</a></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

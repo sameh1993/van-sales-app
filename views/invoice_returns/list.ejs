@@ -1,0 +1,33 @@
+<%- include('../layout/header') %>
+<% if (role === 'rep') { %>
+<div class="d-flex justify-content-end mb-3">
+  <a href="/invoice-returns/new" class="btn btn-brand px-3"><i class="fa-solid fa-rotate-left ms-1"></i> مرتجع جديد</a>
+</div>
+<% } %>
+<div class="card-x">
+  <div class="table-responsive">
+  <table class="table table-x mb-0">
+    <thead><tr>
+      <th>رقم المرتجع</th><th>الفاتورة الأصلية</th><th>العميل</th><th>المندوب</th>
+      <th>الزيارة</th><th>نوع الاسترداد</th><th>القيمة</th><th>التاريخ</th><th></th>
+    </tr></thead>
+    <tbody>
+      <% if (rows.length === 0) { %><tr><td colspan="9" class="text-center text-muted py-4">لا توجد مرتجعات بعد</td></tr><% } %>
+      <% rows.forEach(r => { %>
+      <tr>
+        <td class="num"><%= r.return_no %></td>
+        <td class="num"><%= r.invoice_no %></td>
+        <td><%= r.customer_name %></td>
+        <td><%= r.rep_name %></td>
+        <td class="num"><%= r.visit_no || '—' %></td>
+        <td><span class="badge-status <%= r.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= r.refund_type === 'cash' ? 'كاش' : 'خصم آجل' %></span></td>
+        <td class="num fw-bold"><%= Number(r.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</td>
+        <td class="num"><%= r.return_date %></td>
+        <td><a href="/invoice-returns/<%= r.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

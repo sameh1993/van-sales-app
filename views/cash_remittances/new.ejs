@@ -1,0 +1,26 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:620px;">
+  <h5><i class="fa-solid fa-sack-dollar ms-1"></i> توريد نقدية للخزنة الرئيسية</h5>
+
+  <div class="alert alert-info py-2 small" style="font-size:12.5px;">
+    رصيد خزنتك الحالي:
+    <strong class="num"><%= Number(treasury.balance).toLocaleString('en-US', {maximumFractionDigits:2}) %></strong> ج.م
+    · الخزنة الهدف: <strong><%= treasury.main_treasury_name %></strong>
+  </div>
+
+  <form method="POST" action="/cash-remittances">
+    <div class="mb-3">
+      <label class="form-label">المبلغ الموّرد</label>
+      <input type="number" name="amount" id="amount" class="form-control num" step="0.01" min="0.01"
+             max="<%= treasury.balance %>" value="<%= treasury.balance %>" required>
+      <div class="form-text">تقدر تورّد مبلغ جزئي، والباقي يفضل في خزنتك.</div>
+    </div>
+    <div class="mb-3">
+      <label class="form-label">ملاحظات (اختياري)</label>
+      <input type="text" name="notes" class="form-control">
+    </div>
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> تسجيل التوريد</button>
+    <a href="/cash-remittances" class="btn btn-outline-secondary px-4">إلغاء</a>
+  </form>
+</div>
+<%- include('../layout/footer') %>

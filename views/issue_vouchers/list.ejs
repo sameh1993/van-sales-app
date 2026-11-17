@@ -1,0 +1,21 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <table class="table table-x mb-0">
+    <thead><tr><th>رقم الإذن</th><th>المندوب</th><th>المخزن</th><th>التاريخ</th><th>الحالة</th><th></th></tr></thead>
+    <tbody>
+      <% if (rows.length===0) { %><tr><td colspan="6" class="text-center text-muted py-4">لا توجد أذون صرف</td></tr><% } %>
+      <% const st = {draft:'مسودة', issued:'مصروف', settled:'مُسوّى'}; %>
+      <% rows.forEach(v => { %>
+      <tr>
+        <td class="num"><%= v.voucher_no %></td>
+        <td><%= v.rep_name %></td>
+        <td><%= v.warehouse_name %></td>
+        <td class="num"><%= v.voucher_date %></td>
+        <td><span class="badge-status badge-<%= v.status %>"><%= st[v.status] %></span></td>
+        <td><a href="/issue-vouchers/<%= v.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

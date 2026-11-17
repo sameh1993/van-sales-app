@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>تسجيل الدخول - نظام المناديب</title>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/5.3.2/css/bootstrap.rtl.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800&family=Tajawal:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="login-body">
+  <div class="login-card">
+    <div class="text-center mb-4">
+      <div class="login-logo"><i class="fa-solid fa-truck-fast"></i></div>
+      <h1 class="h4 fw-bold mt-2" style="font-family:'Cairo',sans-serif;">نظام المناديب</h1>
+      <div class="text-muted small">مخازن · محاسبة · مبيعات</div>
+    </div>
+
+    <% if (error && error.length) { %>
+      <div class="alert alert-danger py-2 small"><%= error[0] %></div>
+    <% } %>
+
+    <form method="POST" action="/login">
+      <div class="mb-3">
+        <label class="form-label small fw-bold">اسم المستخدم</label>
+        <input type="text" name="username" class="form-control" required autofocus>
+      </div>
+      <div class="mb-4">
+        <label class="form-label small fw-bold">كلمة المرور</label>
+        <input type="password" name="password" class="form-control" required>
+      </div>
+      <button type="submit" class="btn btn-brand w-100 py-2 fw-bold">دخول</button>
+    </form>
+
+    <div class="text-center small text-muted mt-4">
+      بيانات تجريبية: <code>admin / 123456</code>
+    </div>
+  </div>
+</body>
+</html>

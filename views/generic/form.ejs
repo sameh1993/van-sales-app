@@ -1,0 +1,30 @@
+<%- include('../layout/header') %>
+
+<div class="card-x" style="max-width:560px;">
+  <h5><%= item ? 'تعديل' : 'إضافة' %> <%= singular %></h5>
+  <form method="POST" action="<%= item ? routeBase+'/'+item.id+'?_method=PUT' : routeBase %>">
+    <% fields.forEach(f => { %>
+      <div class="mb-3">
+        <label class="form-label"><%= f.label %></label>
+        <% if (f.type === 'select') { %>
+          <select name="<%= f.name %>" class="form-select" <%= f.required ? 'required' : '' %>>
+            <% if (!f.required) { %><option value="">— بدون —</option><% } %>
+            <% f.options.forEach(o => { %>
+              <option value="<%= o.value %>" <%= (item && item[f.name] == o.value) ? 'selected' : '' %>><%= o.label %></option>
+            <% }) %>
+          </select>
+        <% } else if (f.type === 'textarea') { %>
+          <textarea name="<%= f.name %>" class="form-control" rows="3"><%= item ? item[f.name] : '' %></textarea>
+        <% } else { %>
+          <input type="<%= f.type %>" name="<%= f.name %>" class="form-control"
+                 value="<%= item ? (item[f.name] ?? '') : (f.default ?? '') %>"
+                 <%= f.required ? 'required' : '' %> <%= f.step ? 'step='+f.step : '' %>>
+        <% } %>
+      </div>
+    <% }) %>
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ</button>
+    <a href="<%= routeBase %>" class="btn btn-outline-secondary px-4">إلغاء</a>
+  </form>
+</div>
+
+<%- include('../layout/footer') %>

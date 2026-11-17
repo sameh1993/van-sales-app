@@ -1,0 +1,119 @@
+<%- include('../layout/header') %>
+<% const v = (name, fallback = '') => promotion ? (promotion[name] ?? fallback) : fallback; %>
+<div class="card-x" style="max-width:760px;">
+  <h5><%= promotion ? 'تعديل عرض ' + promotion.name : 'إضافة عرض' %></h5>
+  <form method="POST" action="<%= promotion ? '/promotions/' + promotion.id : '/promotions' %>" id="promoForm">
+    <div class="row g-2 mb-3">
+      <div class="col-md-8">
+        <label class="form-label">اسم العرض</label>
+        <input type="text" name="name" class="form-control" required value="<%= v('name') %>"
+               placeholder="مثال: خصم نهاية الشهر">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">كود (اختياري)</label>
+        <input type="text" name="code" class="form-control num" value="<%= v('code') %>">
+      </div>
+    </div>
+
+    <div class="row g-2 mb-3">
+      <div class="col-md-6">
+        <label class="form-label">نوع العرض</label>
+        <select name="promotion_type" id="promoType" class="form-select" required>
+          <option value="percent_invoice" <%= v('promotion_type') === 'percent_invoice' || !promotion ? 'selected' : '' %>>نسبة مئوية على إجمالي الفاتورة</option>
+          <option value="quantity_offer" <%= v('promotion_type') === 'quantity_offer' ? 'selected' : '' %>>عرض كمية (اشتري X وخد Y مجاناً)</option>
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">شريحة السعر المستهدفة</label>
+        <select name="price_list_id" class="form-select">
+          <option value="">كل الشرائح</option>
+          <% priceLists.forEach(pl => { %>
+          <option value="<%= pl.id %>" <%= String(v('price_list_id')) === String(pl.id) ? 'selected' : '' %>><%= pl.name %></option>
+          <% }) %>
+        </select>
+      </div>
+    </div>
+
+    <div id="percentFields" class="row g-2 mb-3">
+      <div class="col-md-6">
+        <label class="form-label">نسبة الخصم %</label>
+        <input type="number" name="discount_percent" class="form-control num" min="0.01" max="100" step="0.01"
+               value="<%= v('discount_percent') %>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">أقل إجمالي للفاتورة (ج.م)</label>
+        <input type="number" name="min_invoice_total" class="form-control num" min="0" step="0.01"
+               value="<%= v('min_invoice_total', '0') %>">
+        <div class="form-text">صفر = يطبق على أي فاتورة.</div>
+      </div>
+    </div>
+
+    <div id="quantityFields" class="row g-2 mb-3">
+      <div class="col-md-4">
+        <label class="form-label">الصنف</label>
+        <select name="item_id" class="form-select">
+          <option value="">اختر الصنف...</option>
+          <% items.forEach(i => { %>
+          <option value="<%= i.id %>" <%= String(v('item_id')) === String(i.id) ? 'selected' : '' %>><%= i.name %></option>
+          <% }) %>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">الكمية المشتراة</label>
+        <input type="number" name="buy_qty" class="form-control num" min="0.01" step="0.01" value="<%= v('buy_qty') %>">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">الكمية المجانية</label>
+        <input type="number" name="bonus_qty" class="form-control num" min="0.01" step="0.01" value="<%= v('bonus_qty') %>">
+      </div>
+    </div>
+
+    <div class="row g-2 mb-3">
+      <div class="col-md-3">
+        <label class="form-label">من تاريخ</label>
+        <input type="date" name="start_date" class="form-control num" required value="<%= v('start_date') %>">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">إلى تاريخ</label>
+        <input type="date" name="end_date" class="form-control num" value="<%= v('end_date') %>">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">الأولوية</label>
+        <input type="number" name="priority" class="form-control num" step="1" value="<%= v('priority', '0') %>">
+        <div class="form-text">الأعلى يفوز لو أكتر من عرض.</div>
+      </div>
+      <div class="col-md-3 d-flex align-items-end">
+        <div class="form-check mb-2">
+          <input type="checkbox" class="form-check-input" name="is_active" id="isActive" value="1"
+                 <%= !promotion || promotion.is_active ? 'checked' : '' %>>
+          <label class="form-check-label" for="isActive">العرض مفعّل</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="alert alert-info py-2 small" style="font-size:12px;">
+      <i class="fa-solid fa-circle-info ms-1"></i>
+      النظام بيطبق أفضل عرض واحد فقط على الفاتورة (بدون تراكم)، والخصم بيتوزع على السطور بنسبة إجمالي كل سطر.
+    </div>
+
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ</button>
+    <a href="/promotions" class="btn btn-outline-secondary px-4">رجوع</a>
+  </form>
+</div>
+<script>
+  (function(){
+    const type = document.getElementById('promoType');
+    const percent = document.getElementById('percentFields');
+    const quantity = document.getElementById('quantityFields');
+    function toggle(){
+      const isPercent = type.value === 'percent_invoice';
+      percent.style.display = isPercent ? '' : 'none';
+      quantity.style.display = isPercent ? 'none' : '';
+      percent.querySelectorAll('input').forEach(i => i.disabled = !isPercent);
+      quantity.querySelectorAll('input, select').forEach(i => i.disabled = isPercent);
+    }
+    type.addEventListener('change', toggle);
+    toggle();
+  })();
+</script>
+<%- include('../layout/footer') %>

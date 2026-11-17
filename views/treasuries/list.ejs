@@ -1,0 +1,20 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <h5>الخزائن</h5>
+  <table class="table table-x mb-0">
+    <thead><tr><th>الكود</th><th>الاسم</th><th>النوع</th><th>المندوب</th><th>الرصيد</th><th></th></tr></thead>
+    <tbody>
+      <% rows.forEach(t => { %>
+      <tr>
+        <td class="num"><%= t.code %></td>
+        <td><%= t.name %></td>
+        <td><%= t.type === 'main' ? 'رئيسية' : 'مندوب' %></td>
+        <td><%= t.rep_name || '—' %></td>
+        <td class="num fw-bold"><%= Number(t.balance).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+        <td><a href="/treasuries/<%= t.id %>" class="btn btn-sm btn-brand-outline">كشف الحساب</a></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>
