@@ -1,0 +1,145 @@
+<%- include('../layout/header') %>
+
+<%
+  const fmt = (v) => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const repTotal = (rep) => Number(matrix.totals[rep.id] || 0);
+  const itemsWithLoss = matrix.items.filter((it) => it.total > 0).length;
+  const colCount = matrix.reps.length + 2;
+%>
+
+<style>
+  .lost-table thead th.sticky-col,
+  .lost-table tbody td.sticky-col,
+  .lost-table tfoot td.sticky-col {
+    position: sticky; right: 0; z-index: 2; background: #fff;
+    box-shadow: -1px 0 0 var(--border);
+  }
+  .lost-table thead th.sticky-col { background: var(--petrol-light); z-index: 3; }
+  .lost-table tfoot td.sticky-col { background: #F7F8F6; }
+  .lost-table tfoot td { font-weight: 800; background: #F7F8F6; border-top: 2px solid var(--border); }
+  .lost-table td.lost-cell { color: var(--red); font-weight: 700; }
+  .lost-table td.zero-cell { color: var(--muted); }
+  .lost-table tbody tr:hover td { background: #FAFBF8; }
+  .lost-table tbody tr:hover td.sticky-col { background: #FAFBF8; }
+  @media print {
+    .sidebar, .topbar, .no-print { display: none !important; }
+    .main-content { margin: 0 !important; padding: 0 !important; }
+    .card-x { border: none; padding: 0; }
+    .lost-table thead th.sticky-col, .lost-table tbody td.sticky-col, .lost-table tfoot td.sticky-col { box-shadow: none; }
+  }
+</style>
+
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3 no-print">
+  <div>
+    <h5 class="mb-1 fw-bold">تقرير فاقد البيع — إجمالي المناديب</h5>
+    <div class="small text-muted">
+      الفاقد = الكمية المطلوبة في الفوركاست (المقترح + المترحّل) − الكمية المنصرفة فعليًا من المخزن.
+      الصفوف أصناف والأعمدة أكواد المناديب. للفترة من <span class="num fw-bold"><%= from %></span> إلى <span class="num fw-bold"><%= to %></span>.
+    </div>
+  </div>
+  <button type="button" class="btn btn-brand-outline btn-sm px-3" onclick="window.print()">
+    <i class="fa-solid fa-print ms-1"></i> طباعة
+  </button>
+</div>
+
+<div class="card-x no-print">
+  <form method="GET" action="/reports" class="row g-2 align-items-end">
+    <div class="col-md-4">
+      <label class="form-label">نوع التقرير</label>
+      <select name="type" class="form-select" onchange="this.form.submit()">
+        <% types.forEach(t => { %><option value="<%= t.value %>" <%= type===t.value?'selected':'' %>><%= t.label %></option><% }) %>
+      </select>
+    </div>
+    <div class="col-md-3"><label class="form-label">من تاريخ</label><input type="date" name="from" value="<%= from %>" class="form-control"></div>
+    <div class="col-md-3"><label class="form-label">إلى تاريخ</label><input type="date" name="to" value="<%= to %>" class="form-control"></div>
+    <div class="col-md-2"><button class="btn btn-brand w-100">تطبيق</button></div>
+  </form>
+</div>
+
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="card-x mb-0">
+      <div class="small text-muted">إجمالي الفاقد</div>
+      <div class="num fw-bold" style="font-size:24px;color:var(--red);"><%= fmt(matrix.grandTotal) %></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-x mb-0">
+      <div class="small text-muted">أصناف فيها فاقد</div>
+      <div class="num fw-bold" style="font-size:24px;"><%= fmt(itemsWithLoss) %></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-x mb-0">
+      <div class="small text-muted">عدد المناديب</div>
+      <div class="num fw-bold" style="font-size:24px;"><%= fmt(matrix.reps.length) %></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card-x mb-0">
+      <div class="small text-muted">أصناف في التقرير</div>
+      <div class="num fw-bold" style="font-size:24px;"><%= fmt(matrix.items.length) %></div>
+    </div>
+  </div>
+</div>
+
+<div class="card-x">
+  <div class="table-responsive">
+    <table class="table table-x lost-table mb-0">
+      <thead>
+        <tr>
+          <th class="sticky-col" style="min-width:200px;">الصنف</th>
+          <% matrix.reps.forEach(rep => { %>
+            <th class="num text-center" title="<%= rep.name %>">
+              <div><%= rep.code %></div>
+              <div class="fw-normal" style="font-size:10.5px;opacity:.75;"><%= rep.name %></div>
+            </th>
+          <% }) %>
+          <th class="num text-center" style="background:#E9EFEA;">الإجمالي</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (matrix.items.length === 0) { %>
+          <tr>
+            <td colspan="<%= colCount %>" class="text-center text-muted py-4">لا توجد بيانات فوركاست منصرفة أو مرفوضة في هذه الفترة</td>
+          </tr>
+        <% } %>
+        <% matrix.items.forEach(item => { %>
+          <tr>
+            <td class="sticky-col">
+              <div class="fw-bold"><%= item.item_name %></div>
+              <div class="small text-muted" style="font-size:11px;"><%= item.item_code %></div>
+            </td>
+            <% matrix.reps.forEach(rep => { const qty = Number(item.cells[rep.id] || 0); %>
+              <td class="num text-center <%= qty > 0 ? 'lost-cell' : 'zero-cell' %>"><%= fmt(qty) %></td>
+            <% }) %>
+            <td class="num text-center fw-bold" style="background:#F7F8F6;"><%= fmt(item.total) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+      <% if (matrix.reps.length > 0) { %>
+      <tfoot>
+        <tr>
+          <td class="sticky-col">إجمالي الفاقد لكل مندوب</td>
+          <% matrix.reps.forEach(rep => { %>
+            <td class="num text-center"><%= fmt(repTotal(rep)) %></td>
+          <% }) %>
+          <td class="num text-center" style="color:var(--red);"><%= fmt(matrix.grandTotal) %></td>
+        </tr>
+      </tfoot>
+      <% } %>
+    </table>
+  </div>
+</div>
+
+<div class="card-x small text-muted">
+  <div class="fw-bold mb-1" style="font-size:12.5px;">طريقة الحساب</div>
+  <ul class="mb-0 ps-3" style="font-size:12px;">
+    <li>الفوركاست = إجمالي الكمية المقترحة من المندوب في الفترة المحددة <strong>+ الكميات المترحّلة من فوركاستات سابقة</strong>.</li>
+    <li>المنصرف = الكمية اللي خرجت فعليًا من المخزن الرئيسي في إذن الصرف المرتبط بالفوركاست (حالة «مصروف» أو «مُسوّى»).</li>
+    <li>الفاقد = الفوركاست − المنصرف، وبحد أدنى صفر (مفيش فاقد سالب).</li>
+    <li>الفوركاست المرفوض بالكامل بيتحسب فاقد بكامل كميته (بما فيها المترحّل)، والمسودات والأذون اللي لسه ما اتصرفتش مش بتدخل في الحساب.</li>
+  </ul>
+</div>
+
+<%- include('../layout/footer') %>

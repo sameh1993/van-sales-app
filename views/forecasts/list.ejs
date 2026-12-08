@@ -1,25 +1,213 @@
 <%- include('../layout/header') %>
-<% if (role === 'rep') { %>
-<div class="d-flex justify-content-end mb-3">
-  <a href="/forecasts/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> اقتراح فوركاست جديد</a>
+
+<%
+  const statusLabels = {
+    proposed: 'بانتظار الاعتماد',
+    approved: 'معتمد',
+    converted: 'تحول لإذن صرف',
+    rejected: 'مرفوض',
+  };
+
+  // العرض فقط — الحساب كله في الـ SQL، والقيم DECIMAL بتوصل كنصوص
+  const fmt = (v) => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const fmtPct = (v) => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 1 });
+
+  const decidedCount = Number(stats.approved) + Number(stats.converted);
+
+  // إجمالي الفاقد (المترحّل لدفعة جديدة + اللي لسه ما اترحّلش)
+  const lostTotal = Number(stats.lost_qty || 0);
+  const pendingCarry = Number(stats.pending_carry_qty || 0);
+  const carriedToNext = Math.max(lostTotal - pendingCarry, 0);
+
+  const EDIT_ROLES = ['rep', 'admin', 'warehouse_manager', 'sales_manager'];
+  const canEditForecast = (f) =>
+    f.status === 'proposed' &&
+    EDIT_ROLES.includes(role) &&
+    (role !== 'rep' || Number(f.rep_id) === Number(currentUser.repId));
+%>
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div class="small text-muted">
+    <i class="fa-regular fa-calendar ms-1"></i>
+    <%= filters.from ? 'من ' + filters.from : 'من البداية' %>
+    <%= filters.to ? ' إلى ' + filters.to : ' حتى اليوم' %>
+    <% if (filters.status) { %> · <%= statusLabels[filters.status] %><% } %>
+    <% if (filters.repId) { %> · مندوب محدد<% } %>
+  </div>
+  <% if (['rep', 'admin', 'sales_manager', 'warehouse_manager'].includes(role)) { %>
+    <a href="/forecasts/new" class="btn btn-brand px-3">
+      <i class="fa-solid fa-plus ms-1"></i> <%= role === 'rep' ? 'عمل فوركاست جديد' : 'عمل فوركاست لمندوب' %>
+    </a>
+  <% } %>
 </div>
-<% } %>
+
+<!-- إحصائيات الفترة المفلترة -->
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="stat-card"><i class="fa-solid fa-chart-line mb-2 fs-4"></i>
+      <div class="v num"><%= Number(stats.total).toLocaleString('en-US') %></div>
+      <div class="l">إجمالي الفوركاست · <%= Number(stats.reps).toLocaleString('en-US') %> مندوب</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card"><i class="fa-solid fa-hourglass-half mb-2 fs-4"></i>
+      <div class="v num"><%= fmt(stats.proposed) %></div>
+      <div class="l">بانتظار الاعتماد</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card"><i class="fa-solid fa-circle-check mb-2 fs-4"></i>
+      <div class="v num"><%= fmt(decidedCount) %></div>
+      <div class="l">معتمد / تحول لإذن صرف</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card"><i class="fa-solid fa-ban mb-2 fs-4"></i>
+      <div class="v num"><%= fmt(stats.rejected) %></div>
+      <div class="l">مرفوض</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="stat-card"><i class="fa-solid fa-boxes-stacked mb-2 fs-4"></i>
+      <div class="v num"><%= fmt(stats.requested_qty) %></div>
+      <div class="l">إجمالي الكميات المقترحة <span class="text-muted">(المقترح <%= fmt(stats.proposed_qty) %>)</span></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card"><i class="fa-solid fa-check-double mb-2 fs-4"></i>
+      <div class="v num"><%= fmt(stats.approved_qty) %></div>
+      <div class="l">إجمالي الكميات المعتمدة</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card"><i class="fa-solid fa-percent mb-2 fs-4"></i>
+      <div class="v num"><%= fmtPct(stats.approval_rate) %>%</div>
+      <div class="l">نسبة الاعتماد من المقترح + المترحّل</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card"><i class="fa-solid fa-arrow-trend-up mb-2 fs-4"></i>
+      <div class="v num"><%= fmt(lostTotal) %></div>
+      <div class="l">إجمالي الفاقد</div>
+      <div class="text-muted" style="font-size:10.5px;">
+        مُرحّل لدفعة جديدة <span class="num fw-bold"><%= fmt(carriedToNext) %></span>
+        · لسه ما اترحّلش <span class="num fw-bold"><%= fmt(pendingCarry) %></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- فلتر الفترة + المندوب + الحالة -->
 <div class="card-x">
-  <table class="table table-x mb-0">
-    <thead><tr><th>#</th><th>المندوب</th><th>تاريخ الجولة</th><th>الحالة</th><th></th></tr></thead>
-    <tbody>
-      <% if (rows.length===0) { %><tr><td colspan="5" class="text-center text-muted py-4">لا يوجد فوركاست</td></tr><% } %>
-      <% const statusLabels = {proposed:'بانتظار الاعتماد', approved:'معتمد', converted:'تحول لإذن صرف', rejected:'مرفوض'}; %>
-      <% rows.forEach(f => { %>
-      <tr>
-        <td class="num">#<%= f.id %></td>
-        <td><%= f.rep_name %></td>
-        <td class="num"><%= f.forecast_date %></td>
-        <td><span class="badge-status badge-<%= f.status %>"><%= statusLabels[f.status] %></span></td>
-        <td><a href="/forecasts/<%= f.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
-      </tr>
-      <% }) %>
-    </tbody>
-  </table>
+  <form method="GET" action="/forecasts" class="row g-2 align-items-end">
+    <div class="col-6 col-md-2">
+      <label class="form-label small fw-bold mb-1" for="from">من تاريخ</label>
+      <input type="date" id="from" name="from" value="<%= filters.from || '' %>" class="form-control form-control-sm">
+    </div>
+
+    <div class="col-6 col-md-2">
+      <label class="form-label small fw-bold mb-1" for="to">إلى تاريخ</label>
+      <input type="date" id="to" name="to" value="<%= filters.to || '' %>" class="form-control form-control-sm">
+    </div>
+
+    <% if (role !== 'rep') { %>
+    <div class="col-12 col-md-3">
+      <label class="form-label small fw-bold mb-1" for="rep_id">المندوب</label>
+      <select id="rep_id" name="rep_id" class="form-select form-select-sm">
+        <option value="">كل المناديب</option>
+        <% reps.forEach(r => { %>
+          <option value="<%= r.id %>" <%= filters.repId === r.id ? 'selected' : '' %>>
+            <%= r.name %><%= r.is_active ? '' : ' (موقوف)' %>
+          </option>
+        <% }) %>
+      </select>
+    </div>
+    <% } %>
+
+    <div class="col-6 col-md-2">
+      <label class="form-label small fw-bold mb-1" for="status">الحالة</label>
+      <select id="status" name="status" class="form-select form-select-sm">
+        <option value="">كل الحالات</option>
+        <% Object.keys(statusLabels).forEach(key => { %>
+          <option value="<%= key %>" <%= filters.status === key ? 'selected' : '' %>><%= statusLabels[key] %></option>
+        <% }) %>
+      </select>
+    </div>
+
+    <div class="col-6 col-md-3 d-flex gap-2">
+      <button type="submit" class="btn btn-brand btn-sm px-3"><i class="fa-solid fa-filter ms-1"></i> عرض</button>
+      <a href="/forecasts" class="btn btn-brand-outline btn-sm px-3">تفريغ</a>
+    </div>
+  </form>
 </div>
+
+<!-- نتائج الفلتر -->
+<div class="card-x">
+  <h5>
+    <i class="fa-solid fa-list ms-1"></i> فوركاست الفترة
+    <span class="text-muted fw-normal small">(<%= rows.length %> نتيجة)</span>
+  </h5>
+
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>المندوب</th>
+          <th>تاريخ الجولة</th>
+          <th>الأصناف</th>
+          <th>المقترح</th>
+          <th>المعتمد</th>
+          <th>المترحّل</th>
+          <th>غير معتمد</th>
+          <th>الحالة</th>
+          <th>إذن الصرف</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (rows.length === 0) { %>
+          <tr>
+            <td colspan="11" class="text-center py-4">
+              <div class="text-muted mb-2">لا يوجد فوركاست في الفترة المحددة</div>
+              <% if (role === 'rep') { %>
+                <a href="/forecasts/new" class="btn btn-brand btn-sm px-3">
+                  <i class="fa-solid fa-plus ms-1"></i> عمل فوركاست جديد
+                </a>
+              <% } %>
+            </td>
+          </tr>
+        <% } %>
+        <% rows.forEach(f => { %>
+        <tr>
+          <td class="num">#<%= f.id %></td>
+          <td><%= f.rep_name %></td>
+          <td class="num"><%= f.forecast_date %></td>
+          <td class="num"><%= f.items_count %></td>
+          <td class="num"><%= fmt(f.proposed_qty) %></td>
+          <td class="num"><%= Number(f.approved_qty) ? fmt(f.approved_qty) : '—' %></td>
+          <td class="num"><%= Number(f.carried_qty) ? fmt(f.carried_qty) : '—' %></td>
+          <td class="num"><%= f.status === 'proposed' ? '—' : fmt(Math.max(Number(f.proposed_qty) - Number(f.approved_qty), 0)) %></td>
+          <td><span class="badge-status badge-<%= f.status %>"><%= statusLabels[f.status] %></span></td>
+          <td>
+            <% if (f.converted_issue_voucher_id) { %>
+              <a href="/issue-vouchers/<%= f.converted_issue_voucher_id %>" class="small">#<%= f.converted_issue_voucher_id %></a>
+            <% } else { %>—<% } %>
+          </td>
+          <td class="text-nowrap">
+            <a href="/forecasts/<%= f.id %>" class="btn btn-sm btn-brand-outline">عرض</a>
+            <% if (canEditForecast(f)) { %>
+              <a href="/forecasts/<%= f.id %>/edit" class="btn btn-sm btn-brand">تعديل</a>
+            <% } %>
+          </td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+
 <%- include('../layout/footer') %>

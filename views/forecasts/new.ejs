@@ -1,51 +1,188 @@
 <%- include('../layout/header') %>
-<div class="card-x" style="max-width:680px;">
-  <h5>اقتراح فوركاست للجولة الجاية</h5>
-  <div class="alert alert-info py-2 small" style="font-size:12px;">
-    <i class="fa-solid fa-circle-info ms-1"></i>
-    فاقد البيع من الفوركاست السابق بيترحّل تلقائياً ويتضاف على المطلوب. اكتب طلبك الأساسي فقط.
-  </div>
-  <form method="POST" action="/forecasts">
-    <div class="mb-3">
-      <label class="form-label">تاريخ الجولة</label>
-      <input type="date" name="forecast_date" class="form-control" required>
+
+<%
+  const pad = (n) => String(n).padStart(2, '0');
+  const now = new Date();
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const fmt = (v) => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const carriedTotal = items.reduce((sum, it) => sum + Number(carried[it.id] || 0), 0);
+%>
+
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+  <div>
+    <h5 class="mb-1 fw-bold"><%= isRep ? 'عمل فوركاست الجولة' : 'عمل فوركاست لمندوب' %></h5>
+    <div class="small text-muted">
+      <% if (isRep) { %>
+        <%= currentUser.name %> · حدّد تاريخ الجولة واكتب الكمية المتوقعة لكل صنف، وبعد الإرسال بيتحوّل للمخزن للمراجعة والاعتماد.
+      <% } else { %>
+        اختار المندوب، حدّد تاريخ الجولة، واكتب الكمية المتوقعة لكل صنف — الفوركاست بيتسجل باسم المندوب المختار.
+      <% } %>
     </div>
-    <label class="form-label">الأصناف والكميات المتوقعة</label>
-    <div id="rowsWrap"></div>
-    <button type="button" id="addRow" class="btn btn-sm btn-brand-outline mb-3"><i class="fa-solid fa-plus ms-1"></i> إضافة صنف</button>
-    <br>
-    <button class="btn btn-brand px-4"><i class="fa-solid fa-paper-plane ms-1"></i> إرسال للمراجعة</button>
-    <a href="/forecasts" class="btn btn-outline-secondary px-4">إلغاء</a>
-  </form>
+  </div>
+  <a href="/forecasts" class="btn btn-brand-outline btn-sm px-3">
+    <i class="fa-solid fa-arrow-right ms-1"></i> رجوع للفوركاست
+  </a>
 </div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
-<script>
-  const items = <%- JSON.stringify(items) %>;
-  const carried = <%- JSON.stringify(carried) %>;
 
-  function addRow(){
-    let opts = items.map(i => `<option value="${i.id}">${i.name}</option>`).join('');
-    const row = $(`
-      <div class="row g-2 mb-2 align-items-center">
-        <div class="col-7"><select name="item_id" class="form-select item-select">${opts}</select>
-          <div class="carried-hint text-muted" style="font-size:11px;"></div>
+<% if (!isRep && !reps.some(r => r.is_active)) { %>
+<div class="alert alert-warning py-2 small" style="font-size:12px;">
+  <i class="fa-solid fa-triangle-exclamation ms-1"></i>
+  مفيش مناديب نشطين — لازم تضيف مندوب أول قبل عمل فوركاست.
+</div>
+<% } %>
+
+<% if (carriedTotal > 0) { %>
+<div class="alert alert-warning py-2 small" style="font-size:12px;">
+  <i class="fa-solid fa-arrow-trend-up ms-1"></i>
+  في كميات مترحّلة من فوركاست سابق (إجمالي <span class="num fw-bold"><%= fmt(carriedTotal) %></span>) بتتضاف تلقائيًا على طلب المندوب.
+</div>
+<% } %>
+
+<form method="POST" action="/forecasts" id="forecastForm">
+  <div class="card-x">
+    <div class="row g-2 align-items-end">
+      <% if (!isRep) { %>
+      <div class="col-12 col-md-4">
+        <label class="form-label small fw-bold" for="repSelect">المندوب</label>
+        <select id="repSelect" name="rep_id" class="form-select"
+                onchange="if (this.value) location.href='/forecasts/new?rep_id=' + encodeURIComponent(this.value)">
+          <% reps.forEach(r => { %>
+            <option value="<%= r.id %>" <%= Number(repId) === Number(r.id) ? 'selected' : '' %> <%= r.is_active ? '' : 'disabled' %>>
+              <%= r.name %><%= r.is_active ? '' : ' (موقوف)' %>
+            </option>
+          <% }) %>
+        </select>
+      </div>
+      <% } %>
+      <div class="col-12 col-md-<%= isRep ? 4 : 2 %>">
+        <label class="form-label small fw-bold" for="forecastDate">تاريخ الجولة</label>
+        <input type="date" id="forecastDate" name="forecast_date" class="form-control" value="<%= today %>" required>
+      </div>
+      <div class="col-12 col-md-<%= isRep ? 5 : 3 %>">
+        <label class="form-label small fw-bold" for="itemSearch">بحث في الأصناف</label>
+        <input type="search" id="itemSearch" class="form-control" placeholder="اسم الصنف أو الكود" autocomplete="off">
+      </div>
+      <div class="col-12 col-md-<%= isRep ? 3 : 3 %>">
+        <div class="d-flex justify-content-md-end gap-3 small">
+          <div>أصناف عليها كمية: <span id="chosenCount" class="num fw-bold">0</span></div>
+          <div>إجمالي المتوقع: <span id="chosenTotal" class="num fw-bold">0</span></div>
         </div>
-        <div class="col-3"><input type="number" name="proposed_qty" class="form-control" placeholder="الكمية" min="0"></div>
-        <div class="col-2"><button type="button" class="btn btn-sm btn-outline-danger removeRow">حذف</button></div>
-      </div>`);
-    $('#rowsWrap').append(row);
-    updateHint(row);
-  }
+      </div>
+    </div>
+  </div>
 
-  function updateHint(row){
-    const id = row.find('.item-select').val();
-    const qty = carried[id] || 0;
-    row.find('.carried-hint').text(qty > 0 ? `مرحّل من الفوركاست السابق: ${qty}` : '');
-  }
+  <div class="card-x">
+    <h5>
+      <i class="fa-solid fa-boxes-stacked ms-1"></i> الأصناف
+      <span class="text-muted fw-normal small">(<%= items.length %> صنف)</span>
+    </h5>
 
-  $('#addRow').on('click', addRow);
-  $(document).on('change', '.item-select', function(){ updateHint($(this).closest('.row')); });
-  $(document).on('click', '.removeRow', function(){ $(this).closest('.row').remove(); });
-  addRow();
+    <div class="alert alert-info py-2 small" style="font-size:12px;">
+      <i class="fa-solid fa-circle-info ms-1"></i>
+      اكتب الكمية اللي متوقع تبيعها في الجولة. الأصناف اللي هتسيبها فاضية مش هتتضاف للفوركاست.
+    </div>
+
+    <div class="table-responsive" style="max-height:62vh; overflow-y:auto;">
+      <table class="table table-x align-middle mb-0">
+        <thead style="position:sticky; top:0; z-index:2;">
+          <tr>
+            <th>الصنف</th>
+            <th>الكود</th>
+            <th>المترحّل</th>
+            <th style="width:190px;">الكمية المتوقعة</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (items.length === 0) { %>
+            <tr><td colspan="4" class="text-center text-muted py-4">لا توجد أصناف نشطة</td></tr>
+          <% } %>
+
+          <% items.forEach(it => { const carriedQty = Number(carried[it.id] || 0); %>
+          <tr class="item-row" data-search="<%= (it.name + ' ' + (it.sku || '')).toLowerCase() %>" data-carried="<%= carriedQty %>">
+            <td>
+              <%= it.name %>
+              <span class="text-muted small">· <%= it.unit %></span>
+            </td>
+            <td class="num text-muted"><%= it.sku %></td>
+            <td class="num"><%= carriedQty > 0 ? fmt(carriedQty) : '—' %></td>
+            <td>
+              <input type="hidden" name="item_id" value="<%= it.id %>">
+              <input type="number" name="proposed_qty" class="form-control form-control-sm qty-input"
+                     min="0" step="0.01" inputmode="decimal" placeholder="0">
+            </td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="d-flex align-items-center gap-2 mt-3 flex-wrap">
+      <button class="btn btn-brand px-4"><i class="fa-solid fa-paper-plane ms-1"></i> إرسال للمراجعة</button>
+      <a href="/forecasts" class="btn btn-outline-secondary px-4">إلغاء</a>
+      <span id="emptyHint" class="text-danger small d-none">اكتب كمية متوقعة لصنف واحد على الأقل</span>
+    </div>
+  </div>
+</form>
+
+<script>
+  (function () {
+    const form = document.getElementById('forecastForm');
+    const search = document.getElementById('itemSearch');
+    const rows = Array.from(document.querySelectorAll('tr.item-row'));
+    const qtyInputs = Array.from(document.querySelectorAll('.qty-input'));
+    const countEl = document.getElementById('chosenCount');
+    const totalEl = document.getElementById('chosenTotal');
+    const emptyHint = document.getElementById('emptyHint');
+
+    const num = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+
+    function refreshTotals() {
+      let count = 0;
+      let total = 0;
+
+      qtyInputs.forEach((input) => {
+        const qty = num(input.value);
+        const row = input.closest('tr');
+        const carried = num(row.dataset.carried);
+        const requestQty = qty + carried;
+        if (requestQty > 0) {
+          count += 1;
+          total += requestQty;
+        }
+        row.classList.toggle('table-warning', requestQty > 0);
+      });
+
+      countEl.textContent = count.toLocaleString('en-US');
+      totalEl.textContent = total.toLocaleString('en-US', { maximumFractionDigits: 2 });
+      if (count > 0) emptyHint.classList.add('d-none');
+      return count;
+    }
+
+    qtyInputs.forEach((input) => input.addEventListener('input', refreshTotals));
+
+    search.addEventListener('input', function () {
+      const term = this.value.trim().toLowerCase();
+      rows.forEach((row) => {
+        row.classList.toggle('d-none', term !== '' && !row.dataset.search.includes(term));
+      });
+    });
+
+    form.addEventListener('submit', function (e) {
+      const count = refreshTotals();
+      const hasCarried = rows.some((row) => Number(row.dataset.carried) > 0);
+
+      if (count === 0 && !hasCarried) {
+        e.preventDefault();
+        emptyHint.classList.remove('d-none');
+        emptyHint.scrollIntoView({ block: 'center' });
+      }
+    });
+
+    refreshTotals();
+  })();
 </script>
+
 <%- include('../layout/footer') %>

@@ -1,4 +1,25 @@
 <%- include('../layout/header') %>
+<%
+  const fmt = (v) => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const few = (v) => Number(v || 0);
+  // حماية لو النسخة القديمة من الراوت لسه شغالة قبل restart
+  const issuedByItem = (typeof issuedQty !== 'undefined' && issuedQty) ? issuedQty : {};
+
+  const issuedDone = ['issued', 'settled'].includes(forecast.voucher_status);
+  const isConverted = forecast.status === 'converted';
+  const isRejected = forecast.status === 'rejected';
+
+  // المترحّل للفوركاست التالي = إجمالي الطلب − المنصرف فعلاً (للفوركاست اللي إذنها اتصرف)
+  let outgoingTotal = 0;
+  const rows = items.map((it) => {
+    const carriedIn = few(it.carried_qty);
+    const total = few(it.proposed_qty) + carriedIn;
+    const issued = few(issuedByItem[it.item_id]);
+    const carriedOut = isConverted && issuedDone ? Math.max(total - issued, 0) : 0;
+    outgoingTotal += carriedOut;
+    return { it, carriedIn, total, issued, carriedOut };
+  });
+%>
 <div class="card-x">
   <h5>فوركاست #<%= forecast.id %> - <%= forecast.rep_name %></h5>
   <div class="text-muted small mb-3">تاريخ الجولة: <%= forecast.forecast_date %> | مخزن المندوب: <%= forecast.warehouse_name %></div>
@@ -6,18 +27,51 @@
   <% const statusLabels = {proposed:'بانتظار الاعتماد', approved:'معتمد', converted:'تحول لإذن صرف', rejected:'مرفوض'}; %>
   <span class="badge-status badge-<%= forecast.status %> mb-3 d-inline-block"><%= statusLabels[forecast.status] %></span>
 
-  <% if (forecast.status === 'proposed' && ['admin','warehouse_manager'].includes(role)) { %>
+  <% if (outgoingTotal > 0) { %>
+  <div class="alert alert-warning py-2 small" style="font-size:12px;">
+    <i class="fa-solid fa-arrow-trend-up ms-1"></i>
+    كميات مترحّلة للفوركاست التالي: <span class="num fw-bold"><%= fmt(outgoingTotal) %></span>
+    <% if (forecast.carried_to_forecast_id) { %>
+      — اتضافت في <a href="/forecasts/<%= forecast.carried_to_forecast_id %>" class="fw-bold">فوركاست #<%= forecast.carried_to_forecast_id %></a>
+    <% } else { %>
+      — هتتضاف تلقائيًا أول ما المندوب يعمل فوركاست جديد
+    <% } %>
+  </div>
+  <% } %>
+
+  <% if (
+       forecast.status === 'proposed' &&
+       ['rep','admin','warehouse_manager','sales_manager'].includes(role) &&
+       (role !== 'rep' || Number(forecast.rep_id) === Number(currentUser.repId))
+     ) { %>
+  <div class="mb-3">
+    <a href="/forecasts/<%= forecast.id %>/edit" class="btn btn-brand-outline">
+      <i class="fa-solid fa-pen ms-1"></i> تعديل الأصناف والكميات
+    </a>
+  </div>
+  <% } %>
+
+  <% if (canApprove) { %>
+  <div class="alert alert-info py-2 small" style="font-size:12px;">
+    <i class="fa-solid fa-circle-info ms-1"></i>
+    الكمية اللي بتحددها هنا هي كمية الصرف الفعلية من المخزن الرئيسي لمخزن المندوب، وبحد أقصى المتاح في المخزن.
+    والفرق بين إجمالي الطلب والمنصرف بيترحّل تلقائيًا للفوركاست الجديد.
+  </div>
   <form method="POST" action="/forecasts/<%= forecast.id %>/approve">
     <table class="table table-x">
-      <thead><tr><th>الصنف</th><th>المقترح</th><th>المرحّل</th><th>إجمالي المطلوب</th><th style="width:160px">الكمية المعتمدة</th></tr></thead>
+      <thead><tr><th>الصنف</th><th>المقترح</th><th>مترحّل من السابق</th><th>إجمالي الطلب</th><th>المتاح بالمخزن</th><th style="width:180px">الكمية المنصرفة</th></tr></thead>
       <tbody>
-        <% items.forEach(it => { const total = Number(it.proposed_qty) + Number(it.carried_qty || 0); %>
+        <% rows.forEach(({ it, carriedIn, total }) => {
+             const available = Number(stockAvailable[it.item_id] || 0);
+             const suggested = Math.min(total, available);
+        %>
         <tr>
           <td><%= it.name %><input type="hidden" name="item_id" value="<%= it.item_id %>"></td>
           <td class="num"><%= it.proposed_qty %></td>
-          <td class="num text-muted"><%= it.carried_qty || 0 %></td>
-          <td class="num fw-bold"><%= total %></td>
-          <td><input type="number" name="approved_qty" class="form-control" value="<%= total %>" min="0"></td>
+          <td class="num text-muted"><%= carriedIn > 0 ? fmt(carriedIn) : '—' %></td>
+          <td class="num fw-bold"><%= fmt(total) %></td>
+          <td class="num <%= available < total ? 'text-danger fw-bold' : '' %>"><%= fmt(available) %></td>
+          <td><input type="number" name="approved_qty" class="form-control" value="<%= suggested %>" min="0" max="<%= available %>" step="0.01"></td>
         </tr>
         <% }) %>
       </tbody>
@@ -27,12 +81,34 @@
   </form>
   <% } else { %>
   <table class="table table-x">
-    <thead><tr><th>الصنف</th><th>المقترح</th><th>المرحّل</th><th>المعتمد</th></tr></thead>
+    <thead>
+      <tr>
+        <th>الصنف</th>
+        <th>المقترح</th>
+        <th>مترحّل من السابق</th>
+        <th>إجمالي الطلب</th>
+        <th>المعتمد</th>
+        <% if (isConverted) { %>
+          <th>المنصرف</th>
+          <th>مترحّل للفوركاست التالي</th>
+        <% } %>
+      </tr>
+    </thead>
     <tbody>
-      <% items.forEach(it => { %>
-      <tr><td><%= it.name %></td><td class="num"><%= it.proposed_qty %></td>
-        <td class="num text-muted"><%= it.carried_qty || 0 %></td>
-        <td class="num"><%= it.approved_qty ?? '-' %></td></tr>
+      <% rows.forEach(({ it, carriedIn, total, issued, carriedOut }) => { %>
+      <tr>
+        <td><%= it.name %></td>
+        <td class="num"><%= it.proposed_qty %></td>
+        <td class="num text-muted"><%= carriedIn > 0 ? fmt(carriedIn) : '—' %></td>
+        <td class="num fw-bold"><%= fmt(total) %></td>
+        <td class="num"><%= it.approved_qty ?? '—' %></td>
+        <% if (isConverted) { %>
+          <td class="num"><%= issuedDone ? fmt(issued) : '—' %></td>
+          <td class="num <%= carriedOut > 0 ? 'text-danger fw-bold' : 'text-muted' %>">
+            <%= issuedDone ? (carriedOut > 0 ? fmt(carriedOut) : '—') : 'بانتظار الصرف' %>
+          </td>
+        <% } %>
+      </tr>
       <% }) %>
     </tbody>
   </table>

@@ -29,6 +29,9 @@ app.use((req, res, next) => {
   next();
 });
 
+// JSON API لتطبيق /app (Vue + Quasar)
+app.use('/api', require('./routes/api'));
+
 app.use(require('./routes/auth'));
 app.use(require('./routes/dashboard'));
 app.use(require('./routes/simpleModules'));
@@ -47,7 +50,27 @@ app.use(require('./routes/treasuries'));
 app.use(require('./routes/pricing'));
 app.use(require('./routes/reports'));
 
+// تطبيق /app المبني بـ Vite — أي مسار تحت /app بيرجع index.html (SPA routing)
+const appIndex = path.join(__dirname, 'public', 'app', 'index.html');
+app.get(['/app', '/app/*'], (req, res) => {
+  if (!require('fs').existsSync(appIndex)) {
+    return res
+      .status(503)
+      .send('تطبيق /app غير مبني بعد — شغّل: npm run build:app');
+  }
+  res.sendFile(appIndex);
+});
+
 app.use((req, res) => res.status(404).send('الصفحة غير موجودة'));
+
+// معالج أخطاء مركزي: JSON للـ API، رسالة بسيطة للصفحات
+app.use((err, req, res, next) => {
+  console.error(err);
+  if (req.path.startsWith('/api/')) {
+    return res.status(500).json({ error: 'حدث خطأ في السيرفر' });
+  }
+  res.status(500).send('حدث خطأ في السيرفر');
+});
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`✓ السيرفر شغال على http://localhost:${PORT}`));

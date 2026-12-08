@@ -17,7 +17,7 @@ const REPORT_TYPES = [
   { value: 'treasury_ledger', label: 'كشف حساب خزنة' },
   { value: 'sales_discounts', label: 'خصومات وعروض الفواتير' },
   { value: 'promotion_usage', label: 'استخدام العروض' },
-  { value: 'lost_sales', label: 'فاقد البيع (فوركاست مقابل مورّد)' }
+  { value: 'lost_sales', label: 'فاقد البيع (فوركاست − المنصرف)' }
 ];
 
 router.get('/reports', requireLogin, requireRole('admin','warehouse_manager','warehouse_keeper','sales_manager','accountant'), async (req, res) => {
@@ -28,6 +28,20 @@ router.get('/reports', requireLogin, requireRole('admin','warehouse_manager','wa
   let rows = [];
 
   try {
+    // فاقد البيع: تقرير مصفوفة (أصناف × مناديب) — له عرض مختلف
+    if (type === 'lost_sales') {
+      const matrix = await report.lostSalesMatrix(from, to);
+      return res.render('reports/lost-sales', {
+        pageTitle: 'تقرير فاقد البيع',
+        active: 'reports',
+        types: REPORT_TYPES,
+        type,
+        from,
+        to,
+        matrix,
+      });
+    }
+
     if (type === 'sales_by_rep') {
       columns = [{k:'rep_name',l:'المندوب'},{k:'invoice_count',l:'عدد الفواتير'},{k:'total_qty',l:'الكمية'},{k:'total_value',l:'القيمة'}];
       rows = await report.salesByRep(from, to);
@@ -45,7 +59,7 @@ router.get('/reports', requireLogin, requireRole('admin','warehouse_manager','wa
       rows = await report.customerBalances();
     }
     else if (type === 'rep_performance') {
-      columns = [{k:'rep_name',l:'المندوب'},{k:'forecast_date',l:'تاريخ الجولة'},{k:'item_name',l:'الصنف'},{k:'proposed_qty',l:'المقترح'},{k:'actual_sold',l:'الفعلي المباع'}];
+      columns = [{k:'rep_name',l:'المندوب'},{k:'forecast_date',l:'تاريخ الجولة'},{k:'item_name',l:'الصنف'},{k:'proposed_qty',l:'المقترح'},{k:'carried_qty',l:'المترحّل'},{k:'requested_qty',l:'إجمالي الطلب'},{k:'actual_sold',l:'الفعلي المباع'}];
       rows = await report.repPerformance(from, to);
     }
     else if (type === 'inventory_variance') {
@@ -90,10 +104,6 @@ router.get('/reports', requireLogin, requireRole('admin','warehouse_manager','wa
         {k:'bonus_qty',l:'كمية مجانية'}
       ];
       rows = await report.promotionUsage(from, to);
-    }
-    else if (type === 'lost_sales') {
-      columns = [{k:'rep_name',l:'المندوب'},{k:'forecast_date',l:'تاريخ الجولة'},{k:'item_name',l:'الصنف'},{k:'approved_qty',l:'المعتمد'},{k:'issued_qty',l:'المورّد فعلاً'},{k:'lost_qty',l:'فاقد البيع'}];
-      rows = await report.lostSales(from, to);
     }
 
     const { warehouses, treasuries } = await report.filterOptions();

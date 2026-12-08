@@ -16,7 +16,11 @@
 
     <a href="/dashboard" class="<%= active==='dashboard'?'active':'' %>"><i class="fa-solid fa-gauge"></i> الرئيسية</a>
 
-    <% if (['admin','warehouse_manager','sales_manager'].includes(currentUser.role)) { %>
+    <% if (['rep','admin','warehouse_manager','warehouse_keeper','sales_manager'].includes(currentUser.role)) { %>
+    <a href="/app"><i class="fa-solid fa-mobile-screen"></i> واجهة التطبيق</a>
+    <% } %>
+
+    <% if (['admin','warehouse_manager','sales_manager','warehouse_keeper'].includes(currentUser.role)) { %>
     <div class="section-label">الفوركاست</div>
     <a href="/forecasts" class="<%= active==='forecasts'?'active':'' %>"><i class="fa-solid fa-chart-line"></i> الفوركاست</a>
     <% } %>

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Financial Document Cycle"
+  short_description: "Trace documents into financial statements"
+  default_prompt: "Explain or map an accounting document flow and its financial statement impact for this project."

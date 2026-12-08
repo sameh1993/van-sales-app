@@ -1,24 +1,62 @@
 <%- include('../layout/header') %>
 
 <% if (role === 'rep') { %>
+  <%
+    const fsLabels = {
+      proposed: 'بانتظار الاعتماد',
+      approved: 'معتمد',
+      converted: 'تحول لإذن صرف',
+      rejected: 'مرفوض',
+    };
+    const lastF = stats.lastForecast;
+  %>
   <div class="row g-3 mb-3">
-    <div class="col-6 col-md-4">
+    <div class="col-6 col-md-3">
       <div class="stat-card"><i class="fa-solid fa-file-invoice mb-2 fs-4"></i>
         <div class="v num"><%= stats.todaySalesCount %></div>
         <div class="l">فواتير اليوم</div>
       </div>
     </div>
-    <div class="col-6 col-md-4">
+    <div class="col-6 col-md-3">
       <div class="stat-card"><i class="fa-solid fa-sack-dollar mb-2 fs-4"></i>
         <div class="v num"><%= Number(stats.todaySalesTotal).toLocaleString('en-US') %></div>
         <div class="l">إجمالي مبيعات اليوم (ج.م)</div>
       </div>
     </div>
-    <div class="col-6 col-md-4">
+    <div class="col-6 col-md-3">
       <div class="stat-card"><i class="fa-solid fa-vault mb-2 fs-4"></i>
         <div class="v num"><%= Number(stats.treasuryBalance).toLocaleString('en-US', {maximumFractionDigits:2}) %></div>
         <div class="l">رصيد خزنتك (ج.م)</div>
       </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <a href="/forecasts" class="stat-card d-block text-decoration-none">
+        <i class="fa-solid fa-chart-line mb-2 fs-4"></i>
+        <div class="v num"><%= Number(stats.forecastProposed || 0).toLocaleString('en-US') %></div>
+        <div class="l">فوركاست بانتظار الاعتماد</div>
+      </a>
+    </div>
+  </div>
+
+  <div class="card-x">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+      <div>
+        <h5 class="mb-1"><i class="fa-solid fa-chart-line ms-1"></i> فوركاست الجولة</h5>
+        <div class="small text-muted">
+          حدّد تاريخ الجولة واكتب الكمية المتوقعة لكل صنف، والفوركاست بيتبعت للمخزن للمراجعة والاعتماد.
+        </div>
+        <div class="small mt-2">
+          <% if (lastF) { %>
+            آخر فوركاست: <span class="num fw-bold"><%= lastF.forecast_date %></span>
+            <span class="badge-status badge-<%= lastF.status %>"><%= fsLabels[lastF.status] %></span>
+          <% } else { %>
+            <span class="text-muted">لسه ما عملتش فوركاست قبل كده.</span>
+          <% } %>
+        </div>
+      </div>
+      <a href="/forecasts/new" class="btn btn-brand px-4">
+        <i class="fa-solid fa-plus ms-1"></i> عمل فوركاست جديد
+      </a>
     </div>
   </div>
 
@@ -70,6 +108,17 @@
     <h5><i class="fa-solid fa-users ms-1"></i> إجمالي أرصدة العملاء (آجل مستحق)</h5>
     <div class="v num" style="font-size:28px;color:var(--red);"><%= Number(stats.custBalance).toLocaleString('en-US') %> ج.م</div>
   </div>
+
+  <% if (['admin', 'sales_manager', 'warehouse_manager'].includes(role)) { %>
+    <div class="d-flex gap-2 mt-3 flex-wrap">
+      <a href="/forecasts/new" class="btn btn-brand px-4">
+        <i class="fa-solid fa-plus ms-1"></i> عمل فوركاست لمندوب
+      </a>
+      <a href="/forecasts" class="btn btn-brand-outline px-4">
+        <i class="fa-solid fa-chart-line ms-1"></i> متابعة الفوركاست
+      </a>
+    </div>
+  <% } %>
 <% } %>
 
 <%- include('../layout/footer') %>

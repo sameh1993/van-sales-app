@@ -1,0 +1,60 @@
+/**
+ * ألوان النظام — نفس هوية نسخة EJS (public/css/style.css).
+ * Quasar بيقرأ ألوانه من متغيرات CSS دي وقت التشغيل.
+ */
+:root,
+body.body--light {
+  --q-primary: #0f5257;
+  --q-secondary: #e8a33d;
+  --q-accent: #2d9d6f;
+  --q-positive: #2d9d6f;
+  --q-negative: #c1443d;
+  --q-info: #0f5257;
+  --q-warning: #e8a33d;
+  --q-dark: #1a2e2f;
+  --q-dark-page: #0a3a3d;
+}
+
+body {
+  font-family: 'Tajawal', 'Cairo', sans-serif;
+  background: #f7f5f1;
+  color: #1a2e2f;
+}
+
+/* الأرقام تفضل LTR جوه نص عربي */
+.num {
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: embed;
+  display: inline-block;
+}
+
+.app-page {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.stat-card .stat-value {
+  font-family: 'Cairo', sans-serif;
+  font-weight: 800;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.stat-card .stat-label {
+  font-size: 0.78rem;
+  color: #6b7b7c;
+}
+
+.stat-card--lost {
+  background: linear-gradient(135deg, #0f5257 0%, #0a3a3d 100%);
+  color: #fff;
+}
+
+.stat-card--lost .stat-label {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.table-empty {
+  color: #6b7b7c;
+}
