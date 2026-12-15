@@ -1,0 +1,18 @@
+<%- include('../layout/header') %>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <p class="text-muted mb-0">الأدوار تجمع الصلاحيات، والنطاق يُحدد عند إسناد الدور للمستخدم.</p>
+  <a href="/roles/new" class="btn btn-brand"><i class="fa-solid fa-plus ms-1"></i> دور جديد</a>
+</div>
+<div class="card-x"><div class="table-responsive"><table class="table table-x mb-0">
+  <thead><tr><th>الدور</th><th>النوع</th><th>عدد الصلاحيات</th><th>الحالة</th><th>إجراءات</th></tr></thead>
+  <tbody><% rows.forEach((role) => { %><tr>
+    <td><%= role.name %></td><td><%= role.is_preset ? 'جاهز قابل للتعديل' : 'مخصص' %></td>
+    <td><%= role.permission_count %></td><td><%= role.is_active ? 'فعال' : 'موقوف' %></td>
+    <td class="d-flex gap-2"><a class="btn btn-sm btn-brand-outline" href="/roles/<%= role.id %>/edit">تعديل</a>
+      <form method="post" action="/roles/<%= role.id %>/copy" class="d-flex gap-1">
+        <input class="form-control form-control-sm" name="name" maxlength="100" placeholder="اسم النسخة" required>
+        <button class="btn btn-sm btn-outline-secondary">نسخ</button>
+      </form></td>
+  </tr><% }) %></tbody>
+</table></div></div>
+<%- include('../layout/footer') %>

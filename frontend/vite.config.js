@@ -32,6 +32,7 @@ export default defineConfig({
       '/login': process.env.APP_SERVER_URL || 'http://127.0.0.1:3000',
       '/logout': process.env.APP_SERVER_URL || 'http://127.0.0.1:3000',
       '/dashboard': process.env.APP_SERVER_URL || 'http://127.0.0.1:3000',
+      '/urgent-visits': process.env.APP_SERVER_URL || 'http://127.0.0.1:3000',
     },
   },
 });

@@ -3,18 +3,31 @@
 <div class="card-x">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
     <div>
-      <h5 class="mb-1"><i class="fa-solid fa-location-dot ms-1"></i> <%= visit.visit_no %></h5>
+      <h5 class="mb-1"><i class="fa-solid fa-location-dot ms-1"></i> <%= visit.visit_no %> <% if (visit.is_urgent) { %><span class="badge bg-warning text-dark">عاجلة</span><% } %></h5>
       <div class="text-muted small">
         العميل: <strong><%= visit.customer_name %></strong> ·
         المندوب: <strong><%= visit.rep_name %></strong> ·
-        التاريخ: <span class="num"><%= visit.visit_date %></span>
+        <%= visit.visit_type === 'scheduled' ? 'الموعد' : 'تاريخ التنفيذ' %>: <span class="num"><%= visit.visit_type === 'scheduled' && visit.status === 'scheduled' ? visit.scheduled_for : visit.visit_date %></span>
       </div>
       <% if (visit.notes) { %><div class="text-muted small mt-1">ملاحظات: <%= visit.notes %></div><% } %>
     </div>
     <div class="text-end">
-      <span class="badge-status <%= visit.status === 'open' ? 'badge-proposed' : (visit.status === 'completed' ? 'badge-active' : 'badge-rejected') %>">
-        <%= visit.status === 'open' ? 'مفتوحة' : (visit.status === 'completed' ? 'مقفولة' : 'ملغاة') %>
+      <span class="badge-status <%= visit.status === 'scheduled' || visit.status === 'open' ? 'badge-proposed' : (visit.status === 'completed' ? 'badge-active' : 'badge-rejected') %>">
+        <%= visit.status === 'scheduled' ? 'مجدولة' : (visit.status === 'open' ? 'جارية' : (visit.status === 'completed' ? 'مقفولة' : 'ملغاة')) %>
       </span>
+      <% if (visit.status === 'scheduled' && role === 'rep') { %>
+      <form method="POST" action="/visits/<%= visit.id %>/start" class="mt-2">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button class="btn btn-sm btn-brand"><i class="fa-solid fa-play ms-1"></i> بدء الزيارة</button>
+      </form>
+      <% } %>
+      <% if (canSchedule && visit.status === 'scheduled') { %>
+      <form method="POST" action="/visits/<%= visit.id %>/schedule" class="mt-2 d-flex gap-1">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="datetime-local" name="scheduled_for" class="form-control form-control-sm" value="<%= String(visit.scheduled_for).replace(' ', 'T').slice(0,16) %>" required>
+        <button class="btn btn-sm btn-outline-primary" title="تعديل الموعد"><i class="fa-solid fa-floppy-disk"></i></button>
+      </form>
+      <% } %>
       <% if (visit.status === 'open' && role === 'rep') { %>
       <div class="mt-2 d-flex gap-2 justify-content-end">
         <form method="POST" action="/visits/<%= visit.id %>/close" class="d-inline">
@@ -25,6 +38,12 @@
           <button class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-ban ms-1"></i> إلغاء</button>
         </form>
       </div>
+      <% } %>
+      <% if (canSchedule && ['scheduled','open'].includes(visit.status)) { %>
+      <form method="POST" action="/visits/<%= visit.id %>/cancel" class="mt-2" onsubmit="return confirm('إلغاء الزيارة؟')">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-ban ms-1"></i> إلغاء الموعد</button>
+      </form>
       <% } %>
     </div>
   </div>
@@ -88,5 +107,27 @@
   </table>
   </div>
 </div>
+
+<% if (visit.status === 'open' && role === 'rep') { %>
+<div class="card-x">
+  <h5><i class="fa-solid fa-money-bill-wave ms-1"></i> تحصيل على فواتير محددة</h5>
+  <% if (openInvoices && openInvoices.length) { %>
+  <form method="POST" action="/visits/<%= visit.id %>/collections">
+    <input type="hidden" name="customer_id" value="<%= visit.customer_id %>">
+    <div class="mb-2"><label class="form-label">المبلغ الإجمالي</label><input name="amount" class="form-control num" type="number" min="0.01" step="0.0001" required></div>
+    <div class="row g-2">
+      <% openInvoices.forEach((inv) => { %>
+      <div class="col-md-6"><div class="border rounded p-2">
+        <div class="small mb-1">فاتورة <strong><%= inv.invoice_no %></strong> · المتبقي <span class="num"><%= inv.remaining_amount %></span></div>
+        <input type="hidden" name="alloc_invoice_id" value="<%= inv.id %>">
+        <input name="alloc_amount" class="form-control form-control-sm num" type="number" min="0" max="<%= inv.remaining_amount %>" step="0.0001" value="0">
+      </div></div>
+      <% }) %>
+    </div>
+    <button class="btn btn-brand mt-3"><i class="fa-solid fa-check ms-1"></i> تسجيل التحصيل</button>
+  </form>
+  <% } else { %><div class="text-muted">لا توجد فواتير آجلة مفتوحة لهذا العميل.</div><% } %>
+</div>
+<% } %>
 
 <%- include('../layout/footer') %>

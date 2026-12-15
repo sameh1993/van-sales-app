@@ -1,7 +1,7 @@
 <%- include('../layout/header') %>
 <div class="card-x">
   <h5>تسوية #<%= s.id %> - <%= s.rep_name %></h5>
-  <div class="text-muted small mb-3">إذن الصرف: <%= s.voucher_no %> | التاريخ: <%= s.settlement_date %></div>
+  <div class="text-muted small mb-3">المخزن: <%= s.warehouse_name || '—' %> | الخزنة: <%= s.treasury_name || '—' %> | التاريخ: <%= s.settlement_date %></div>
   <table class="table table-x">
     <thead><tr><th>الصنف</th><th>متوقع</th><th>فعلي</th><th>الفرق</th></tr></thead>
     <tbody>
@@ -14,8 +14,12 @@
     </tbody>
   </table>
   <div class="row g-3 mt-2">
-    <div class="col-6"><div class="stat-card"><div class="l">المتوقع نقدياً</div><div class="v num"><%= Number(s.expected_amount).toLocaleString('en-US') %></div></div></div>
-    <div class="col-6"><div class="stat-card"><div class="l">الموّرد فعلياً</div><div class="v num"><%= Number(s.remitted_amount).toLocaleString('en-US') %></div></div></div>
+    <div class="col-4"><div class="stat-card"><div class="l">رصيد النظام</div><div class="v num"><%= Number(s.system_cash).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div></div></div>
+    <div class="col-4"><div class="stat-card"><div class="l">النقدية الفعلية</div><div class="v num"><%= Number(s.counted_cash).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div></div></div>
+    <div class="col-4"><div class="stat-card"><div class="l">فرق الخزنة</div><div class="v num" style="color:<%= Number(s.cash_variance)==0 ? 'var(--muted)' : (Number(s.cash_variance)<0 ? 'var(--red)':'var(--green)') %>"><%= Number(s.cash_variance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %></div></div></div>
   </div>
+  <% if (s.notes) { %>
+  <div class="alert alert-warning py-2 small mb-0 mt-3">سبب الفرق: <%= s.notes %></div>
+  <% } %>
 </div>
 <%- include('../layout/footer') %>

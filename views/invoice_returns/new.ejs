@@ -80,10 +80,10 @@
             <%= it.name %>
             <% if (Number(it.is_bonus) === 1) { %><span class="badge-status badge-converted ms-1">بونص</span><% } %>
           </td>
-          <td class="num"><%= Number(it.qty) %></td>
-          <td class="num"><%= Number(it.returned_qty) %></td>
-          <td class="num fw-bold"><%= remaining %></td>
-          <td class="num"><%= netPrice.toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+          <td class="num"><%= Number(it.qty) %> <small><%= it.sale_unit || it.unit %></small></td>
+          <td class="num"><%= Number(it.returned_qty) %> <small><%= it.sale_unit || it.unit %></small></td>
+          <td class="num fw-bold"><%= remaining %> <small><%= it.sale_unit || it.unit %></small></td>
+          <td class="num"><%= netPrice.toLocaleString('en-US', {maximumFractionDigits:2}) %> / <%= it.sale_unit || it.unit %></td>
           <td>
             <input type="hidden" name="invoice_item_id[]" value="<%= it.id %>">
             <input type="number" name="qty[]" class="form-control form-control-sm num return-qty"

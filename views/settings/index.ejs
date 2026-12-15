@@ -1,0 +1,58 @@
+<%- include('../layout/header', { pageTitle, active }) %>
+<div class="container-fluid" dir="rtl">
+  <div class="card shadow-sm"><div class="card-body">
+    <h2 class="h5 mb-3">إعدادات الزيارات</h2>
+    <p class="text-muted">يحدد الأدمن أنواع الزيارات المتاحة للمندوبين. إدارة الجدول تظل لمشرف المبيعات ومدير البيع بحسب نطاق صلاحياتهم.</p>
+    <form method="POST" action="/settings/visits">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="mb-3">
+        <label class="form-label" for="visit_modes">أنواع الزيارات</label>
+        <select class="form-select" id="visit_modes" name="visit_modes" required>
+          <option value="both" <%= visitModes === 'both' ? 'selected' : '' %>>المجدولة وغير المجدولة</option>
+          <option value="scheduled_only" <%= visitModes === 'scheduled_only' ? 'selected' : '' %>>المجدولة فقط</option>
+          <option value="unscheduled_only" <%= visitModes === 'unscheduled_only' ? 'selected' : '' %>>غير المجدولة فقط</option>
+          <option value="disabled" <%= visitModes === 'disabled' ? 'selected' : '' %>>إيقاف الزيارات</option>
+        </select>
+      </div>
+      <label class="form-label" for="effective_from">يسري من</label>
+      <input class="form-control mb-3" id="effective_from" type="date" name="effective_from" value="<%= today %>" required>
+      <button class="btn btn-primary" type="submit">حفظ الإعداد</button>
+    </form>
+  </div></div>
+<div class="card shadow-sm mt-3"><div class="card-body">
+  <h2 class="h5 mb-3">نطاق زيارة العميل</h2>
+  <p class="text-muted">
+    عند التفعيل، يقدر المندوب يفتح زيارة العميل من تطبيق الميدان فقط لو كان داخل النطاق المحدد حول موقع العميل.
+    العملاء اللي مالهمش موقع مسجل على الخريطة مش هيتأثروا. الموقع بيتسجل مع الزيارة للتدقيق.
+  </p>
+  <form method="POST" action="/settings/geofence">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="form-check form-switch mb-3">
+      <input class="form-check-input" type="checkbox" role="switch" id="visit_geofence_enabled" name="visit_geofence_enabled" value="1" <%= geofenceEnabled === '1' ? 'checked' : '' %>>
+      <label class="form-check-label" for="visit_geofence_enabled">تفعيل التحقق من نطاق موقع العميل</label>
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="visit_geofence_radius_m">نطاق الزيارة (بالمتر)</label>
+      <input class="form-control" id="visit_geofence_radius_m" type="number" name="visit_geofence_radius_m" min="10" max="5000" step="1" value="<%= geofenceRadiusM %>" required>
+    </div>
+    <label class="form-label" for="geofence_effective_from">يسري من</label>
+    <input class="form-control mb-3" id="geofence_effective_from" type="date" name="effective_from" value="<%= today %>" required>
+    <button class="btn btn-primary" type="submit">حفظ إعداد النطاق</button>
+  </form>
+</div></div>
+<div class="card shadow-sm mt-3"><div class="card-body">
+  <h2 class="h5 mb-3">العمل دون اتصال</h2>
+  <p class="text-muted">عند التفعيل يمكن للتطبيق حفظ الفواتير محليًا عند انقطاع الشبكة ثم مزامنتها عند عودتها. الأسعار تظل معتمدة من السيرفر وقت المزامنة.</p>
+  <form method="POST" action="/settings/offline">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="form-check form-switch mb-3">
+      <input class="form-check-input" type="checkbox" role="switch" id="offline_mode_enabled" name="offline_mode_enabled" value="1" <%= offlineModeEnabled === '1' ? 'checked' : '' %>>
+      <label class="form-check-label" for="offline_mode_enabled">تفعيل Offline للمندوبين</label>
+    </div>
+    <label class="form-label" for="offline_effective_from">يسري من</label>
+    <input class="form-control mb-3" id="offline_effective_from" type="date" name="effective_from" value="<%= today %>" required>
+    <button class="btn btn-primary" type="submit">حفظ إعداد Offline</button>
+  </form>
+</div></div>
+</div>
+<%- include('../layout/footer') %>

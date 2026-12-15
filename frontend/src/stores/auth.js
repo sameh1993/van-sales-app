@@ -5,11 +5,22 @@ export const useAuthStore = defineStore('auth', {
   state: () => ({ user: null, loaded: false }),
   getters: {
     role: (state) => (state.user ? state.user.role : null),
-    isRep: (state) => state.user && state.user.role === 'rep',
-    isSupervisor: (state) =>
-      !!state.user && ['admin', 'warehouse_manager', 'warehouse_keeper', 'sales_manager'].includes(state.user.role),
-    canCreateForecast: (state) =>
-      !!state.user && ['rep', 'admin', 'sales_manager', 'warehouse_manager'].includes(state.user.role),
+    isRep: (state) => !!state.user && !!state.user.repId,
+    isSupervisor: (state) => !!state.user && !state.user.repId && (state.user.visitScheduleScopes || []).includes('team'),
+    canCreateForecast: (state) => !!state.user && (state.user.permissions || []).includes('forecast.propose'),
+    canCreateInvoice: (state) => !!state.user && !!state.user.repId && (state.user.permissions || []).includes('invoice.create'),
+    canAssignUrgentVisit: (state) => !!state.user && (state.user.permissions || []).includes('urgent_visit.assign'),
+    canViewCustomerDebts: (state) => !!state.user && !!state.user.repId && (state.user.permissions || []).includes('customer_debt.view'),
+    canViewTreasury: (state) => !!state.user && (state.user.permissions || []).includes('treasury.view'),
+    canScheduleVisits: (state) => !!state.user && (state.user.permissions || []).includes('visit.schedule'),
+    canAccessVisits: (state) => !!state.user && (!!state.user.repId || ((state.user.permissions || []).includes('visit.schedule') && (state.user.visitScheduleScopes || []).includes('team'))),
+    canManageTeamVisitsInApp: (state) => !!state.user && !state.user.repId && (state.user.permissions || []).includes('visit.schedule') && (state.user.visitScheduleScopes || []).includes('team'),
+    canSubmitSettlement: (state) => !!state.user && !!state.user.repId && (state.user.permissions || []).includes('rep_stocktake.submit'),
+    canAccessSettlements: (state) => !!state.user && (!!state.user.repId || (state.user.permissions || []).includes('rep_stocktake.review')),
+    canRequestRemittance: (state) => !!state.user && !!state.user.repId && (state.user.permissions || []).includes('cash_transfer.request'),
+    canConfirmRemittance: (state) => !!state.user && (state.user.permissions || []).includes('cash_transfer.confirm'),
+    canAccessRemittances: (state) => !!state.user && ((!!state.user.repId && (state.user.permissions || []).includes('cash_transfer.request')) || (state.user.permissions || []).includes('cash_transfer.confirm')),
+    canViewFollowup: (state) => !!state.user && (state.user.permissions || []).includes('rep_daily_followup.view'),
   },
   actions: {
     async load(force = false) {
@@ -18,6 +29,11 @@ export const useAuthStore = defineStore('auth', {
       this.user = data.user;
       this.loaded = true;
       return this.user;
+    },
+    async logout() {
+      await http.post('/logout');
+      this.user = null;
+      this.loaded = false;
     },
   },
 });

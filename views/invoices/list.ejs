@@ -7,10 +7,10 @@
   <table class="table table-x mb-0">
     <thead><tr>
       <th>رقم الفاتورة</th><th>العميل</th><th>نوع الدفع</th>
-      <th>قبل الخصم</th><th>الخصم</th><th>الصافي</th><th>العرض</th><th>الزيارة</th><th>الوقت</th>
+      <th>قبل الخصم</th><th>الخصم</th><th>الضريبة</th><th>الصافي</th><th>العرض</th><th>الزيارة</th><th>الحالة</th><th>إجراء</th>
     </tr></thead>
     <tbody>
-      <% if (rows.length===0) { %><tr><td colspan="9" class="text-center text-muted py-4">لا توجد فواتير اليوم بعد</td></tr><% } %>
+      <% if (rows.length===0) { %><tr><td colspan="12" class="text-center text-muted py-4">لا توجد فواتير اليوم بعد</td></tr><% } %>
       <% rows.forEach(v => { %>
       <tr>
         <td class="num"><%= v.invoice_no %></td>
@@ -20,12 +20,21 @@
         <td class="num" style="color:var(--amber-dark);font-weight:700;">
           <%= Number(v.discount_total) > 0 ? Number(v.discount_total).toLocaleString('en-US', {maximumFractionDigits:2}) : '—' %>
         </td>
+        <td class="num"><%= Number(v.tax_total||0).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
         <td class="num fw-bold"><%= Number(v.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</td>
         <td class="small"><%= v.promotion_name || '—' %></td>
         <td class="num">
           <% if (v.visit_id) { %><a href="/visits/<%= v.visit_id %>"><%= v.visit_no %></a><% } else { %>—<% } %>
         </td>
         <td class="num"><%= new Date(v.invoice_time).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}) %></td>
+        <td><%= v.status === 'cancelled' ? 'ملغاة' : (v.status === 'active' ? 'مرحلة' : 'مسودة') %></td>
+        <td>
+          <% if (v.status === 'active') { %>
+          <form method="POST" action="/invoices/<%= v.id %>/cancel" onsubmit="const r=prompt('سبب الإلغاء'); if(!r){return false;} this.reason.value=r; return true;">
+            <input type="hidden" name="reason"><button class="btn btn-sm btn-outline-danger">إلغاء</button>
+          </form>
+          <% } %>
+        </td>
       </tr>
       <% }) %>
     </tbody>

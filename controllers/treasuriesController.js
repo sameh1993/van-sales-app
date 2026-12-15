@@ -5,17 +5,25 @@
 
 const treasuryModel = require('../models/treasuryModel');
 const treasuryService = require('../services/treasuryService');
+const { safeMessage } = require('../middleware/asyncHandler');
+const authorizationModel = require('../models/authorizationModel');
 
 /** المندوب يشوف خزائنه بس، باقي الأدوار تشوف الكل */
+function treasuryScope(req) {
+  return authorizationModel.allowedRepIds(req.authorization, 'treasury.view');
+}
+
 function canAccessTreasury(req, treasury) {
   if (!treasury) return false;
-  if (req.session.user.role === 'rep') return treasury.rep_id === req.session.user.repId;
-  return true;
+  const scope = treasuryScope(req);
+  if (scope === null) return true;
+  return treasury.rep_id !== null && scope.includes(Number(treasury.rep_id));
 }
 
 async function index(req, res) {
   const user = req.session.user;
-  const rows = await treasuryModel.list({ repId: user.role === 'rep' ? user.repId : null });
+  const scope = treasuryScope(req);
+  const rows = await treasuryModel.list(scope === null ? {} : { repIds: scope });
 
   res.render('treasuries/list', {
     pageTitle: 'الخزائن',
@@ -66,10 +74,67 @@ async function closeDaily(req, res) {
     req.flash('success', `تم إقفال يوم ${date} للخزنة`);
   } catch (err) {
     console.error(err);
-    req.flash('error', 'خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
   }
 
   res.redirect('/treasuries/' + req.params.id);
 }
 
-module.exports = { index, view, closeDaily };
+/**
+ * شاشة خزنة المندوب داخل التطبيق (/app/treasury):
+ * بيانات الخزنة + الرصيد المحاسبي + الحركات + الإقفالات اليومية.
+ */
+async function apiView(req, res, next) {
+  try {
+    const scope = treasuryScope(req);
+    const requestedId = Number.parseInt(req.query.id, 10);
+    let treasury = null;
+
+    if (requestedId) {
+      treasury = await treasuryModel.findWithRep(requestedId);
+      if (!treasury) {
+        return res.status(404).json({ error: 'الخزنة غير موجودة', code: 'TREASURY_NOT_FOUND' });
+      }
+      if (!canAccessTreasury(req, treasury)) {
+        return res.status(403).json({ error: 'ليس لديك صلاحية لعرض هذه الخزنة', code: 'FORBIDDEN' });
+      }
+    } else {
+      const repId = Number(req.session.user.repId || 0);
+      const own = repId ? await treasuryModel.findRepTreasury(repId) : null;
+      if (!own) {
+        if (scope === null) {
+          return res.status(400).json({ error: 'حدد الخزنة المطلوبة', code: 'TREASURY_REQUIRED' });
+        }
+        return res.status(404).json({ error: 'لا توجد خزنة مرتبطة بحسابك', code: 'TREASURY_NOT_FOUND' });
+      }
+      treasury = await treasuryModel.findWithRep(own.id);
+      if (!canAccessTreasury(req, treasury)) {
+        return res.status(403).json({ error: 'ليس لديك صلاحية لعرض هذه الخزنة', code: 'FORBIDDEN' });
+      }
+    }
+
+    const [transactions, closings, ledgerBalance] = await Promise.all([
+      treasuryModel.transactions(treasury.id),
+      treasuryModel.closings(treasury.id),
+      treasuryModel.ledgerBalance(treasury),
+    ]);
+
+    return res.json({
+      treasury: {
+        id: treasury.id,
+        code: treasury.code,
+        name: treasury.name,
+        type: treasury.type,
+        rep_name: treasury.rep_name || null,
+        balance: String(treasury.balance),
+      },
+      ledgerBalance: String(ledgerBalance),
+      transactions,
+      closings,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { index, view, apiView, closeDaily };

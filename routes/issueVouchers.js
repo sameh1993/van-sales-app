@@ -1,16 +1,15 @@
 const express = require('express');
 const router = express.Router();
-const issueVouchers = require('../controllers/issueVouchersController');
-const { requireLogin, requireRole } = require('../middleware/auth');
+const asyncHandler = require('../middleware/asyncHandler');
+const issueVouchers = asyncHandler.wrapController(require('../controllers/issueVouchersController'));
+const { requireLogin, can } = require('../middleware/auth');
 
-const VIEW_ROLES = ['admin', 'warehouse_manager', 'warehouse_keeper'];
-
-router.get('/issue-vouchers', requireLogin, requireRole(...VIEW_ROLES), issueVouchers.index);
-router.get('/issue-vouchers/:id', requireLogin, requireRole(...VIEW_ROLES), issueVouchers.view);
+router.get('/', requireLogin, can('issue_voucher.view'), issueVouchers.index);
+router.get('/:id', requireLogin, can('issue_voucher.view'), issueVouchers.view);
 router.post(
-  '/issue-vouchers/:id/issue',
+  '/:id/issue',
   requireLogin,
-  requireRole('admin', 'warehouse_keeper'),
+  can('issue_voucher.approve'),
   issueVouchers.issue
 );
 

@@ -1,0 +1,16 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:720px;">
+  <h5><i class="fa-solid fa-calendar-plus ms-1"></i> جدولة زيارة</h5>
+  <p class="text-muted small">يُسند الموعد إلى مندوب ضمن نطاق صلاحيتك. يبدأ المندوب الزيارة عند الوصول، ويُحفظ تاريخ التنفيذ منفصلًا.</p>
+  <form method="POST" action="/visits/schedule">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="client_uuid" value="<%= clientUuid %>">
+    <div class="mb-3"><label class="form-label">المندوب</label><select name="rep_id" class="form-select" required><option value="">اختر المندوب...</option><% reps.forEach(r => { %><option value="<%= r.rep_id %>"><%= r.rep_name %></option><% }) %></select></div>
+    <div class="mb-3"><label class="form-label">العميل</label><select name="customer_id" class="form-select" required><option value="">اختر العميل...</option><% customers.forEach(c => { %><option value="<%= c.id %>"><%= c.name %></option><% }) %></select></div>
+    <div class="mb-3"><label class="form-label">موعد الزيارة</label><input type="datetime-local" name="scheduled_for" class="form-control" required></div>
+    <div class="mb-3"><label class="form-label">ملاحظات</label><input type="text" name="notes" class="form-control" maxlength="255"></div>
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ الموعد</button>
+    <a href="/visits" class="btn btn-outline-secondary px-4">إلغاء</a>
+  </form>
+</div>
+<%- include('../layout/footer') %>

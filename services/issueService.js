@@ -7,6 +7,8 @@ const IssueVoucherModel = require('../models/issueVoucherModel');
 const warehouseModel = require('../models/warehouseModel');
 const itemModel = require('../models/itemModel');
 const stock = require('./stockService');
+const accountingModel = require('../models/accountingModel');
+const money = require('./money');
 
 /**
  * @param {number|string} voucherId
@@ -26,6 +28,7 @@ async function issue(voucherId, userId) {
 
     const items = await IssueVoucherModel.items(voucherId, conn);
     if (!items.length) throw new Error('الإذن مافيهوش أصناف');
+    let transferValue = '0.0000';
 
     for (const it of items) {
       // تحقق من كفاية الرصيد في الرئيسي قبل أي خصم
@@ -34,6 +37,11 @@ async function issue(voucherId, userId) {
         const itemRow = await itemModel.findById(it.item_id, conn);
         throw new Error(`رصيد المخزن الرئيسي غير كافٍ للصنف "${itemRow ? itemRow.name : it.item_id}"`);
       }
+      const itemRow = await itemModel.findById(it.item_id, conn);
+      transferValue = money.add(
+        transferValue,
+        money.mul(it.qty, itemRow && !money.isZero(itemRow.avg_cost) ? itemRow.avg_cost : itemRow.purchase_price)
+      );
 
       await stock.applyMove(conn, {
         warehouseId: voucher.warehouse_id, itemId: it.item_id, direction: 'out', qty: it.qty,
@@ -46,6 +54,21 @@ async function issue(voucherId, userId) {
     }
 
     await IssueVoucherModel.markIssued(voucher.id, { toWarehouseId, userId }, conn);
+
+    if (money.gt(transferValue, '0')) {
+      await accountingModel.postEntry(conn, {
+        entryDate: new Date(),
+        description: `إذن صرف للمندوب ${voucher.voucher_no || voucher.id}`,
+        sourceType: 'issue_voucher',
+        sourceId: voucher.id,
+        eventType: 'transfer',
+        createdBy: userId,
+        lines: [
+          { accountCode: '1105', debit: transferValue },
+          { accountCode: '1104', credit: transferValue },
+        ],
+      });
+    }
 
     await conn.commit();
     return voucher;

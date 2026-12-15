@@ -1,0 +1,39 @@
+﻿<%- include('../layout/header') %>
+<div class="card-x" style="max-width:980px;">
+  <h5 class="mb-3"><%= item ? 'تعديل خط توزيع' : 'خط توزيع جديد' %></h5>
+  <% if (error) { %><div class="alert alert-danger py-2"><%= error %></div><% } %>
+  <form method="POST" action="<%= item ? ('/distribution-routes/' + item.id + '?_method=PUT') : '/distribution-routes' %>">
+    <div class="row g-3">
+      <div class="col-md-4">
+        <label class="form-label">خط السير</label>
+        <select name="route_id" class="form-select" required onchange="window.location='/distribution-routes/<%= item ? (item.id + "/edit") : "new" %>?route_id='+this.value">
+          <% routes.forEach(r => { %><option value="<%= r.id %>" <%= String(selectedRouteId)===String(r.id)?'selected':'' %>><%= r.name %> (<%= r.code %>)</option><% }) %>
+        </select>
+      </div>
+      <div class="col-md-2"><label class="form-label">الكود</label><input name="code" class="form-control" value="<%= item ? item.code : '' %>" required></div>
+      <div class="col-md-4"><label class="form-label">الاسم</label><input name="name" class="form-control" value="<%= item ? item.name : '' %>" required></div>
+      <div class="col-md-2">
+        <label class="form-label">اليوم</label>
+        <select name="weekday" class="form-select" required>
+          <% dayNames.forEach((d,i)=>{ %><option value="<%= i %>" <%= String(item ? item.weekday : '')===String(i)?'selected':'' %>><%= d %></option><% }) %>
+        </select>
+      </div>
+      <div class="col-12">
+        <label class="form-label">عملاء خط التوزيع (ضمن نفس خط السير)</label>
+        <div class="border rounded p-2" style="max-height:340px;overflow:auto;">
+          <% if (!customers.length) { %><div class="text-muted small">لا يوجد عملاء متاحون لهذا الخط.</div><% } %>
+          <% customers.forEach(c => { %>
+            <label class="d-flex gap-2 align-items-center py-1 border-bottom">
+              <input type="checkbox" name="customer_ids" value="<%= c.id %>" <%= selectedCustomerIds.includes(Number(c.id)) ? 'checked' : '' %>>
+              <span><%= c.name %></span>
+              <span class="text-muted small">#<%= c.id %></span>
+            </label>
+          <% }) %>
+        </div>
+        <div class="form-text">يمكن للعميل أن يكون في أكثر من خط توزيع، لكنه يبقى تابعًا لخط سير واحد.</div>
+      </div>
+    </div>
+    <div class="mt-3 d-flex gap-2"><button class="btn btn-brand px-4">حفظ</button><a href="/distribution-routes?route_id=<%= selectedRouteId || '' %>" class="btn btn-outline-secondary">رجوع</a></div>
+  </form>
+</div>
+<%- include('../layout/footer') %>

@@ -18,4 +18,9 @@ async function addBalance(id, amount, conn) {
   await db(conn).query('UPDATE suppliers SET balance = balance + ? WHERE id=?', [amount, id]);
 }
 
-module.exports = { findActive, findById, addBalance };
+/** تخفيض مستحق المورد عند مرتجع عيب إنتاج. */
+async function subtractBalance(id, amount, conn) {
+  await db(conn).query('UPDATE suppliers SET balance = balance - ? WHERE id=?', [amount, id]);
+}
+
+module.exports = { findActive, findById, addBalance, subtractBalance };

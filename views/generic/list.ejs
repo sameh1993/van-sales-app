@@ -5,22 +5,23 @@
   <a href="<%= routeBase %>/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> إضافة <%= singular %></a>
 </div>
 
+<% const listFields = fields.filter(f => f.showInList !== false); %>
 <div class="card-x">
   <div class="table-responsive">
   <table class="table table-x mb-0">
     <thead>
       <tr>
-        <% fields.forEach(f => { %><th><%= f.label %></th><% }) %>
+        <% listFields.forEach(f => { %><th><%= f.label %></th><% }) %>
         <th style="width:110px;">إجراءات</th>
       </tr>
     </thead>
     <tbody>
       <% if (rows.length === 0) { %>
-        <tr><td colspan="<%= fields.length+1 %>" class="text-center text-muted py-4">لا توجد بيانات بعد</td></tr>
+        <tr><td colspan="<%= listFields.length+1 %>" class="text-center text-muted py-4">لا توجد بيانات بعد</td></tr>
       <% } %>
       <% rows.forEach(row => { %>
         <tr>
-          <% fields.forEach(f => { %>
+          <% listFields.forEach(f => { %>
             <td>
               <% if (f.type === 'select') {
                    const opt = f.options.find(o => o.value == row[f.name]);
@@ -47,5 +48,19 @@
   </table>
   </div>
 </div>
+
+<% if (pagination) { const totalPages = Math.max(1, Math.ceil(pagination.total / pagination.pageSize)); %>
+<div class="card-x d-flex justify-content-between align-items-center">
+  <span>صفحة <%= pagination.page %> من <%= totalPages %> — إجمالي النتائج: <%= pagination.total %></span>
+  <div class="d-flex gap-2">
+    <% if (pagination.page > 1) { %>
+      <a class="btn btn-outline-secondary" href="<%= routeBase %>?page=<%= pagination.page - 1 %>&page_size=<%= pagination.pageSize %>">السابق</a>
+    <% } %>
+    <% if (pagination.page < totalPages) { %>
+      <a class="btn btn-outline-secondary" href="<%= routeBase %>?page=<%= pagination.page + 1 %>&page_size=<%= pagination.pageSize %>">التالي</a>
+    <% } %>
+  </div>
+</div>
+<% } %>
 
 <%- include('../layout/footer') %>

@@ -1,10 +1,10 @@
 /**
  * Controller فواتير البيع (المندوب).
- * HTTP فقط — الحساب والترحيل في services/invoiceService.js
+ * HTTP فقط — الحساب والترحيل في models/invoiceModel.js
  */
 
 const invoiceModel = require('../models/invoiceModel');
-const invoiceService = require('../services/invoiceService');
+const { safeMessage } = require('../middleware/asyncHandler');
 
 async function index(req, res) {
   const rows = await invoiceModel.listToday(req.session.user.repId);
@@ -12,7 +12,7 @@ async function index(req, res) {
 }
 
 async function newForm(req, res) {
-  const form = await invoiceService.formData(req.session.user.repId);
+  const form = await invoiceModel.formData(req.session.user.repId);
   if (!form) {
     req.flash('error', 'بيانات المندوب غير موجودة');
     return res.redirect('/dashboard');
@@ -29,7 +29,7 @@ async function create(req, res) {
   const { customer_id, payment_type } = req.body;
 
   try {
-    const { invoiceNo, promoNote } = await invoiceService.create({
+    const { invoiceNo, promoNote } = await invoiceModel.create({
       repId: req.session.user.repId,
       userId: req.session.user.id,
       customerId: customer_id,
@@ -43,9 +43,17 @@ async function create(req, res) {
     res.redirect('/invoices');
   } catch (err) {
     console.error(err);
-    req.flash('error', 'خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
     res.redirect('/invoices/new');
   }
 }
 
-module.exports = { index, newForm, create };
+async function cancel(req, res) {
+  try {
+    await invoiceModel.cancel({ id: req.params.id, userId: req.session.user.id, reason: req.body.reason });
+    req.flash('success', 'تم إلغاء الفاتورة وعكس أثرها');
+  } catch (err) { req.flash('error', safeMessage(err)); }
+  res.redirect('/invoices');
+}
+
+module.exports = { index, newForm, create, cancel };

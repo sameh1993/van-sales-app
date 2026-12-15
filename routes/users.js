@@ -1,15 +1,17 @@
 const express = require('express');
 const router = express.Router();
-const users = require('../controllers/usersController');
-const { requireLogin, requireRole } = require('../middleware/auth');
+const asyncHandler = require('../middleware/asyncHandler');
+const users = asyncHandler.wrapController(require('../controllers/usersController'));
+const { requireLogin, can } = require('../middleware/auth');
 
-const adminOnly = [requireLogin, requireRole('admin')];
+const adminOnly = [requireLogin, can('users.manage')];
 
-router.get('/users', ...adminOnly, users.index);
-router.get('/users/new', ...adminOnly, users.newForm);
-router.post('/users', ...adminOnly, users.create);
-router.get('/users/:id/edit', ...adminOnly, users.editForm);
-router.put('/users/:id', ...adminOnly, users.update);
-router.delete('/users/:id', ...adminOnly, users.deactivate);
+router.get('/', ...adminOnly, users.index);
+router.get('/new', ...adminOnly, users.newForm);
+router.post('/', ...adminOnly, users.create);
+router.get('/:id/edit', ...adminOnly, users.editForm);
+router.put('/:id', ...adminOnly, users.update);
+router.post('/:id/password', ...adminOnly, users.changePassword);
+router.delete('/:id', ...adminOnly, users.deactivate);
 
 module.exports = router;

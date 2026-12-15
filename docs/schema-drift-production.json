@@ -1,0 +1,248 @@
+{
+  "generated_at": "2026-12-11T18:22:29.508Z",
+  "reference": "van_sales_refactor",
+  "target": "van_sales_system",
+  "summary": {
+    "missing_tables": 0,
+    "extra_tables": 6,
+    "missing_columns": 0,
+    "extra_columns": 12,
+    "changed_columns": 4,
+    "missing_foreign_keys": 0,
+    "different_foreign_keys": 0,
+    "missing_indexes": 3,
+    "different_indexes": 0
+  },
+  "missing_tables": [],
+  "extra_tables": [
+    "customer_receipts",
+    "login_attempts",
+    "receipt_allocations",
+    "rep_targets",
+    "sessions",
+    "tax_rates"
+  ],
+  "tables": {
+    "invoice_items": {
+      "missing_columns": [],
+      "extra_columns": [
+        {
+          "column": "sale_unit",
+          "type": "varchar(30)"
+        },
+        {
+          "column": "units_per_sale",
+          "type": "decimal(18,4)"
+        },
+        {
+          "column": "stock_qty",
+          "type": "decimal(18,4)"
+        }
+      ],
+      "changed_columns": [],
+      "missing_foreign_keys": [],
+      "different_foreign_keys": [],
+      "missing_indexes": [],
+      "different_indexes": []
+    },
+    "invoice_return_items": {
+      "missing_columns": [],
+      "extra_columns": [
+        {
+          "column": "stock_qty",
+          "type": "decimal(18,4)"
+        }
+      ],
+      "changed_columns": [],
+      "missing_foreign_keys": [],
+      "different_foreign_keys": [],
+      "missing_indexes": [],
+      "different_indexes": []
+    },
+    "invoice_returns": {
+      "missing_columns": [],
+      "extra_columns": [],
+      "changed_columns": [
+        {
+          "column": "refund_type",
+          "reference": {
+            "type": "enum('cash','credit')",
+            "nullable": "NO",
+            "default": null,
+            "extra": ""
+          },
+          "target": {
+            "type": "enum('cash','credit')",
+            "nullable": "NO",
+            "default": "'credit'",
+            "extra": ""
+          }
+        }
+      ],
+      "missing_foreign_keys": [],
+      "different_foreign_keys": [],
+      "missing_indexes": [
+        {
+          "name": "created_by",
+          "unique": false,
+          "columns": [
+            "created_by"
+          ]
+        },
+        {
+          "name": "treasury_id",
+          "unique": false,
+          "columns": [
+            "treasury_id"
+          ]
+        }
+      ],
+      "different_indexes": []
+    },
+    "invoices": {
+      "missing_columns": [],
+      "extra_columns": [
+        {
+          "column": "paid_amount",
+          "type": "decimal(18,4)"
+        },
+        {
+          "column": "remaining_amount",
+          "type": "decimal(18,4)"
+        },
+        {
+          "column": "payment_status",
+          "type": "enum('unpaid','partial','paid')"
+        }
+      ],
+      "changed_columns": [],
+      "missing_foreign_keys": [],
+      "different_foreign_keys": [],
+      "missing_indexes": [
+        {
+          "name": "visit_id",
+          "unique": false,
+          "columns": [
+            "visit_id"
+          ]
+        }
+      ],
+      "different_indexes": []
+    },
+    "item_prices": {
+      "missing_columns": [],
+      "extra_columns": [
+        {
+          "column": "sale_unit",
+          "type": "varchar(30)"
+        },
+        {
+          "column": "units_per_sale",
+          "type": "decimal(18,4)"
+        }
+      ],
+      "changed_columns": [],
+      "missing_foreign_keys": [],
+      "different_foreign_keys": [],
+      "missing_indexes": [],
+      "different_indexes": []
+    },
+    "items": {
+      "missing_columns": [],
+      "extra_columns": [
+        {
+          "column": "package_unit",
+          "type": "varchar(30)"
+        },
+        {
+          "column": "units_per_package",
+          "type": "decimal(18,4)"
+        }
+      ],
+      "changed_columns": [],
+      "missing_foreign_keys": [],
+      "different_foreign_keys": [],
+      "missing_indexes": [],
+      "different_indexes": []
+    },
+    "receipt_voucher_items": {
+      "missing_columns": [],
+      "extra_columns": [],
+      "changed_columns": [
+        {
+          "column": "qty",
+          "reference": {
+            "type": "decimal(12,2)",
+            "nullable": "NO",
+            "default": null,
+            "extra": ""
+          },
+          "target": {
+            "type": "decimal(18,4)",
+            "nullable": "NO",
+            "default": null,
+            "extra": ""
+          }
+        },
+        {
+          "column": "unit_cost",
+          "reference": {
+            "type": "decimal(12,2)",
+            "nullable": "NO",
+            "default": null,
+            "extra": ""
+          },
+          "target": {
+            "type": "decimal(18,4)",
+            "nullable": "NO",
+            "default": null,
+            "extra": ""
+          }
+        }
+      ],
+      "missing_foreign_keys": [],
+      "different_foreign_keys": [],
+      "missing_indexes": [],
+      "different_indexes": []
+    },
+    "return_voucher_items": {
+      "missing_columns": [],
+      "extra_columns": [
+        {
+          "column": "unit_cost",
+          "type": "decimal(18,4)"
+        }
+      ],
+      "changed_columns": [],
+      "missing_foreign_keys": [],
+      "different_foreign_keys": [],
+      "missing_indexes": [],
+      "different_indexes": []
+    },
+    "suppliers": {
+      "missing_columns": [],
+      "extra_columns": [],
+      "changed_columns": [
+        {
+          "column": "balance",
+          "reference": {
+            "type": "decimal(14,2)",
+            "nullable": "NO",
+            "default": "0.00",
+            "extra": ""
+          },
+          "target": {
+            "type": "decimal(18,4)",
+            "nullable": "NO",
+            "default": "0.0000",
+            "extra": ""
+          }
+        }
+      ],
+      "missing_foreign_keys": [],
+      "different_foreign_keys": [],
+      "missing_indexes": [],
+      "different_indexes": []
+    }
+  }
+}

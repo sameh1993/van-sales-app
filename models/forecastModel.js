@@ -9,11 +9,15 @@ const STATUSES = ['proposed', 'approved', 'converted', 'rejected'];
  * WHERE مشترك بين القائمة والإحصائيات.
  * بارامترات فقط — مفيش أي نص جاي من الطلب بيتدمج في الـ SQL.
  */
-function filterClause({ repId = null, from = null, to = null, status = null } = {}) {
+function filterClause({ repId = null, repIds = null, from = null, to = null, status = null } = {}) {
   const where = [];
   const params = [];
 
   if (repId) { where.push('f.rep_id = ?'); params.push(repId); }
+  if (Array.isArray(repIds)) {
+    if (!repIds.length) where.push('1 = 0');
+    else { where.push('f.rep_id IN (?)'); params.push(repIds); }
+  }
   if (from) { where.push('f.forecast_date >= ?'); params.push(from); }
   if (to) { where.push('f.forecast_date <= ?'); params.push(to); }
   if (status) { where.push('f.status = ?'); params.push(status); }
@@ -73,8 +77,7 @@ async function stats(filters = {}, conn) {
     params
   );
 
-  // إجمالي الفاقد = (المقترح + المترحّل) − المنصرف فعليًا لكل فوركاست خلص دورته
-  // (محوّل وإذنه اتصرف، أو مرفوض). المرفوض بالكامل فاقد بكامل كميته.
+  // إجمالي الفاقد = الكمية النهائية (المعتمدة، أو المطلوبة للمرفوض) − المنصرف فعليًا.
   // بنفس منطق تقرير فاقد البيع عشان الأرقام تتطابق. نفس الفلتر (فترة/مندوب/حالة) مطبّق.
   const lostWhere = where ? where.replace(/^WHERE /, 'AND ') : '';
   const [[lostRow]] = await db(conn).query(
@@ -82,7 +85,12 @@ async function stats(filters = {}, conn) {
             COALESCE(SUM(CASE WHEN t.carried_to IS NULL THEN t.lost ELSE 0 END), 0) AS pending_carry_qty
      FROM (
        SELECT f.id, f.carried_to_forecast_id AS carried_to,
-              SUM(GREATEST(fi.proposed_qty + fi.carried_qty - COALESCE(ivi.issued_qty, 0), 0)) AS lost
+              SUM(GREATEST(
+                CASE WHEN f.status = 'rejected'
+                  THEN fi.proposed_qty + fi.carried_qty
+                  ELSE COALESCE(fi.approved_qty, 0)
+                END - COALESCE(ivi.issued_qty, 0), 0
+              )) AS lost
        FROM forecasts f
        JOIN forecast_items fi ON fi.forecast_id = f.id
        LEFT JOIN issue_vouchers iv ON iv.id = f.converted_issue_voucher_id
@@ -102,12 +110,15 @@ async function stats(filters = {}, conn) {
 }
 
 /** المناديب لفلتر القائمة — نشط وغير نشط لأن الفلتر بيشمل فترات قديمة */
-async function repOptions(conn) {
+async function repOptions(conn, repIds = null) {
+  const scopeSql = Array.isArray(repIds) ? (repIds.length ? 'WHERE r.id IN (?)' : 'WHERE 1=0') : '';
+  const params = Array.isArray(repIds) && repIds.length ? [repIds] : [];
   const [rows] = await db(conn).query(
     `SELECT r.id, u.name, r.is_active
      FROM reps r
      JOIN users u ON u.id = r.user_id
-     ORDER BY r.is_active DESC, u.name`
+     ${scopeSql}
+     ORDER BY r.is_active DESC, u.name`, params
   );
   return rows;
 }
@@ -121,7 +132,7 @@ async function carriedShortfalls(repId, conn) {
   const [rows] = await db(conn).query(
     `SELECT fi.item_id,
             SUM(GREATEST(
-              fi.proposed_qty + fi.carried_qty - COALESCE((
+              COALESCE(fi.approved_qty, 0) - COALESCE((
                 SELECT SUM(ivi.qty) FROM issue_voucher_items ivi
                 WHERE ivi.issue_voucher_id = f.converted_issue_voucher_id
                   AND ivi.item_id = fi.item_id
@@ -199,15 +210,17 @@ async function findOwnRep(id, conn) {
   return rows[0] || null;
 }
 
-async function findDetail(id, conn) {
+async function findDetail(id, conn, repIds = null) {
+  const scopeSql = Array.isArray(repIds) ? (repIds.length ? ' AND f.rep_id IN (?)' : ' AND 1=0') : '';
+  const params = Array.isArray(repIds) && repIds.length ? [id, repIds] : [id];
   const [rows] = await db(conn).query(
     `SELECT f.*, u.name as rep_name, w.name as warehouse_name, r.warehouse_id,
             iv.status AS voucher_status
      FROM forecasts f JOIN reps r ON r.id=f.rep_id JOIN users u ON u.id=r.user_id
      JOIN warehouses w ON w.id=r.warehouse_id
      LEFT JOIN issue_vouchers iv ON iv.id = f.converted_issue_voucher_id
-     WHERE f.id=?`,
-    [id]
+     WHERE f.id=?${scopeSql}`,
+    params
   );
   return rows[0] || null;
 }
@@ -237,12 +250,14 @@ async function items(forecastId, conn) {
 }
 
 /** الفوركاست مع قفل الصف — جوه transaction */
-async function findForUpdate(id, conn) {
+async function findForUpdate(id, conn, repIds = null) {
+  const scopeSql = Array.isArray(repIds) ? (repIds.length ? ' AND f.rep_id IN (?)' : ' AND 1=0') : '';
+  const params = Array.isArray(repIds) && repIds.length ? [id, repIds] : [id];
   const [rows] = await db(conn).query(
     `SELECT f.*, r.warehouse_id AS rep_warehouse_id
      FROM forecasts f JOIN reps r ON r.id=f.rep_id
-     WHERE f.id=? FOR UPDATE`,
-    [id]
+     WHERE f.id=?${scopeSql} FOR UPDATE`,
+    params
   );
   return rows[0] || null;
 }

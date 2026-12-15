@@ -1,14 +1,15 @@
 const express = require('express');
 const router = express.Router();
-const treasuries = require('../controllers/treasuriesController');
-const { requireLogin, requireRole } = require('../middleware/auth');
+const asyncHandler = require('../middleware/asyncHandler');
+const treasuries = asyncHandler.wrapController(require('../controllers/treasuriesController'));
+const { requireLogin, can } = require('../middleware/auth');
 
-router.get('/treasuries', requireLogin, treasuries.index);
-router.get('/treasuries/:id', requireLogin, treasuries.view);
+router.get('/', requireLogin, can('treasury.view'), treasuries.index);
+router.get('/:id', requireLogin, can('treasury.view'), treasuries.view);
 router.post(
-  '/treasuries/:id/close',
+  '/:id/close',
   requireLogin,
-  requireRole('admin', 'accountant', 'rep'),
+  can('treasury.view'),
   treasuries.closeDaily
 );
 

@@ -3,14 +3,23 @@
  * الكتابة على الرصيد لازم تكون جوه transaction.
  */
 const { db } = require('./base');
+const pool = require('../config/db');
+const money = require('../lib/money');
 
 const LIST_SQL = `SELECT t.*, u.name AS rep_name FROM treasuries t
   LEFT JOIN reps r ON r.id=t.rep_id LEFT JOIN users u ON u.id=r.user_id`;
 
-async function list({ repId = null } = {}, conn) {
+async function list({ repId = null, repIds = null } = {}, conn) {
   if (repId) {
     const [rows] = await db(conn).query(
       `${LIST_SQL} WHERE t.rep_id=? ORDER BY t.type, t.id`, [repId]
+    );
+    return rows;
+  }
+  if (Array.isArray(repIds)) {
+    if (!repIds.length) return [];
+    const [rows] = await db(conn).query(
+      `${LIST_SQL} WHERE t.rep_id IN (?) ORDER BY t.type, t.id`, [repIds]
     );
     return rows;
   }
@@ -43,6 +52,25 @@ async function closings(treasuryId, conn) {
     [treasuryId]
   );
   return rows;
+}
+
+/** رصيد الخزنة المحاسبي من القيود المرحّلة: 1109 لخزائن المناديب، و1101 للخزنة الرئيسية */
+async function ledgerBalance(treasury, conn) {
+  const isMain = treasury.type === 'main';
+  const sql = isMain
+    ? `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS balance
+         FROM journal_lines jl
+         JOIN journal_entries je ON je.id = jl.journal_entry_id
+         JOIN accounts a ON a.id = jl.account_id
+        WHERE a.code = '1101' AND je.status IN ('posted', 'reversed')`
+    : `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS balance
+         FROM journal_lines jl
+         JOIN journal_entries je ON je.id = jl.journal_entry_id
+         JOIN accounts a ON a.id = jl.account_id
+        WHERE a.code = '1109' AND jl.party_type = 'rep_treasury'
+          AND jl.party_id = ? AND je.status IN ('posted', 'reversed')`;
+  const [[row]] = await db(conn).query(sql, isMain ? [] : [treasury.id]);
+  return row.balance;
 }
 
 async function findForUpdate(id, conn) {
@@ -150,7 +178,94 @@ async function findRemittanceForm(repId, conn) {
 }
 
 module.exports = {
-  list, findWithRep, transactions, closings, findForUpdate, lockBalance, exists,
+  list, findWithRep, transactions, closings, ledgerBalance, findForUpdate, lockBalance, exists,
   adjustBalance, insertTransaction, sumBefore, sumDuring, upsertClosing,
   findMain, findRepTreasury, findRepTreasuryForUpdate, findRemittanceForm,
+
+  /**
+   * تسجيل حركة خزنة: تحديث رصيد المصدر والهدف + الـ Ledger.
+   * لازم تتنادى جوه transaction.
+   *
+   * @param {object} conn
+   * @param {object} tx {
+   *   fromTreasuryId, toTreasuryId, amount, type, refTable, refId, date, description, createdBy
+   * }
+   */
+  async applyTransaction(conn, tx) {
+    const { fromTreasuryId = null, toTreasuryId = null, amount, type } = tx;
+
+    if (!fromTreasuryId && !toTreasuryId) throw new Error('حركة الخزنة لازم يكون لها مصدر أو هدف');
+    if (!money.gt(amount, 0)) throw new Error('مبلغ حركة الخزنة لازم يكون أكبر من صفر');
+
+    if (fromTreasuryId) {
+      const row = await lockBalance(fromTreasuryId, conn);
+      if (!row) throw new Error('الخزنة المصدر غير موجودة');
+      if (money.lt(row.balance, amount)) {
+        throw new Error(`رصيد الخزنة غير كافٍ (المتاح ${money.round(row.balance, 2)} والمطلوب ${money.round(amount, 2)})`);
+      }
+      await adjustBalance(fromTreasuryId, money.neg(money.round(amount, 4)), conn);
+    }
+
+    if (toTreasuryId) {
+      const found = await exists(toTreasuryId, conn);
+      if (!found) throw new Error('الخزنة الهدف غير موجودة');
+      await adjustBalance(toTreasuryId, money.round(amount, 4), conn);
+    }
+
+    await insertTransaction(
+      {
+        fromTreasuryId,
+        toTreasuryId,
+        amount: money.round(amount, 4),
+        type,
+        refTable: tx.refTable ?? null,
+        refId: tx.refId ?? null,
+        date: tx.date,
+        description: tx.description ?? null,
+        createdBy: tx.createdBy ?? null,
+      },
+      conn
+    );
+  },
+
+  /**
+   * الإقفال اليومي للخزنة: افتتاحي + محصّل − مدفوع = ختامي.
+   * كل الحسابات بتم بأرقام صحيحة (money) مش float.
+   */
+  async closeDaily({ treasuryId, date, userId }) {
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+
+      const treasury = await findForUpdate(treasuryId, conn);
+      if (!treasury) throw new Error('الخزنة غير موجودة');
+
+      const before = await sumBefore(treasury.id, date, conn);
+      const during = await sumDuring(treasury.id, date, conn);
+
+      const opening = money.sub(before.inflow, before.outflow);
+      const closing = money.add(money.sub(opening, during.paid_out), during.collected);
+
+      await upsertClosing(
+        {
+          treasuryId: treasury.id,
+          date,
+          opening,
+          collected: during.collected,
+          paidOut: during.paid_out,
+          closingBalance: closing,
+          userId,
+        },
+        conn
+      );
+
+      await conn.commit();
+      return { opening, collected: during.collected, paidOut: during.paid_out, closing };
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+  },
 };

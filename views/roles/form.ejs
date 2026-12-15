@@ -1,0 +1,20 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <h5><%= role ? 'تعديل الدور' : 'إضافة دور' %></h5>
+  <form method="post" action="<%= role ? '/roles/'+role.id+'?_method=PUT' : '/roles' %>">
+    <div class="mb-3"><label class="form-label">اسم الدور</label>
+      <input class="form-control" name="name" minlength="2" maxlength="100" value="<%= role ? role.name : '' %>" required></div>
+    <p class="form-text">الصلاحيات تُمنح للأدوار فقط. إسناد النطاق للمستخدم يتم من صفحة المستخدمين.</p>
+    <% const selected = new Set((role ? role.permissions : []).map((p) => p.code)); %>
+    <div class="row g-3"><% const modules = [...new Set(permissions.map((p) => p.module))]; modules.forEach((module) => { %>
+      <div class="col-md-6"><div class="border rounded p-3 h-100"><h6><%= module %></h6>
+        <% permissions.filter((p) => p.module === module).forEach((p) => { %>
+          <label class="form-check d-flex gap-2 mb-2"><input class="form-check-input" type="checkbox" name="permission_codes" value="<%= p.code %>" <%= selected.has(p.code) ? 'checked' : '' %>>
+            <span><strong><%= p.code %></strong><small class="d-block text-muted"><%= p.description %></small></span></label>
+        <% }) %>
+      </div></div>
+    <% }) %></div>
+    <div class="mt-4"><button class="btn btn-brand">حفظ</button> <a href="/roles" class="btn btn-outline-secondary">إلغاء</a></div>
+  </form>
+</div>
+<%- include('../layout/footer') %>

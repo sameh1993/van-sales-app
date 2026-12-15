@@ -7,7 +7,8 @@ const router = express.Router();
 const forecastModel = require('../../models/forecastModel');
 const itemModel = require('../../models/itemModel');
 const forecastService = require('../../services/forecastService');
-const { requireApiRole } = require('../../middleware/auth');
+const { can, canAny } = require('../../middleware/auth');
+const authorizationModel = require('../../models/authorizationModel');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -18,17 +19,17 @@ const STATUS_LABELS = {
   rejected: 'مرفوض',
 };
 
-const EDIT_ROLES = ['rep', 'admin', 'warehouse_manager', 'sales_manager'];
-const CREATOR_ROLES = ['rep', 'admin', 'sales_manager', 'warehouse_manager'];
-const APPROVER_ROLES = ['admin', 'warehouse_manager', 'warehouse_keeper'];
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 /** غلطات منطق الشغل بترجع 400; أي خطأ تاني (داتابيز...) يرجع رسالة عامة */
 function fail(res, err) {
   console.error('[api/forecasts]', err.code || '', err.message);
-  if (err.code) return res.status(500).json({ error: 'تعذر تنفيذ العملية، حاول مرة أخرى' });
-  return res.status(400).json({ error: err.message || 'طلب غير صالح' });
+  if (err.isOperational) return res.status(err.status).json({ error: err.message, code: err.code });
+  if (err.sql || err.fatal || /^(ER_|PROTOCOL_|ECONN|ETIMEDOUT)/i.test(String(err.code || ''))) {
+    return res.status(500).json({ error: 'تعذر تنفيذ العملية، حاول مرة أخرى', code: 'INTERNAL_ERROR' });
+  }
+  return res.status(400).json({ error: err.message || 'طلب غير صالح', code: 'REQUEST_INVALID' });
 }
 
 const num = (value) => {
@@ -42,10 +43,11 @@ const toArray = (value) => {
   return value === undefined || value === null ? [] : [value];
 };
 
-/** قراءة الفلاتر: المندوب مقفول على فوركاستاته، الإدارة تختار مندوب أو الكل */
+/** قراءة الفلاتر: المندوب مقفول على فوركاستاته، والمشرف داخل فريقه فقط. */
 function readFilters(req) {
   const user = req.session.user;
-  const isRep = user.role === 'rep';
+  const scope = authorizationModel.allowedRepIds(req.authorization, 'forecast.view');
+  const isRep = Array.isArray(scope) && scope.length === 1 && Number(scope[0]) === Number(user.repId);
 
   let from = DATE_RE.test(String(req.query.from || '')) ? String(req.query.from) : null;
   let to = DATE_RE.test(String(req.query.to || '')) ? String(req.query.to) : null;
@@ -56,9 +58,29 @@ function readFilters(req) {
   }
 
   const status = forecastModel.STATUSES.includes(req.query.status) ? req.query.status : null;
-  const repId = isRep ? user.repId : num(req.query.rep_id);
+  let repId = isRep ? Number(user.repId) : num(req.query.rep_id);
 
-  return { repId, from, to, status, isRep };
+  // نطاق team/own لا يسمح بقراءة فوركاست مندوب خارج الفريق.
+  if (scope !== null) {
+    if (repId && !scope.includes(Number(repId))) {
+      const err = new Error('ليس لديك صلاحية لعرض فوركاست هذا المندوب');
+      err.status = 403;
+      err.code = 'FORBIDDEN_SCOPE';
+      err.isOperational = true;
+      throw err;
+    }
+    if (!repId && scope.length === 1) repId = Number(scope[0]);
+  }
+
+  return {
+    repId,
+    repIds: scope === null || repId ? null : scope,
+    from,
+    to,
+    status,
+    isRep,
+    scope,
+  };
 }
 
 function serializeRow(row) {
@@ -107,12 +129,18 @@ function serializeStats(stats) {
 // @access private
 router.get(
   '/',
+  can('forecast.view'),
   wrap(async (req, res) => {
-    const filters = readFilters(req);
+    let filters;
+    try {
+      filters = readFilters(req);
+    } catch (err) {
+      return fail(res, err);
+    }
     const [rows, stats, reps] = await Promise.all([
       forecastModel.list(filters),
       forecastModel.stats(filters),
-      filters.isRep ? Promise.resolve([]) : forecastModel.repOptions(),
+      filters.isRep ? Promise.resolve([]) : forecastModel.repOptions(null, filters.scope),
     ]);
 
     res.json({
@@ -135,19 +163,26 @@ router.get(
 // @access private [ rep, admin, warehouse_manager, sales_manager ]
 router.get(
   '/meta',
-  requireApiRole(...CREATOR_ROLES),
+  can('forecast.propose'),
   wrap(async (req, res) => {
     const user = req.session.user;
-    const isRep = user.role === 'rep';
+    const scope = authorizationModel.allowedRepIds(req.authorization, 'forecast.propose');
+    const isRep = Array.isArray(scope) && scope.length === 1 && Number(scope[0]) === Number(user.repId);
 
     let reps = [];
     let repId = user.repId || null;
 
     if (!isRep) {
-      reps = await forecastModel.repOptions();
+      reps = await forecastModel.repOptions(null, scope);
       const activeReps = reps.filter((r) => r.is_active);
       const requested = num(req.query.rep_id);
+      if (scope !== null && requested && !scope.includes(Number(requested))) {
+        return res.status(403).json({ error: 'ليس لديك صلاحية لهذا المندوب', code: 'FORBIDDEN_SCOPE' });
+      }
       repId = requested || (activeReps[0] ? Number(activeReps[0].id) : null);
+      if (repId && scope !== null && !scope.includes(Number(repId))) {
+        return res.status(403).json({ error: 'ليس لديك صلاحية لهذا المندوب', code: 'FORBIDDEN_SCOPE' });
+      }
     }
 
     const [items, carried] = await Promise.all([
@@ -175,12 +210,14 @@ router.get(
 // @access private
 router.get(
   '/:id',
+  can('forecast.view'),
   wrap(async (req, res) => {
     const user = req.session.user;
 
-    if (user.role === 'rep') {
+    if (authorizationModel.allowedRepIds(req.authorization, 'forecast.view') !== null) {
       const own = await forecastModel.findOwnRep(req.params.id);
-      if (!own || Number(own.rep_id) !== Number(user.repId)) {
+      const allowed = authorizationModel.allowedRepIds(req.authorization, 'forecast.view');
+      if (!own || !allowed.includes(Number(own.rep_id))) {
         return res.status(403).json({ error: 'ليس لديك صلاحية لعرض هذا الفوركاست' });
       }
     }
@@ -189,12 +226,14 @@ router.get(
     if (!forecast) return res.status(404).json({ error: 'الفوركاست غير موجود' });
 
     const items = await forecastModel.items(req.params.id);
-    const canApprove =
-      forecast.status === 'proposed' && APPROVER_ROLES.includes(user.role);
-    const canEdit =
-      forecast.status === 'proposed' &&
-      EDIT_ROLES.includes(user.role) &&
-      (user.role !== 'rep' || Number(forecast.rep_id) === Number(user.repId));
+    const approveScope = authorizationModel.allowedRepIds(req.authorization, 'forecast.approve');
+    const inApproveScope = approveScope === null || approveScope.includes(Number(forecast.rep_id));
+    const canApprove = forecast.status === 'proposed' && inApproveScope &&
+      authorizationModel.hasPermission(req.authorization, 'forecast.approve');
+    const editAllowed = authorizationModel.hasPermission(req.authorization, 'forecast.approve') ||
+      authorizationModel.allowedRepIds(req.authorization, 'forecast.propose') === null ||
+      (authorizationModel.allowedRepIds(req.authorization, 'forecast.propose') || []).includes(Number(forecast.rep_id));
+    const canEdit = forecast.status === 'proposed' && editAllowed;
 
     const [stockAvailable, issuedQty] = await Promise.all([
       canApprove
@@ -246,11 +285,17 @@ router.get(
 // @access private [ rep, admin, warehouse_manager, sales_manager ]
 router.post(
   '/',
-  requireApiRole(...CREATOR_ROLES),
+  can('forecast.propose'),
   wrap(async (req, res) => {
     const user = req.session.user;
-    const isRep = user.role === 'rep';
+    const repIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.propose');
+    const isRep = Array.isArray(repIds) && repIds.length === 1 && Number(repIds[0]) === Number(user.repId);
     const repId = isRep ? user.repId : num(req.body.rep_id);
+
+    if (!repId) return res.status(400).json({ error: 'اختر المندوب', code: 'REQUEST_INVALID' });
+    if (repIds !== null && !repIds.includes(Number(repId))) {
+      return res.status(403).json({ error: 'ليس لديك صلاحية لهذا المندوب', code: 'FORBIDDEN_SCOPE' });
+    }
 
     const itemIds = toArray(req.body.item_id);
     const proposedQtys = toArray(req.body.proposed_qty);
@@ -280,7 +325,7 @@ router.post(
 // @access private [ rep, admin, warehouse_manager, sales_manager ]
 router.put(
   '/:id',
-  requireApiRole(...EDIT_ROLES),
+  canAny('forecast.propose','forecast.approve'),
   wrap(async (req, res) => {
     const user = req.session.user;
 
@@ -289,8 +334,9 @@ router.put(
         forecastId: req.params.id,
         itemIds: toArray(req.body.item_id),
         proposedQtys: toArray(req.body.proposed_qty),
-        role: user.role,
-        repId: user.repId,
+        allowedRepIds: req.permissionCode === 'forecast.approve'
+          ? authorizationModel.allowedRepIds(req.authorization, 'forecast.approve')
+          : authorizationModel.allowedRepIds(req.authorization, 'forecast.propose'),
       });
 
       return res.json({ message: 'تم تحديث الفوركاست', id: Number(req.params.id) });
@@ -305,7 +351,7 @@ router.put(
 // @access private [ admin, warehouse_manager, warehouse_keeper ]
 router.post(
   '/:id/approve',
-  requireApiRole(...APPROVER_ROLES),
+  can('forecast.approve'),
   wrap(async (req, res) => {
     const user = req.session.user;
 
@@ -315,6 +361,7 @@ router.post(
         userId: user.id,
         itemIds: toArray(req.body.item_id),
         approvedQtys: toArray(req.body.approved_qty),
+        allowedRepIds: authorizationModel.allowedRepIds(req.authorization, 'forecast.approve'),
       });
 
       return res.json({
@@ -333,10 +380,14 @@ router.post(
 // @access private [ admin, warehouse_manager, warehouse_keeper ]
 router.post(
   '/:id/reject',
-  requireApiRole(...APPROVER_ROLES),
+  can('forecast.approve'),
   wrap(async (req, res) => {
     try {
-      await forecastService.reject({ forecastId: req.params.id, userId: req.session.user.id });
+      await forecastService.reject({
+        forecastId: req.params.id,
+        userId: req.session.user.id,
+        allowedRepIds: authorizationModel.allowedRepIds(req.authorization, 'forecast.approve'),
+      });
       return res.json({ message: 'تم رفض الفوركاست' });
     } catch (err) {
       return fail(res, err);

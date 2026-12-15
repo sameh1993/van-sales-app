@@ -69,10 +69,13 @@ function makeClient() {
 (async () => {
   const client = makeClient();
 
+  const loginPage = await client.request('/login');
+  const loginHtml = await loginPage.text();
+  const csrf = loginHtml.match(/name="_csrf" value="([^"]+)"/)?.[1];
   const login = await client.request('/login', {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ username: 'admin', password: '123456' }),
+    body: new URLSearchParams({ username: 'admin', password: '123456', _csrf: csrf || '' }),
   });
   check('admin login', login.status === 302 || login.status === 200, String(login.status));
 

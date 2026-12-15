@@ -1,5 +1,5 @@
 <%- include('../layout/header') %>
-<% if (role === 'rep') { %>
+<% if (isRep) { %>
 <div class="d-flex justify-content-end mb-3">
   <a href="/invoice-returns/new" class="btn btn-brand px-3"><i class="fa-solid fa-rotate-left ms-1"></i> مرتجع جديد</a>
 </div>
@@ -23,7 +23,13 @@
         <td><span class="badge-status <%= r.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= r.refund_type === 'cash' ? 'كاش' : 'خصم آجل' %></span></td>
         <td class="num fw-bold"><%= Number(r.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</td>
         <td class="num"><%= r.return_date %></td>
-        <td><a href="/invoice-returns/<%= r.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
+        <td class="d-flex gap-1"><a href="/invoice-returns/<%= r.id %>" class="btn btn-sm btn-brand-outline">عرض</a>
+          <% if (r.status === 'active') { %>
+          <form method="POST" action="/invoice-returns/<%= r.id %>/cancel" onsubmit="const x=prompt('سبب الإلغاء'); if(!x){return false;} this.reason.value=x; return true;">
+            <input type="hidden" name="reason"><button class="btn btn-sm btn-outline-danger">إلغاء</button>
+          </form>
+          <% } %>
+        </td>
       </tr>
       <% }) %>
     </tbody>

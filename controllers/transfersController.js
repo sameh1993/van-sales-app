@@ -6,6 +6,7 @@ const transferVoucherModel = require('../models/transferVoucherModel');
 const warehouseModel = require('../models/warehouseModel');
 const itemModel = require('../models/itemModel');
 const transferService = require('../services/transferService');
+const { safeMessage } = require('../middleware/asyncHandler');
 
 async function index(req, res) {
   const rows = await transferVoucherModel.list();
@@ -41,7 +42,7 @@ async function create(req, res) {
     res.redirect('/transfers');
   } catch (err) {
     console.error(err);
-    req.flash('error', 'خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
     res.redirect('/transfers/new');
   }
 }

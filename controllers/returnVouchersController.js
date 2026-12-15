@@ -7,6 +7,7 @@ const supplierModel = require('../models/supplierModel');
 const warehouseModel = require('../models/warehouseModel');
 const itemModel = require('../models/itemModel');
 const returnService = require('../services/returnService');
+const { safeMessage } = require('../middleware/asyncHandler');
 
 async function index(req, res) {
   const rows = await returnVoucherModel.list();
@@ -46,7 +47,7 @@ async function create(req, res) {
     res.redirect('/return-vouchers');
   } catch (err) {
     console.error(err);
-    req.flash('error', 'خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
     res.redirect('/return-vouchers/new');
   }
 }

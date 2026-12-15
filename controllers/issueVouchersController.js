@@ -4,6 +4,7 @@
 
 const IssueVoucherModel = require('../models/issueVoucherModel');
 const issueService = require('../services/issueService');
+const { safeMessage } = require('../middleware/asyncHandler');
 
 async function index(req, res) {
   const rows = await IssueVoucherModel.list();
@@ -30,7 +31,7 @@ async function issue(req, res) {
     req.flash('success', 'تم اعتماد إذن الصرف وتحويل البضاعة لمخزن المندوب');
   } catch (err) {
     console.error(err);
-    req.flash('error', 'خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
   }
   res.redirect('/issue-vouchers/' + req.params.id);
 }

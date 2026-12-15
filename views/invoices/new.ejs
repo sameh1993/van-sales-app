@@ -62,10 +62,10 @@
   <% } %>
   <div id="itemsList">
   <% custody.forEach((c, idx) => { %>
-    <div class="item-pick" data-item="<%= c.item_id %>" data-price="<%= c.sale_price %>" data-avail="<%= c.qty %>">
+    <div class="item-pick" data-item="<%= c.item_id %>" data-price="<%= c.sale_price %>" data-avail="<%= c.qty %>" data-sale-unit="<%= c.unit %>" data-units-per-sale="1">
       <div style="flex:1;">
         <div class="nm"><%= c.name %></div>
-        <div class="av">متاح: <%= c.qty %> · <span class="price-label num"><%= Number(c.sale_price).toLocaleString('en-US', {maximumFractionDigits:2}) %></span> ج.م/الوحدة</div>
+        <div class="av">متاح: <span class="avail-label"><%= c.qty %></span> <span class="sale-unit-label"><%= c.unit %></span> · <span class="price-label num"><%= Number(c.sale_price).toLocaleString('en-US', {maximumFractionDigits:2}) %></span> ج.م/<span class="sale-unit-label"><%= c.unit %></span></div>
       </div>
       <div class="qty-stepper">
         <button type="button" class="qty-minus">−</button>
@@ -118,10 +118,17 @@ $(function(){
       const row = $(this);
       const itemId = String(row.data('item'));
       if (list && list[itemId] !== undefined) {
-        row.data('price', list[itemId]);
+        const detail = typeof list[itemId] === 'object' ? list[itemId] : {price:list[itemId], saleUnit:'قطعة', unitsPerSale:1};
+        row.data('price', detail.price);
+        row.data('sale-unit', detail.saleUnit);
+        row.data('units-per-sale', detail.unitsPerSale);
       }
       const price = Number(row.data('price')) || 0;
+      const factor = Number(row.data('units-per-sale')) || 1;
+      const saleUnit = row.data('sale-unit') || 'قطعة';
       row.find('.price-label').text(fmt(price));
+      row.find('.sale-unit-label').text(saleUnit);
+      row.find('.avail-label').text(Math.floor((Number(row.data('avail')) || 0) / factor));
     });
     recalc();
   }
@@ -156,7 +163,8 @@ $(function(){
 
   $('.qty-plus').on('click', function(){
     const row = $(this).closest('.item-pick');
-    const avail = parseInt(row.data('avail'));
+    const factor = Number(row.data('units-per-sale')) || 1;
+    const avail = Math.floor((Number(row.data('avail')) || 0) / factor);
     const input = row.find('.qty-val');
     let v = parseInt(input.val()) || 0;
     if (v < avail) { input.val(v+1); recalc(); }

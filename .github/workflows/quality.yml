@@ -1,0 +1,88 @@
+name: Quality checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Initialize isolated CI database
+        run: mysql -h127.0.0.1 -uroot -proot < database/schema.sql
+      - name: Seed CI database
+        run: mysql -h127.0.0.1 -uroot -proot < database/seed.sql
+      - run: npm run test:p2
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: root
+          DB_NAME: van_sales_system
+      - name: Initialize isolated P2 financial database
+        run: node scripts/reset-test-db.js
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: root
+          TEST_DB_NAME: van_sales_p2_test
+      - name: Post opening balances in P2 database
+        run: node scripts/post-opening-balances.js
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: root
+          DB_NAME: van_sales_p2_test
+      - name: Exercise financial P2 workflows
+        run: npm run test:p2:financial
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: root
+          DB_NAME: van_sales_p2_test
+      - name: Run read-only database baseline
+        run: node scripts/phase0-baseline.js
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: root
+          DB_NAME: van_sales_system
+      - name: Exercise backup and restore on isolated CI databases
+        run: |
+          node scripts/db-backup.js backup --db van_sales_system --out "$RUNNER_TEMP/van-sales-backup.json"
+          node scripts/db-backup.js restore --db van_sales_ci_restore_test --in "$RUNNER_TEMP/van-sales-backup.json" --confirm
+      - name: Run baseline against restored CI database
+        run: node scripts/phase0-baseline.js
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: root
+          DB_NAME: van_sales_ci_restore_test
+      - name: Check server-side JavaScript syntax
+        run: |
+          while IFS= read -r -d '' file; do node --check "$file"; done < <(find config controllers database/migrations lib middleware models routes scripts services -name '*.js' -type f -print0)
+      - run: npm run app:build

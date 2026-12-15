@@ -1,0 +1,88 @@
+<%- include('../layout/header') %>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h5 class="mb-1">تحصيل مديونية خط السير — <%= route.name %> (<span class="num"><%= route.code %></span>)</h5>
+    <div class="small text-muted">
+      المندوب الحالي: <%= route.rep_name || 'غير معيّن' %>
+      · الخزنة/المخزن: <span class="num"><%= route.treasury_code || '-' %></span> / <span class="num"><%= route.warehouse_code || '-' %></span>
+    </div>
+  </div>
+  <a href="/routes" class="btn btn-outline-secondary"><i class="fa-solid fa-arrow-right ms-1"></i> رجوع لخطوط السير</a>
+</div>
+
+<div class="alert alert-info py-2 small">
+  التحصيل المكتبي يدخل <strong>الخزنة الرئيسية</strong> وتفضل الفاتورة منسوبة للمندوب الذي باعها.
+  المندوب الجديد لا يرى مديونية المندوب السابق ولا يحصّلها.
+</div>
+
+<div class="card-x mb-3">
+  <div class="p-3 border-bottom fw-bold">تعاقب المناديب على الخط</div>
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead><tr><th>المندوب</th><th>من تاريخ</th><th>إلى تاريخ</th><th>الحالة</th></tr></thead>
+      <tbody>
+        <% if (!assignments.length) { %>
+          <tr><td colspan="4" class="text-center text-muted py-3">لا يوجد سجل تعاقب لهذا الخط</td></tr>
+        <% } %>
+        <% assignments.forEach(a => { %>
+          <tr>
+            <td><%= a.rep_name %></td>
+            <td class="num"><%= String(a.from_date || '').slice(0, 10) %></td>
+            <td class="num"><%= a.to_date ? String(a.to_date).slice(0, 10) : '—' %></td>
+            <td>
+              <% if (currentRepId && Number(a.rep_id) === Number(currentRepId) && !a.to_date) { %>
+                <span class="badge bg-success">الحالي</span>
+              <% } else { %>
+                <span class="badge bg-secondary">سابق</span>
+              <% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card-x">
+  <div class="p-3 border-bottom fw-bold">فواتير آجلة عليها مستحق لمناديب سابقين</div>
+  <form method="POST" action="/routes/<%= route.id %>/debt">
+    <input type="hidden" name="client_uuid" value="<%= clientUuid %>">
+    <div class="table-responsive">
+      <table class="table table-x mb-0">
+        <thead>
+          <tr><th>كود الفاتورة</th><th>التاريخ</th><th>المندوب</th><th>العميل</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th>مبلغ التحصيل</th></tr>
+        </thead>
+        <tbody>
+          <% if (!invoices.length) { %>
+            <tr><td colspan="8" class="text-center text-muted py-4">لا توجد مديونية مستحقة لمناديب سابقين على هذا الخط</td></tr>
+          <% } %>
+          <% invoices.forEach(inv => { %>
+            <tr>
+              <td class="num"><%= inv.invoice_no %></td>
+              <td class="num"><%= String(inv.invoice_date || '').slice(0, 10) %></td>
+              <td><%= inv.rep_name %></td>
+              <td><%= inv.customer_name %></td>
+              <td class="num"><%= Number(inv.grand_total).toFixed(2) %></td>
+              <td class="num"><%= Number(inv.paid_amount).toFixed(2) %></td>
+              <td class="num fw-bold"><%= Number(inv.remaining_amount).toFixed(2) %></td>
+              <td style="max-width:160px">
+                <input type="hidden" name="invoice_id" value="<%= inv.id %>">
+                <input type="number" name="amount" class="form-control form-control-sm num"
+                       min="0" max="<%= Number(inv.remaining_amount).toFixed(2) %>" step="0.01"
+                       placeholder="0.00">
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <div class="p-3 d-flex gap-2 align-items-center">
+      <button type="submit" class="btn btn-brand" <%= invoices.length ? '' : 'disabled' %>>
+        <i class="fa-solid fa-hand-holding-dollar ms-1"></i> تسجيل التحصيل في الخزنة الرئيسية
+      </button>
+      <span class="small text-muted">اترك خانة المبلغ فارغة للفاتورة التي لا تريد تحصيلها.</span>
+    </div>
+  </form>
+</div>
+
+<%- include('../layout/footer') %>

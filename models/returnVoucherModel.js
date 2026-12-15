@@ -34,10 +34,10 @@ async function insert(voucher, conn) {
 }
 
 async function insertItem(line, conn) {
-  const { voucherId, itemId, qty } = line;
+  const { voucherId, itemId, qty, unitCost = 0 } = line;
   await db(conn).query(
-    'INSERT INTO return_voucher_items (return_voucher_id, item_id, qty) VALUES (?,?,?)',
-    [voucherId, itemId, qty]
+    'INSERT INTO return_voucher_items (return_voucher_id, item_id, qty, unit_cost) VALUES (?,?,?,?)',
+    [voucherId, itemId, qty, unitCost]
   );
 }
 

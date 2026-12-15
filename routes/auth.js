@@ -2,13 +2,18 @@ const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const userModel = require('../models/userModel');
+const authorizationModel = require('../models/authorizationModel');
+const asyncHandler = require('../middleware/asyncHandler');
+const { loginRateLimit } = require('../middleware/rateLimit');
 
 router.get('/login', (req, res) => {
   if (req.session.user) return res.redirect('/dashboard');
-  res.render('auth/login', { error: req.flash('error') });
+  // رسائل الفلاش تُقرأ مرة واحدة في middleware العام (res.locals.messages)،
+  // لذلك نعرضها من هناك بدل قراءتها مرة ثانية فترجع فارغة.
+  res.render('auth/login', { error: res.locals.messages.error });
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', loginRateLimit(), asyncHandler(async (req, res) => {
   const { username, password } = req.body;
   try {
     const user = await userModel.findActiveByUsername(username);
@@ -23,27 +28,28 @@ router.post('/login', async (req, res) => {
       return res.redirect('/login');
     }
 
-    req.session.user = {
-      id: user.id, name: user.name, username: user.username, role: user.role
-    };
-
-    // لو الدور مندوب، هات بيانات المندوب (rep_id, warehouse_id, treasury_id)
-    if (user.role === 'rep') {
-      const rep = await userModel.findRepAssetsByUserId(user.id);
-      if (rep) {
-        req.session.user.repId = rep.id;
-        req.session.user.warehouseId = rep.warehouse_id;
-        req.session.user.treasuryId = rep.treasury_id;
+    const rep = await userModel.findRepAssetsByUserId(user.id);
+    const authz = await authorizationModel.getUserAuthorization(user.id);
+    req.session.regenerate((sessionErr) => {
+      if (sessionErr) {
+        req.flash('error', 'تعذر بدء جلسة آمنة، حاول مرة أخرى');
+        return res.redirect('/login');
       }
-    }
-
-    res.redirect('/dashboard');
+      req.session.user = {
+        id: user.id, name: user.name, username: user.username, role: user.role,
+        repId: rep ? rep.id : null,
+        warehouseId: rep ? rep.warehouse_id : null,
+        treasuryId: rep ? rep.treasury_id : null,
+        permissions: Object.keys(authz.grants),
+      };
+      res.redirect('/dashboard');
+    });
   } catch (err) {
     console.error(err);
     req.flash('error', 'حدث خطأ، حاول مرة أخرى');
     res.redirect('/login');
   }
-});
+}));
 
 router.post('/logout', (req, res) => {
   req.session.destroy(() => res.redirect('/login'));

@@ -4,24 +4,28 @@
  *   زيارة → فاتورة مربوطة بالزيارة → مرتجع كاش مربوط بالزيارة والفاتورة
  *   → مرتجع آجل → منع الزيادة على الكمية → منع تكرار المرتجع.
  *
+ * الترحيل التشغيلي والمالي يتم عند إقفال الزيارة (PROJECT_CONTEXT 1.9)،
+ * لذلك تُنشأ المستندات كمسودات ثم تُفحص آثارها بعد الإقفال.
+ *
  * التشغيل بعد تشغيل السيرفر على داتابيز الاختبار:
  *   DB_NAME=van_sales_refactor BASE_URL=http://127.0.0.1:3101 node scripts/smoke-test-visits.js
  *
- * السكربت بيهيّئ رصيد بضاعة في مخزن المندوب عن طريق stockService
+ * السكربت بيهيّئ رصيد بضاعة في مخزن المندوب عن طريق stockModel
  * (نفس مسار الحركة الحقيقي) عشان الـ Ledger يبقى متسق.
  */
 const mysql = require('mysql2/promise');
 const money = require('../services/money');
 const stock = require('../services/stockService');
+const { createTestClient } = require('./testClient');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
 const REP_WAREHOUSE = 2;   // مخزن المندوب sayed.rep
 const REP_TREASURY = 2;    // خزنة المندوب sayed.rep
 const REP_ID = 1;
 const ITEM = 1;
-const CASH_CUSTOMER = 1;   // شريحة أسعار wholesale → سعر الوحدة 65
-const CREDIT_CUSTOMER = 2; // شريحة أسعار wholesale → سعر الوحدة 65
-const UNIT_PRICE = '65.0000';
+const CASH_CUSTOMER = 1;   // عميل شريحة الجملة
+const CREDIT_CUSTOMER = 2; // عميل شريحة الجملة
+const INITIAL_REP_STOCK = 200;
 
 let pass = 0, fail = 0;
 function check(name, ok, extra) {
@@ -30,41 +34,6 @@ function check(name, ok, extra) {
 }
 function eqMoney(actual, expected) {
   return actual !== null && actual !== undefined && money.isZero(money.sub(actual, expected));
-}
-
-/** يبني body يدعم المصفوفات (item_id[] / qty[]) */
-function buildBody(data) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(data)) {
-    if (value === undefined || value === null) continue;
-    if (Array.isArray(value)) value.forEach((v) => params.append(key, v));
-    else params.append(key, value);
-  }
-  return params;
-}
-
-function makeClient() {
-  const jar = new Map();
-  async function request(path, opts = {}) {
-    const headers = Object.assign({}, opts.headers || {});
-    if (jar.size) headers.cookie = [...jar.entries()].map(([k, v]) => k + '=' + v).join('; ');
-    const res = await fetch(BASE + path, { ...opts, headers, redirect: 'manual' });
-    const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
-    for (const c of setCookies) {
-      const [pair] = c.split(';');
-      const idx = pair.indexOf('=');
-      jar.set(pair.slice(0, idx), pair.slice(idx + 1));
-    }
-    return res;
-  }
-  async function login(username, password = '123456') {
-    return request('/login', { method: 'POST', body: new URLSearchParams({ username, password }) });
-  }
-  async function post(path, data) {
-    return request(path, { method: 'POST', body: buildBody(data) });
-  }
-  async function get(path) { return request(path); }
-  return { request, login, post, get };
 }
 
 function idFromRedirect(res) {
@@ -111,16 +80,16 @@ async function main() {
   console.log('\n[تهيئة: رصيد بضاعة في مخزن المندوب]');
   await db.beginTransaction();
   await stock.applyMove(db, {
-    warehouseId: REP_WAREHOUSE, itemId: ITEM, direction: 'in', qty: 20,
+    warehouseId: REP_WAREHOUSE, itemId: ITEM, direction: 'in', qty: INITIAL_REP_STOCK,
     type: 'issue_in', refTable: 'smoke_test_visits', refId: 1,
   });
   await db.commit();
-  check('rep stock seeded = 20', await stockQty(REP_WAREHOUSE, ITEM) === 20);
+  check('rep stock fixture seeded', await stockQty(REP_WAREHOUSE, ITEM) === INITIAL_REP_STOCK);
 
   const today = (await one('SELECT CURDATE() AS d')).d;
 
-  const rep = makeClient();
-  const admin = makeClient();
+  const rep = createTestClient(BASE);
+  const admin = createTestClient(BASE);
   check('rep login', (await rep.login('sayed.rep')).status === 302);
   check('admin login', (await admin.login('admin')).status === 302);
 
@@ -148,10 +117,11 @@ async function main() {
   check('visit detail page 200', (await rep.get('/visits/' + visitA.id)).status === 200);
 
   // ============================================================
-  // 2. فاتورة كاش مربوطة بالزيارة
+  // 2. فاتورة كاش مربوطة بالزيارة (مسودة حتى الإقفال)
   // ============================================================
   console.log('\n[2. فاتورة كاش مربوطة بالزيارة]');
   const treasuryBefore = await treasuryBalance(REP_TREASURY);
+  const stockBeforeAll = await stockQty(REP_WAREHOUSE, ITEM);
   const invoiceRes = await rep.post('/invoices', {
     customer_id: CASH_CUSTOMER,
     payment_type: 'cash',
@@ -163,15 +133,20 @@ async function main() {
 
   const cashInvoice = await one('SELECT * FROM invoices ORDER BY id DESC LIMIT 1');
   check('invoice linked to visit', cashInvoice && Number(cashInvoice.visit_id) === Number(visitA.id));
-  check('invoice grand total 130', cashInvoice && eqMoney(cashInvoice.grand_total, '130'), cashInvoice && cashInvoice.grand_total);
-  check('treasury +130', eqMoney(money.sub(await treasuryBalance(REP_TREASURY), treasuryBefore), '130'));
-  check('rep stock -2 (18)', (await stockQty(REP_WAREHOUSE, ITEM)) === 18);
+  check('cash invoice saved as draft', cashInvoice && cashInvoice.status === 'draft');
 
   const cashItem = await one(
     'SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY id LIMIT 1', [cashInvoice.id]
   );
+  check('invoice grand total matches its line total',
+    cashInvoice && eqMoney(cashInvoice.grand_total, cashItem.line_total), cashInvoice && cashInvoice.grand_total);
   check('invoice item qty 2', cashItem && Number(cashItem.qty) === 2);
-  check('invoice item net total 130', cashItem && eqMoney(cashItem.line_total, '130'), cashItem && cashItem.line_total);
+  check('invoice item net total matches the saved invoice',
+    cashItem && eqMoney(cashItem.line_total, cashInvoice.grand_total), cashItem && cashItem.line_total);
+  check('draft invoice has no stock effect yet',
+    eqMoney(await stockQty(REP_WAREHOUSE, ITEM), stockBeforeAll));
+  check('draft invoice has no treasury effect yet',
+    eqMoney(await treasuryBalance(REP_TREASURY), treasuryBefore));
 
   // فاتورة آجل بدون اختيار زيارة → المفروض تفتح/تستخدم زيارة تلقائية
   console.log('\n[2b. فاتورة آجل بزيارة تلقائية]');
@@ -186,14 +161,16 @@ async function main() {
 
   const creditInvoice = await one('SELECT * FROM invoices ORDER BY id DESC LIMIT 1');
   check('credit invoice got a visit', creditInvoice && creditInvoice.visit_id !== null);
+  check('credit invoice saved as draft', creditInvoice && creditInvoice.status === 'draft');
   const autoVisit = await one('SELECT * FROM visits WHERE id=?', [creditInvoice.visit_id]);
   check('auto visit customer = 2', autoVisit && Number(autoVisit.customer_id) === CREDIT_CUSTOMER);
   check('auto visit open', autoVisit && autoVisit.status === 'open');
   check('auto visit number prefix VIS', autoVisit && /^VIS-\d{4}-\d{6}$/.test(autoVisit.visit_no));
-  check('customer balance +195', eqMoney(
-    money.sub((await one('SELECT balance FROM customers WHERE id=?', [CREDIT_CUSTOMER])).balance, custBefore), '195'
-  ));
-  check('rep stock -3 (15)', (await stockQty(REP_WAREHOUSE, ITEM)) === 15);
+  const creditItem = await one(
+    'SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY id LIMIT 1', [creditInvoice.id]
+  );
+  check('draft credit invoice has no customer balance effect yet',
+    eqMoney((await one('SELECT balance FROM customers WHERE id=?', [CREDIT_CUSTOMER])).balance, custBefore));
 
   // زيارة عميل تاني مش مسموح تربطها بفاتورة عميل مختلف
   console.log('\n[2c. رفض زيارة عميل مختلف]');
@@ -218,7 +195,7 @@ async function main() {
   check('return form (invoice loaded) 200', returnForm.status === 200);
 
   // ============================================================
-  // 4. مرتجع كاش مربوط بالزيارة والفاتورة
+  // 4. مرتجع كاش مربوط بالزيارة والفاتورة (مسودة)
   // ============================================================
   console.log('\n[4. مرتجع كاش]');
   const cashReturnsBefore = await count('SELECT COUNT(*) c FROM invoice_returns');
@@ -237,8 +214,9 @@ async function main() {
   check('return linked to invoice', cashReturn && Number(cashReturn.invoice_id) === Number(cashInvoice.id));
   check('return linked to visit', cashReturn && Number(cashReturn.visit_id) === Number(visitA.id));
   check('return refund_type cash', cashReturn && cashReturn.refund_type === 'cash');
-  check('return status active', cashReturn && cashReturn.status === 'active');
-  check('return grand total 65', cashReturn && eqMoney(cashReturn.grand_total, '65'), cashReturn && cashReturn.grand_total);
+  check('cash return saved as draft', cashReturn && cashReturn.status === 'draft');
+  check('return total equals the invoiced unit value',
+    cashReturn && eqMoney(cashReturn.grand_total, cashItem.unit_price), cashReturn && cashReturn.grand_total);
 
   const returnItem = await one(
     'SELECT * FROM invoice_return_items WHERE invoice_return_id=? LIMIT 1', [cashReturn.id]
@@ -246,28 +224,14 @@ async function main() {
   check('return item qty 1', returnItem && Number(returnItem.qty) === 1);
   check('return item linked to invoice item',
     returnItem && Number(returnItem.invoice_item_id) === Number(cashItem.id));
-  check('return item unit price 65 (server snapshot)',
-    returnItem && eqMoney(returnItem.unit_price, UNIT_PRICE), returnItem && returnItem.unit_price);
-  check('return item line total 65', returnItem && eqMoney(returnItem.line_total, '65'));
-
-  check('rep stock back +1 (16)', (await stockQty(REP_WAREHOUSE, ITEM)) === 16);
-
-  const returnTx = await one(
-    `SELECT * FROM treasury_transactions
-     WHERE reference_table='invoice_returns' AND reference_id=? ORDER BY id DESC LIMIT 1`, [cashReturn.id]
-  );
-  check('treasury tx type sale_return_cash', returnTx && returnTx.transaction_type === 'sale_return_cash');
-  check('treasury tx from rep treasury', returnTx && Number(returnTx.from_treasury_id) === REP_TREASURY);
-  check('treasury tx amount 65', returnTx && eqMoney(returnTx.amount, '65'));
-  check('treasury -65', eqMoney(money.sub(await treasuryBalance(REP_TREASURY), treasuryBefore), '65'));
-
-  const stockMove = await one(
-    `SELECT * FROM warehouse_transactions
-     WHERE reference_table='invoice_returns' AND reference_id=? AND transaction_type='sale_return'
-     ORDER BY id DESC LIMIT 1`, [cashReturn.id]
-  );
-  check('stock ledger sale_return in', stockMove && stockMove.direction === 'in' && Number(stockMove.qty) === 1);
-  check('stock ledger targets rep warehouse', stockMove && Number(stockMove.warehouse_id) === REP_WAREHOUSE);
+  check('return item keeps the invoiced unit price snapshot',
+    returnItem && eqMoney(returnItem.unit_price, cashItem.unit_price), returnItem && returnItem.unit_price);
+  check('return item line total matches its unit snapshot',
+    returnItem && eqMoney(returnItem.line_total, returnItem.unit_price));
+  check('draft return has no stock effect yet',
+    eqMoney(await stockQty(REP_WAREHOUSE, ITEM), stockBeforeAll));
+  check('draft return has no treasury effect yet',
+    eqMoney(await treasuryBalance(REP_TREASURY), treasuryBefore));
 
   check('return detail page 200', (await rep.get('/invoice-returns/' + cashReturn.id)).status === 200);
   check('visit detail shows return', (await rep.get('/visits/' + visitA.id)).status === 200);
@@ -284,13 +248,11 @@ async function main() {
   });
   check('over-return rejected (no new return)',
     (await count('SELECT COUNT(*) c FROM invoice_returns')) === returnsBeforeOver);
-  check('stock unchanged after rejection', (await stockQty(REP_WAREHOUSE, ITEM)) === 16);
-  check('treasury unchanged after rejection', eqMoney(
-    money.sub(await treasuryBalance(REP_TREASURY), treasuryBefore), '65'
-  ));
+  check('stock unchanged after rejection', eqMoney(await stockQty(REP_WAREHOUSE, ITEM), stockBeforeAll));
+  check('treasury unchanged after rejection', eqMoney(await treasuryBalance(REP_TREASURY), treasuryBefore));
 
   // ============================================================
-  // 6. إرجاع باقي الكمية ثم منع التكرار
+  // 6. إرجاع باقي الكمية + مرتجع آجل (كلها مسودات)
   // ============================================================
   console.log('\n[6. إرجاع باقي الكمية ومنع التكرار]');
   await rep.post('/invoice-returns', {
@@ -301,8 +263,13 @@ async function main() {
   check('remaining qty returned', (await count(
     'SELECT COUNT(*) c FROM invoice_returns WHERE invoice_id=?', [cashInvoice.id]
   )) === 2);
-  check('stock back to 17', (await stockQty(REP_WAREHOUSE, ITEM)) === 17);
-  check('treasury back to 0', eqMoney(money.sub(await treasuryBalance(REP_TREASURY), treasuryBefore), '0'));
+  const secondReturnItem = await one(
+    'SELECT iri.* FROM invoice_return_items iri JOIN invoice_returns ir ON ir.id=iri.invoice_return_id WHERE ir.invoice_id=? ORDER BY iri.id DESC LIMIT 1',
+    [cashInvoice.id]
+  );
+  const secondCashReturn = await one(
+    'SELECT * FROM invoice_returns WHERE invoice_id=? ORDER BY id DESC LIMIT 1', [cashInvoice.id]
+  );
 
   const returnsBeforeDouble = await count('SELECT COUNT(*) c FROM invoice_returns');
   await rep.post('/invoice-returns', {
@@ -312,22 +279,7 @@ async function main() {
   });
   check('double return rejected', (await count('SELECT COUNT(*) c FROM invoice_returns')) === returnsBeforeDouble);
 
-  const returnedTotal = await one(
-    `SELECT COALESCE(SUM(iri.qty),0) AS qty
-     FROM invoice_return_items iri JOIN invoice_returns ir ON ir.id=iri.invoice_return_id
-     WHERE iri.invoice_item_id=? AND ir.status='active'`, [cashItem.id]
-  );
-  check('total returned qty = invoice qty (2)', Number(returnedTotal.qty) === 2, String(returnedTotal.qty));
-
-  // ============================================================
-  // 7. مرتجع آجل → خصم من رصيد العميل
-  // ============================================================
-  console.log('\n[7. مرتجع آجل]');
-  const creditItem = await one(
-    'SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY id LIMIT 1', [creditInvoice.id]
-  );
-  const custBeforeReturn = (await one('SELECT balance FROM customers WHERE id=?', [CREDIT_CUSTOMER])).balance;
-
+  console.log('\n[7. مرتجع آجل → خصم من رصيد العميل]');
   const creditReturnRes = await rep.post('/invoice-returns', {
     invoice_id: creditInvoice.id,
     visit_id: autoVisit.id,
@@ -338,25 +290,86 @@ async function main() {
 
   const creditReturn = await one('SELECT * FROM invoice_returns ORDER BY id DESC LIMIT 1');
   check('credit return refund_type credit', creditReturn && creditReturn.refund_type === 'credit');
-  check('credit return total 130', creditReturn && eqMoney(creditReturn.grand_total, '130'));
+  check('credit return saved as draft', creditReturn && creditReturn.status === 'draft');
+  const expectedCreditReturn = money.mulQty(creditItem.unit_price, 2);
+  check('credit return total matches returned invoice quantity',
+    creditReturn && eqMoney(creditReturn.grand_total, expectedCreditReturn));
   check('credit return has no treasury', creditReturn && creditReturn.treasury_id === null);
-  check('customer balance -130', eqMoney(
-    money.sub((await one('SELECT balance FROM customers WHERE id=?', [CREDIT_CUSTOMER])).balance, custBeforeReturn), '-130'
-  ));
-  check('stock back +2 (19)', (await stockQty(REP_WAREHOUSE, ITEM)) === 19);
-  check('no cash movement for credit return', eqMoney(
-    money.sub(await treasuryBalance(REP_TREASURY), treasuryBefore), '0'
-  ));
+  const creditReturnItem = await one(
+    'SELECT * FROM invoice_return_items WHERE invoice_return_id=? ORDER BY id LIMIT 1', [creditReturn.id]
+  );
+  check('draft credit return has no customer balance effect yet',
+    eqMoney((await one('SELECT balance FROM customers WHERE id=?', [CREDIT_CUSTOMER])).balance, custBefore));
 
   // ============================================================
-  // 8. قفل الزيارة ومنع التسجيل عليها
+  // 8. قفل الزيارة: هنا فقط تُرحّل كل الآثار
   // ============================================================
-  console.log('\n[8. قفل الزيارة]');
+  console.log('\n[8. قفل الزيارة وترحيل المسودات]');
   const closeRes = await rep.post('/visits/' + visitA.id + '/close', {});
   check('close visit redirects', closeRes.status === 302);
   check('visit status completed',
     (await one('SELECT status FROM visits WHERE id=?', [visitA.id])).status === 'completed');
+  const closeAuto = await rep.post('/visits/' + autoVisit.id + '/close', {});
+  check('close auto visit redirects', closeAuto.status === 302);
+  check('auto visit status completed',
+    (await one('SELECT status FROM visits WHERE id=?', [autoVisit.id])).status === 'completed');
 
+  const cashReturnAfter = await one('SELECT * FROM invoice_returns WHERE id=?', [cashReturn.id]);
+  const creditReturnAfter = await one('SELECT * FROM invoice_returns WHERE id=?', [creditReturn.id]);
+  const cashInvoiceAfter = await one('SELECT * FROM invoices WHERE id=?', [cashInvoice.id]);
+  const creditInvoiceAfter = await one('SELECT * FROM invoices WHERE id=?', [creditInvoice.id]);
+  check('cash invoice posted on close', cashInvoiceAfter.status === 'active');
+  check('credit invoice posted on close', creditInvoiceAfter.status === 'active');
+  check('return status active', cashReturnAfter && cashReturnAfter.status === 'active');
+  check('credit return status active', creditReturnAfter && creditReturnAfter.status === 'active');
+
+  const expectedStock = Number(stockBeforeAll)
+    - Number(cashItem.stock_qty) - Number(creditItem.stock_qty)
+    + Number(returnItem.stock_qty) + Number(secondReturnItem.stock_qty) + Number(creditReturnItem.stock_qty);
+  check('rep stock reflects posted sale and returns',
+    eqMoney(await stockQty(REP_WAREHOUSE, ITEM), expectedStock),
+    `${await stockQty(REP_WAREHOUSE, ITEM)} vs ${expectedStock}`);
+
+  const cashReturnsTotal = money.add(cashReturn.grand_total, secondCashReturn.grand_total);
+  check('treasury reflects posted cash sale and returns',
+    eqMoney(money.sub(await treasuryBalance(REP_TREASURY), treasuryBefore),
+      money.sub(cashInvoice.grand_total, cashReturnsTotal)),
+    `${await treasuryBalance(REP_TREASURY)} vs ${treasuryBefore} + ${money.sub(cashInvoice.grand_total, cashReturnsTotal)}`);
+
+  check('customer balance reflects posted credit sale and return',
+    eqMoney(money.sub((await one('SELECT balance FROM customers WHERE id=?', [CREDIT_CUSTOMER])).balance, custBefore),
+      money.sub(creditInvoice.grand_total, creditReturn.grand_total)));
+
+  const returnTx = await one(
+    `SELECT * FROM treasury_transactions
+     WHERE reference_table='invoice_returns' AND reference_id=? ORDER BY id DESC LIMIT 1`, [cashReturn.id]
+  );
+  check('treasury tx type sale_return_cash', returnTx && returnTx.transaction_type === 'sale_return_cash');
+  check('treasury tx from rep treasury', returnTx && Number(returnTx.from_treasury_id) === REP_TREASURY);
+  check('treasury tx amount matches the cash return',
+    returnTx && eqMoney(returnTx.amount, cashReturn.grand_total));
+
+  const stockMove = await one(
+    `SELECT * FROM warehouse_transactions
+     WHERE reference_table='invoice_returns' AND reference_id=? AND transaction_type='sale_return'
+     ORDER BY id DESC LIMIT 1`, [cashReturn.id]
+  );
+  check('stock ledger sale_return in', stockMove && stockMove.direction === 'in'
+    && eqMoney(stockMove.qty, returnItem.stock_qty));
+  check('stock ledger targets rep warehouse', stockMove && Number(stockMove.warehouse_id) === REP_WAREHOUSE);
+
+  const returnedTotal = await one(
+    `SELECT COALESCE(SUM(iri.qty),0) AS qty
+     FROM invoice_return_items iri JOIN invoice_returns ir ON ir.id=iri.invoice_return_id
+     WHERE iri.invoice_item_id=? AND ir.status='active'`, [cashItem.id]
+  );
+  check('total returned qty = invoice qty (2)', Number(returnedTotal.qty) === 2, String(returnedTotal.qty));
+  check('no cash movement for credit return', creditReturnAfter && creditReturnAfter.treasury_id === null);
+
+  // ============================================================
+  // 9. منع التسجيل على زيارة مقفولة
+  // ============================================================
+  console.log('\n[9. منع التسجيل على زيارة مقفولة]');
   const invoicesBeforeClosed = await count('SELECT COUNT(*) c FROM invoices');
   await rep.post('/invoices', {
     customer_id: CASH_CUSTOMER,
@@ -379,9 +392,9 @@ async function main() {
     (await count('SELECT COUNT(*) c FROM invoice_returns')) === returnsBeforeClosed);
 
   // ============================================================
-  // 9. إلغاء زيارة فيها حركات ممنوع، وزيارة فاضية تتلغي
+  // 10. إلغاء زيارة فيها حركات ممنوع، وزيارة فاضية تتلغي
   // ============================================================
-  console.log('\n[9. إلغاء الزيارة]');
+  console.log('\n[10. إلغاء الزيارة]');
   await rep.post('/visits/' + visitA.id + '/cancel', {});
   check('cancel visit with movements rejected',
     (await one('SELECT status FROM visits WHERE id=?', [visitA.id])).status === 'completed');
@@ -396,9 +409,47 @@ async function main() {
     (await one('SELECT status FROM visits WHERE id=?', [emptyVisit.id])).status === 'cancelled');
 
   // ============================================================
-  // 10. صفحات القوائم
+  // 11. rollback الذري عند فشل جزء من إقفال الزيارة
   // ============================================================
-  console.log('\n[10. صفحات القوائم]');
+  console.log('\n[11. rollback الذري لإقفال الزيارة]');
+  await rep.post('/visits', { customer_id: CASH_CUSTOMER, visit_date: today, notes: 'زيارة rollback' });
+  const rollbackVisit = await one(
+    "SELECT * FROM visits WHERE customer_id=? AND status='open' ORDER BY id DESC LIMIT 1", [CASH_CUSTOMER],
+  );
+  await rep.post('/invoices', {
+    customer_id: CASH_CUSTOMER,
+    payment_type: 'cash',
+    visit_id: rollbackVisit.id,
+    'item_id[]': [ITEM],
+    'qty[]': [1],
+  });
+  const rollbackInvoice = await one('SELECT * FROM invoices ORDER BY id DESC LIMIT 1');
+  const rollbackAmount = rollbackInvoice.grand_total;
+  await rep.post('/visits/' + rollbackVisit.id + '/collections', {
+    customer_id: CASH_CUSTOMER,
+    amount: rollbackAmount,
+    alloc_invoice_id: [rollbackInvoice.id],
+    alloc_amount: [rollbackAmount],
+  });
+  const rollbackReceipt = await one(
+    'SELECT * FROM customer_receipts WHERE visit_id=? ORDER BY id DESC LIMIT 1', [rollbackVisit.id],
+  );
+  // تعمد فشل التخصيص بعد إدراج المسودة لاختبار rollback داخل close.
+  await db.query('UPDATE receipt_allocations SET amount=amount+1 WHERE receipt_id=?', [rollbackReceipt.id]);
+  const rollbackStockBefore = await stockQty(REP_WAREHOUSE, ITEM);
+  const rollbackTreasuryBefore = await treasuryBalance(REP_TREASURY);
+  await rep.post('/visits/' + rollbackVisit.id + '/close', {});
+  const rollbackInvoiceAfter = await one('SELECT status FROM invoices WHERE id=?', [rollbackInvoice.id]);
+  const rollbackVisitAfter = await one('SELECT status FROM visits WHERE id=?', [rollbackVisit.id]);
+  check('إقفال الزيارة الفاشل لا يغيّر حالة الزيارة', rollbackVisitAfter.status === 'open');
+  check('إقفال الزيارة الفاشل يعيد الفاتورة لمسودة', rollbackInvoiceAfter.status === 'draft');
+  check('rollback يعيد المخزون', eqMoney(await stockQty(REP_WAREHOUSE, ITEM), rollbackStockBefore));
+  check('rollback يعيد الخزنة', eqMoney(await treasuryBalance(REP_TREASURY), rollbackTreasuryBefore));
+
+  // ============================================================
+  // 12. صفحات القوائم
+  // ============================================================
+  console.log('\n[11. صفحات القوائم]');
   check('visits list 200 (rep)', (await rep.get('/visits')).status === 200);
   check('invoice-returns list 200 (rep)', (await rep.get('/invoice-returns')).status === 200);
   check('visits list 200 (admin)', (await admin.get('/visits')).status === 200);

@@ -1,0 +1,294 @@
+{
+  "generated_at": "2026-12-11T18:22:28.516Z",
+  "database": "van_sales_staging",
+  "server_version": "10.11.16-MariaDB",
+  "schema": {
+    "missing_tables": [],
+    "key_columns": {
+      "users": {
+        "role": true
+      },
+      "items": {
+        "avg_cost": true,
+        "purchase_price": true,
+        "unit": true
+      },
+      "customers": {
+        "default_rep_id": true,
+        "price_list_id": true,
+        "balance": true
+      },
+      "invoices": {
+        "visit_id": true,
+        "status": true,
+        "discount_total": true,
+        "tax_total": true
+      },
+      "invoice_items": {
+        "unit_cost": true,
+        "is_bonus": true,
+        "promotion_id": true
+      },
+      "invoice_returns": {
+        "visit_id": true,
+        "refund_type": true,
+        "status": true
+      },
+      "reps": {
+        "supervisor_id": true
+      },
+      "price_lists": {
+        "is_default": true
+      },
+      "journal_lines": {
+        "party_type": true,
+        "party_id": true
+      }
+    },
+    "users_role_type": "enum('admin','warehouse_manager','warehouse_keeper','sales_manager','accountant','finance_manager','rep')"
+  },
+  "counts": {
+    "users": 8,
+    "permissions": 50,
+    "roles": 11,
+    "role_permissions": 141,
+    "user_roles": 8,
+    "audit_log": 0,
+    "document_sequences": 5,
+    "reps": 2,
+    "warehouses": 3,
+    "treasuries": 3,
+    "items": 6,
+    "customers": 5,
+    "suppliers": 3,
+    "price_lists": 5,
+    "item_prices": 24,
+    "promotions": 3,
+    "forecasts": 6,
+    "forecast_items": 25,
+    "issue_vouchers": 6,
+    "issue_voucher_items": 19,
+    "receipt_vouchers": 1,
+    "receipt_voucher_items": 6,
+    "return_vouchers": 0,
+    "return_voucher_items": 0,
+    "transfer_vouchers": 2,
+    "transfer_voucher_items": 2,
+    "visits": 0,
+    "invoices": 16,
+    "invoice_items": 22,
+    "invoice_returns": 0,
+    "invoice_return_items": 0,
+    "settlements": 1,
+    "settlement_items": 1,
+    "cash_remittances": 2,
+    "warehouse_current_stock": 16,
+    "warehouse_transactions": 69,
+    "treasury_transactions": 18,
+    "treasury_daily_closings": 2,
+    "journal_entries": 0,
+    "journal_lines": 0,
+    "accounts": 51,
+    "fiscal_years": 1,
+    "accounting_periods": 12,
+    "settings": 1
+  },
+  "balances": {
+    "customers": {
+      "count": 5,
+      "total": "2545.0000",
+      "negative_balances": 0,
+      "without_default_rep": 0
+    },
+    "suppliers": {
+      "count": 3,
+      "total": "526920.0000",
+      "negative_balances": 0
+    },
+    "treasuries": [
+      {
+        "type": "main",
+        "count": 1,
+        "total": "200.0000",
+        "negative_balances": 0
+      },
+      {
+        "type": "rep",
+        "count": 2,
+        "total": "2827.8200",
+        "negative_balances": 0
+      }
+    ],
+    "stock": [
+      {
+        "warehouse_type": "main",
+        "rows": 6,
+        "qty": "1025.0000",
+        "value": "315920.0000",
+        "valuation_basis": "avg_cost_then_purchase_price"
+      },
+      {
+        "warehouse_type": "rep",
+        "rows": 10,
+        "qty": "656.0000",
+        "value": "282256.0000",
+        "valuation_basis": "avg_cost_then_purchase_price"
+      }
+    ],
+    "invoices": {
+      "count": 16,
+      "grand_total": "3252.8200",
+      "discounts": "96.5800",
+      "tax": "0.0000",
+      "cancelled": 0
+    },
+    "invoice_returns": {
+      "count": 0,
+      "grand_total": "0.0000",
+      "cancelled": 0
+    },
+    "journal_lines": {
+      "count": 0,
+      "debit": "0.0000",
+      "credit": "0.0000",
+      "difference": "0.0000"
+    }
+  },
+  "price_coverage": [
+    {
+      "id": 1,
+      "name": "جملة",
+      "code": "wholesale",
+      "active_items": 6,
+      "priced_items": 6,
+      "missing": 0
+    },
+    {
+      "id": 2,
+      "name": "تجزئة",
+      "code": "retail",
+      "active_items": 6,
+      "priced_items": 6,
+      "missing": 0
+    },
+    {
+      "id": 3,
+      "name": "توريدات",
+      "code": "supplies",
+      "active_items": 6,
+      "priced_items": 6,
+      "missing": 0
+    },
+    {
+      "id": 4,
+      "name": "هايبر",
+      "code": "hyper",
+      "active_items": 6,
+      "priced_items": 6,
+      "missing": 0
+    },
+    {
+      "id": 5,
+      "name": "نصف جملة",
+      "code": "half_wholesale",
+      "active_items": 6,
+      "priced_items": 0,
+      "missing": 6
+    }
+  ],
+  "accounting": {
+    "fiscal_years": [
+      {
+        "id": 1,
+        "name": "السنة المالية 2026",
+        "start_date": "2026-01-01",
+        "end_date": "2026-12-31",
+        "status": "open"
+      }
+    ],
+    "periods": {
+      "count": null,
+      "closed": null
+    },
+    "first_open_period": {
+      "name": "يناير 2026",
+      "start_date": "2026-01-01",
+      "end_date": "2026-01-31",
+      "fiscal_year": "السنة المالية 2026"
+    },
+    "settings": [
+      {
+        "key": "inventory_cost_method",
+        "value": "moving_average",
+        "effective_from": "2026-01-01"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "name": "لا يوجد رصيد مخزون سالب",
+      "ok": true,
+      "skipped": false,
+      "detail": "0 صف"
+    },
+    {
+      "name": "رصيد المخزن اللحظي = مجموع حركات المخزن",
+      "ok": true,
+      "skipped": false,
+      "detail": "0 زوج (مخزن/صنف) مختلف"
+    },
+    {
+      "name": "لا يوجد رصيد خزنة سالب",
+      "ok": true,
+      "skipped": false,
+      "detail": "0 خزنة"
+    },
+    {
+      "name": "رصيد الخزنة اللحظي = مجموع حركات الخزنة",
+      "ok": true,
+      "skipped": false,
+      "detail": "0 خزنة مختلفة"
+    },
+    {
+      "name": "كل قيد يومي متوازن",
+      "ok": true,
+      "skipped": false,
+      "detail": "0 قيد غير متوازن"
+    },
+    {
+      "name": "لا يوجد ترحيل مكرر لنفس المصدر",
+      "ok": true,
+      "skipped": false,
+      "detail": "0 مصدر مكرر"
+    },
+    {
+      "name": "إجمالي الفاتورة = مجموع سطورها",
+      "ok": true,
+      "skipped": false,
+      "detail": "0 فاتورة مختلفة"
+    },
+    {
+      "name": "شريحة واحدة على الأقل تغطي كل الأصناف النشطة",
+      "ok": true,
+      "skipped": false,
+      "detail": "جملة (wholesale)"
+    }
+  ],
+  "warnings": [
+    {
+      "code": "invoices_without_journal",
+      "message": "فواتير نشطة بلا قيد محاسبي (متوقع قبل بدء الترحيل المحاسبي)",
+      "count": 16
+    },
+    {
+      "code": "stock_items_without_cost",
+      "message": "أصناف عليها مخزون ومتوسط تكلفتها صفر (سيُقيَّم بسعر الشراء مؤقتًا)",
+      "count": 6
+    },
+    {
+      "code": "invoice_lines_without_cost",
+      "message": "سطور فواتير نشطة بلا لقطة تكلفة (COGS = 0)",
+      "count": 18
+    }
+  ]
+}

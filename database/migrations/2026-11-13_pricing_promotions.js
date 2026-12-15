@@ -165,7 +165,8 @@ async function main() {
       ['جملة', 'wholesale', 0],
       ['تجزئة', 'retail', 1],
       ['توريدات', 'supplies', 0],
-      ['هايبر', 'hyper', 0]
+      ['هايبر', 'hyper', 0],
+      ['نصف جملة', 'half_wholesale', 0]
     ];
     for (const [name, code, isDefault] of lists) {
       const [[row]] = await pool.query('SELECT id FROM price_lists WHERE code=?', [code]);

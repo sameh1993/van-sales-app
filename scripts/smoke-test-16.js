@@ -8,6 +8,7 @@
 const mysql = require('mysql2/promise');
 const money = require('../services/money');
 const stock = require('../services/stockService');
+const { createTestClient } = require('./testClient');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
 let pass = 0, fail = 0;
@@ -17,39 +18,6 @@ function check(name, ok, extra) {
 }
 function eqMoney(actual, expected) {
   return actual !== null && actual !== undefined && money.isZero(money.sub(actual, expected));
-}
-
-function buildBody(data) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(data)) {
-    if (Array.isArray(value)) value.forEach(v => params.append(key, v));
-    else params.append(key, value);
-  }
-  return params;
-}
-
-function makeClient() {
-  const jar = new Map();
-  async function request(path, opts = {}) {
-    const headers = Object.assign({}, opts.headers || {});
-    if (jar.size) headers.cookie = [...jar.entries()].map(([k, v]) => k + '=' + v).join('; ');
-    const res = await fetch(BASE + path, { ...opts, headers, redirect: 'manual' });
-    const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
-    for (const c of setCookies) {
-      const [pair] = c.split(';');
-      const idx = pair.indexOf('=');
-      jar.set(pair.slice(0, idx), pair.slice(idx + 1));
-    }
-    return res;
-  }
-  async function login(username, password = '123456') {
-    return request('/login', { method: 'POST', body: buildBody({ username, password }) });
-  }
-  return {
-    request, login,
-    post: (path, data) => request(path, { method: 'POST', body: buildBody(data) }),
-    get: (path) => request(path)
-  };
 }
 
 let db;
@@ -65,10 +33,26 @@ async function main() {
   const q = async (sql, params = []) => (await db.query(sql, params))[0];
   const one = async (sql, params = []) => (await q(sql, params))[0];
 
-  const REP_WAREHOUSE = 2;
-  const REP_TREASURY = 2;
+  // ترحيل الفاتورة يتم عند إقفال الزيارة (PROJECT_CONTEXT 1.9)
+  async function closeVisitOf(invoiceId, client) {
+    const row = await one('SELECT visit_id FROM invoices WHERE id=?', [invoiceId]);
+    if (!row || !row.visit_id) throw new Error(`الفاتورة ${invoiceId} غير مرتبطة بزيارة`);
+    const visitId = Number(row.visit_id);
+    const res = await client.post('/visits/' + visitId + '/close', {});
+    if (res.status !== 302) throw new Error(`تعذر إقفال الزيارة ${visitId}: ${res.status}`);
+    const visit = await one('SELECT status FROM visits WHERE id=?', [visitId]);
+    if (!visit || visit.status !== 'completed') {
+      throw new Error(`إقفال الزيارة ${visitId} لم ينجح (الحالة: ${visit && visit.status})`);
+    }
+    return visitId;
+  }
 
-  // تجهيز رصيد كافٍ من الأصناف المستخدمة في الفحص
+  const REP_WAREHOUSE = 2;   // مخزن المندوب sayed.rep
+  const REP_TREASURY = 2;    // خزنة المندوب sayed.rep
+  const REP2_WAREHOUSE = 3;  // مخزن المندوب mahmoud.rep
+  const REP2_TREASURY = 3;   // خزنة المندوب mahmoud.rep
+
+  // تجهيز رصيد كافٍ من الأصناف المستخدمة في الفحص لكل مندوب
   try {
     await db.beginTransaction();
     for (const [itemId, qty] of [[3, 60], [5, 40], [1, 20], [2, 10]]) {
@@ -77,26 +61,47 @@ async function main() {
         type: 'issue_in', refTable: 'smoke_test_16', refId: 1
       });
     }
+    for (const [itemId, qty] of [[5, 40], [1, 20], [2, 10]]) {
+      await stock.applyMove(db, {
+        warehouseId: REP2_WAREHOUSE, itemId, direction: 'in', qty,
+        type: 'issue_in', refTable: 'smoke_test_16', refId: 2
+      });
+    }
     await db.commit();
   } catch (err) {
     await db.rollback();
     throw err;
   }
 
-  const admin = makeClient();
-  const rep = makeClient();
-  const acc = makeClient();
+  const admin = createTestClient(BASE);
+  const rep = createTestClient(BASE);
+  const rep2 = createTestClient(BASE);
+  const acc = createTestClient(BASE);
+  const finance = createTestClient(BASE);
+
+  // مدير مالي تجريبي للفحص (كلمة المرور 123456 مثل باقي حسابات الـ seed)
+  const fmUser = await one("SELECT id FROM users WHERE username='finance.manager'");
+  if (!fmUser) {
+    await q(
+      'INSERT INTO users (name, phone, username, password_hash, role) VALUES (?,?,?,?,?)',
+      ['مدير مالي', null, 'finance.manager', '$2a$10$49ytPmJBW07FANQROzYNDuRFYL5Hi4TNU7OOFTTUiGF9f0MzPosVm', 'finance_manager']
+    );
+  }
 
   console.log('\n[تسجيل الدخول]');
   check('admin login', (await admin.login('admin')).status === 302);
   check('rep login', (await rep.login('sayed.rep')).status === 302);
+  check('rep2 login', (await rep2.login('mahmoud.rep')).status === 302);
   check('accountant login', (await acc.login('ahmed.acc')).status === 302);
+  check('finance manager login', (await finance.login('finance.manager')).status === 302);
 
   console.log('\n[بيانات الشرائح والعروض]');
   const listCount = await one('SELECT COUNT(*) c FROM price_lists');
   const priceCount = await one('SELECT COUNT(*) c FROM item_prices');
-  check('4 شرائح أسعار', Number(listCount.c) === 4, String(listCount.c));
-  check('24 سعر صنف/شريحة', Number(priceCount.c) === 24, String(priceCount.c));
+  check('5 شرائح أسعار على الأقل', Number(listCount.c) >= 5, String(listCount.c));
+  check('24 سعر صنف/شريحة على الأقل', Number(priceCount.c) >= 24, String(priceCount.c));
+  const halfList = await one("SELECT id FROM price_lists WHERE code='half_wholesale'");
+  check('شريحة نصف جملة موجودة', !!halfList);
   const noList = await one('SELECT COUNT(*) c FROM customers WHERE price_list_id IS NULL');
   check('كل العملاء لهم شريحة', Number(noList.c) === 0, String(noList.c));
   const retailPromo = await one("SELECT * FROM promotions WHERE code='RETAIL5'");
@@ -117,6 +122,14 @@ async function main() {
   check('rep blocked from promotions', (await rep.get('/promotions')).status === 302);
   check('accountant blocked from price lists', (await acc.get('/price-lists')).status === 302);
   check('accountant blocked from promotions', (await acc.get('/promotions')).status === 302);
+  check('finance manager price lists 200', (await finance.get('/price-lists')).status === 200);
+  check('finance manager price list edit 200', (await finance.get('/price-lists/2/edit')).status === 200);
+  check('finance manager blocked from promotions', (await finance.get('/promotions')).status === 302);
+  check('finance manager reports 200', (await finance.get('/reports')).status === 200);
+  check('finance manager cash remittances blocked (no confirm permission)',
+    (await finance.get('/cash-remittances')).status === 302);
+  check('finance manager customers blocked (no customer.manage)',
+    (await finance.get('/customers')).status === 302);
 
   console.log('\n[سعر شريحة التجزئة + عرض نسبة + Snapshot]');
   const priceItem3Retail = await one(
@@ -149,6 +162,7 @@ async function main() {
     `${invoiceC.grand_total} vs ${grandC}`);
   check('العرض المسجل هو خصم التجزئة', Number(invoiceC.promotion_id) === Number(retailPromo.id),
     String(invoiceC.promotion_id));
+  await closeVisitOf(invoiceC.id, rep);
   const stock3After = await one(
     'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=3', [REP_WAREHOUSE]);
   check('خصم 2 من مخزن المندوب بعرض النسبة',
@@ -163,8 +177,8 @@ async function main() {
   const teaPrice = await one(
     "SELECT price FROM item_prices WHERE item_id=5 AND price_list_id=4");
   const stock5Before = await one(
-    'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=5', [REP_WAREHOUSE]);
-  const invD = await rep.post('/invoices', {
+    'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=5', [REP2_WAREHOUSE]);
+  const invD = await rep2.post('/invoices', {
     customer_id: '4', payment_type: 'cash', item_id: ['5'], qty: ['5']
   });
   check('فاتورة الهايبر اتحفظت', invD.status === 302);
@@ -186,8 +200,9 @@ async function main() {
   check('سعر الكمية المجانية صفر', bonusD && money.isZero(bonusD.unit_price), bonusD && bonusD.unit_price);
   check('السطر المدفوع بسعر شريحة الهايبر', paidD && eqMoney(paidD.unit_price, teaPrice.price),
     paidD && paidD.unit_price);
+  await closeVisitOf(invoiceD.id, rep2);
   const stock5AfterD = await one(
-    'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=5', [REP_WAREHOUSE]);
+    'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=5', [REP2_WAREHOUSE]);
   check('المخزون نزل بالمدفوع + المجاني (6)',
     Number(stock5Before.qty) - Number(stock5AfterD.qty) === 6,
     `${stock5Before.qty} -> ${stock5AfterD.qty}`);
@@ -195,7 +210,7 @@ async function main() {
   console.log('\n[توزيع خصم النسبة على أكتر من سطر]');
   const hyper1 = await one("SELECT price FROM item_prices WHERE item_id=1 AND price_list_id=4");
   const hyper2 = await one("SELECT price FROM item_prices WHERE item_id=2 AND price_list_id=4");
-  const invE = await rep.post('/invoices', {
+  const invE = await rep2.post('/invoices', {
     customer_id: '4', payment_type: 'cash',
     item_id: ['1', '2'], qty: ['4', '1']
   });
@@ -223,13 +238,14 @@ async function main() {
     `${sumLineTotal} vs ${invoiceE.grand_total}`);
   check('كل سطر خصمه أقل من إجماليه',
     linesE.every(l => money.gte(l.line_total, '0')));
+  await closeVisitOf(invoiceE.id, rep2);
 
   console.log('\n[منع البيع لو الكمية المجانية تكسر المخزون]');
   const invCountBefore = await one('SELECT COUNT(*) c FROM invoices');
   const stock5Now = await one(
-    'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=5', [REP_WAREHOUSE]);
+    'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=5', [REP2_WAREHOUSE]);
   const attemptQty = String(Number(stock5Now.qty));
-  const invF = await rep.post('/invoices', {
+  const invF = await rep2.post('/invoices', {
     customer_id: '4', payment_type: 'cash', item_id: ['5'], qty: [attemptQty]
   });
   const invCountAfter = await one('SELECT COUNT(*) c FROM invoices');
@@ -255,6 +271,7 @@ async function main() {
     Number(invoiceG.promotion_id) === Number(teaPromo.id), String(invoiceG.promotion_id));
   check('مفيش خصم نسبة', eqMoney(invoiceG.discount_total, '0'), invoiceG.discount_total);
   check('الصافي = 10 × سعر التجزئة', eqMoney(invoiceG.grand_total, subtotalG), invoiceG.grand_total);
+  await closeVisitOf(invoiceG.id, rep);
   const stock5AfterG = await one(
     'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=5', [REP_WAREHOUSE]);
   check('المخزون نزل 12',
@@ -263,7 +280,7 @@ async function main() {
 
   console.log('\n[كل شريحة بسعرها: توريدات وجملة]');
   const suppliesItem1 = await one("SELECT price FROM item_prices WHERE item_id=1 AND price_list_id=3");
-  const invH = await rep.post('/invoices', {
+  const invH = await rep2.post('/invoices', {
     customer_id: '5', payment_type: 'cash', item_id: ['1'], qty: ['1']
   });
   check('فاتورة التوريدات اتحفظت', invH.status === 302);
@@ -272,13 +289,18 @@ async function main() {
     `${invoiceH.grand_total} vs ${suppliesItem1.price}`);
   check('مفيش عرض اتطبق على التوريدات', invoiceH.promotion_id === null,
     String(invoiceH.promotion_id));
+  await closeVisitOf(invoiceH.id, rep2);
 
   const invI = await rep.post('/invoices', {
     customer_id: '2', payment_type: 'cash', item_id: ['1'], qty: ['1']
   });
   const invoiceI = await one('SELECT * FROM invoices ORDER BY id DESC LIMIT 1');
-  check('سعر الجملة الافتراضي = 65', eqMoney(invoiceI.grand_total, '65'), invoiceI.grand_total);
+  const wholesaleItem1 = await one("SELECT price FROM item_prices WHERE item_id=1 AND price_list_id=1");
+  check('سعر الجملة الافتراضي = سعر شريحة الجملة',
+    eqMoney(invoiceI.grand_total, wholesaleItem1.price),
+    `${invoiceI.grand_total} vs ${wholesaleItem1.price}`);
   check('فاتورة الجملة اتحفظت', invI.status === 302);
+  await closeVisitOf(invoiceI.id, rep);
 
   console.log('\n[تعديل أسعار الشريحة + ثبات الفواتير القديمة]');
   const savePrice = await admin.post('/price-lists/2/prices', { price_3: '40' });
@@ -299,6 +321,7 @@ async function main() {
   const oldLineC = await one('SELECT * FROM invoice_items WHERE invoice_id=?', [invoiceC.id]);
   check('الفاتورة القديمة محفوظة بسعرها القديم', eqMoney(oldLineC.unit_price, priceItem3Retail.price),
     oldLineC.unit_price);
+  await closeVisitOf(invoiceJ.id, rep);
 
   console.log('\n[تقارير العروض]');
   for (const t of ['sales_discounts', 'promotion_usage']) {

@@ -2,6 +2,7 @@
 
 <div class="card-x">
   <form method="GET" action="/reports" class="row g-2 align-items-end">
+    <input type="hidden" name="page" value="1">
     <div class="col-md-4">
       <label class="form-label">نوع التقرير</label>
       <select name="type" class="form-select" onchange="this.form.submit()">
@@ -27,6 +28,20 @@
     <div class="col-md-2"><button class="btn btn-brand w-100">تطبيق</button></div>
   </form>
 </div>
+
+<% if (pageInfo) { %>
+<div class="card-x d-flex justify-content-between align-items-center">
+  <span>صفحة <%= pageInfo.page %> من <%= pageInfo.totalPages %> — إجمالي النتائج: <%= pageInfo.total %></span>
+  <div class="d-flex gap-2">
+    <% if (pageInfo.page > 1) { %>
+      <a class="btn btn-outline-secondary" href="/reports?type=<%= encodeURIComponent(type) %>&from=<%= encodeURIComponent(from) %>&to=<%= encodeURIComponent(to) %>&page=<%= pageInfo.page - 1 %>&page_size=<%= pageInfo.pageSize %>">السابق</a>
+    <% } %>
+    <% if (pageInfo.page < pageInfo.totalPages) { %>
+      <a class="btn btn-outline-secondary" href="/reports?type=<%= encodeURIComponent(type) %>&from=<%= encodeURIComponent(from) %>&to=<%= encodeURIComponent(to) %>&page=<%= pageInfo.page + 1 %>&page_size=<%= pageInfo.pageSize %>">التالي</a>
+    <% } %>
+  </div>
+</div>
+<% } %>
 
 <div class="card-x">
   <div class="table-responsive">

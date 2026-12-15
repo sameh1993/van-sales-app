@@ -29,6 +29,20 @@ async function list(table, { orderBy = 'id DESC', conn } = {}) {
   return rows;
 }
 
+async function listPage(table, { orderBy = 'id DESC', page = 1, pageSize = 50, columns = ['id'], conn } = {}) {
+  const t = ident(table, 'اسم الجدول');
+  const [col, dir = 'ASC'] = String(orderBy).trim().split(/\s+/);
+  const order = `${ident(col, 'عمود الترتيب')} ${String(dir).toUpperCase() === 'DESC' ? 'DESC' : 'ASC'}`;
+  const selected = [...new Set(['id', ...columns])].map((name) => ident(name, 'اسم العمود')).join(', ');
+  const safePage = Math.max(1, Number.parseInt(page, 10) || 1);
+  const safePageSize = Math.min(200, Math.max(1, Number.parseInt(pageSize, 10) || 50));
+  const [rowsResult, countResult] = await Promise.all([
+    db(conn).query(`SELECT ${selected} FROM ${t} ORDER BY ${order} LIMIT ? OFFSET ?`, [safePageSize, (safePage - 1) * safePageSize]),
+    db(conn).query(`SELECT COUNT(*) AS total FROM ${t}`),
+  ]);
+  return { rows: rowsResult[0], total: Number(countResult[0][0].total), page: safePage, pageSize: safePageSize };
+}
+
 async function findById(table, id, conn) {
   const t = ident(table, 'اسم الجدول');
   const [rows] = await db(conn).query(`SELECT * FROM ${t} WHERE id = ?`, [id]);
@@ -71,4 +85,4 @@ async function remove(table, id, conn) {
   return result.affectedRows;
 }
 
-module.exports = { list, findById, insert, update, remove };
+module.exports = { list, listPage, findById, insert, update, remove };

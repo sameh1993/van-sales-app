@@ -12,6 +12,14 @@ async function findById(id, conn) {
   return rows[0] || null;
 }
 
+async function findTypes(fromId, toId, conn) {
+  const [rows] = await db(conn).query(
+    'SELECT id, type FROM warehouses WHERE id IN (?, ?)', [fromId, toId]
+  );
+  const byId = new Map(rows.map((row) => [Number(row.id), row.type]));
+  return { fromType: byId.get(Number(fromId)) || null, toType: byId.get(Number(toId)) || null };
+}
+
 async function findAll(conn) {
   const [rows] = await db(conn).query('SELECT * FROM warehouses ORDER BY type, name');
   return rows;
@@ -50,4 +58,14 @@ async function stockForUpdate(warehouseId, itemId, conn) {
   return rows[0] || null;
 }
 
-module.exports = { findById, findAll, findActive, findMain, stockItems, stockForUpdate };
+/** رصيد مجموعة أصناف في مخزن (قراءة مجمّعة بدون قفل، للمعاينة) */
+async function stockMapForItems(warehouseId, itemIds, conn) {
+  if (!itemIds.length) return new Map();
+  const [rows] = await db(conn).query(
+    'SELECT item_id, qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id IN (?)',
+    [warehouseId, itemIds]
+  );
+  return new Map(rows.map((row) => [Number(row.item_id), Number(row.qty)]));
+}
+
+module.exports = { findById, findTypes, findAll, findActive, findMain, stockItems, stockForUpdate, stockMapForItems };

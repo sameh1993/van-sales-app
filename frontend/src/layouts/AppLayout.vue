@@ -8,7 +8,7 @@
           نظام المناديب
         </q-toolbar-title>
 
-        <q-btn flat dense round icon="home" to="/forecasts" aria-label="القائمة الرئيسية" />
+        <q-btn flat dense round icon="home" :to="{ name: auth.isRep ? 'home' : 'forecasts' }" aria-label="القائمة الرئيسية" />
 
         <q-btn-dropdown flat no-caps>
           <template #label>
@@ -49,16 +49,54 @@
       </div>
 
       <q-list dark padding>
+        <q-item v-if="auth.isRep" clickable :to="{ name: 'home' }" exact active-class="bg-primary text-white">
+          <q-item-section avatar><q-icon name="home" /></q-item-section>
+          <q-item-section>الرئيسية</q-item-section>
+        </q-item>
         <q-item clickable :to="{ name: 'forecasts' }" exact active-class="bg-primary text-white">
           <q-item-section avatar><q-icon name="trending_up" /></q-item-section>
           <q-item-section>الفوركاست</q-item-section>
         </q-item>
+
+        <q-item v-if="auth.canAssignUrgentVisit" clickable tag="a" href="/urgent-visits">
+          <q-item-section avatar><q-icon name="bolt" /></q-item-section>
+          <q-item-section>تكليف زيارة عاجلة</q-item-section>
+        </q-item>
+
+        <template v-if="auth.canAccessVisits">
+          <q-item clickable :to="{ name: 'visits' }" active-class="bg-primary text-white">
+            <q-item-section avatar><q-icon name="event_note" /></q-item-section>
+            <q-item-section>الزيارات</q-item-section>
+          </q-item>
+        </template>
+
+        <template v-if="auth.canCreateInvoice">
+          <q-item clickable :to="{ name: 'urgent-visits' }" active-class="bg-primary text-white">
+            <q-item-section avatar><q-icon name="bolt" /></q-item-section>
+            <q-item-section>الزيارات العاجلة</q-item-section>
+          </q-item>
+
+          <q-item clickable :to="{ name: 'invoice-new' }" active-class="bg-primary text-white">
+            <q-item-section avatar><q-icon name="point_of_sale" /></q-item-section>
+            <q-item-section>فاتورة بيع</q-item-section>
+          </q-item>
+
+          <q-item clickable :to="{ name: 'invoices' }" exact active-class="bg-primary text-white">
+            <q-item-section avatar><q-icon name="receipt_long" /></q-item-section>
+            <q-item-section>فواتير اليوم</q-item-section>
+          </q-item>
+        </template>
 
         <q-separator dark class="q-my-sm" />
 
         <q-item clickable tag="a" href="/dashboard">
           <q-item-section avatar><q-icon name="open_in_new" /></q-item-section>
           <q-item-section>النسخة الكلاسيكية</q-item-section>
+        </q-item>
+
+        <q-item v-if="auth.canViewCustomerDebts" clickable :to="{ name: 'customer-debts' }" exact active-class="bg-primary text-white">
+          <q-item-section avatar><q-icon name="request_quote" /></q-item-section>
+          <q-item-section>مديونية العملاء</q-item-section>
         </q-item>
       </q-list>
     </q-drawer>
@@ -76,6 +114,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
+import { Notify } from 'quasar';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
@@ -88,17 +127,22 @@ const ROLE_LABELS = {
   warehouse_keeper: 'أمين المخزن',
   sales_manager: 'مشرف المبيعات',
   accountant: 'محاسب',
+  finance_manager: 'مدير مالي',
   rep: 'مندوب',
 };
 
 const roleLabel = computed(() => ROLE_LABELS[auth.role] || auth.role || '');
 const initials = computed(() => (user.value?.name ? user.value.name.substring(0, 2) : '؟'));
 
-function logout() {
-  const form = document.createElement('form');
-  form.method = 'POST';
-  form.action = '/logout';
-  document.body.appendChild(form);
-  form.submit();
+async function logout() {
+  try {
+    await auth.logout();
+    window.location.assign('/login');
+  } catch (error) {
+    Notify.create({
+      type: 'negative',
+      message: error.response?.data?.error || 'تعذر تسجيل الخروج، حاول مرة أخرى',
+    });
+  }
 }
 </script>

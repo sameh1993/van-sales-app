@@ -3,19 +3,19 @@ const router = express.Router();
 const forecastModel = require("../models/forecastModel");
 const itemModel = require("../models/itemModel");
 const forecastService = require("../services/forecastService");
-const { requireLogin, requireRole } = require("../middleware/auth");
+const { requireLogin, can, canAny } = require("../middleware/auth");
+const authorizationModel = require('../models/authorizationModel');
+const asyncHandler = require('../middleware/asyncHandler');
+const { safeMessage } = asyncHandler;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const EDIT_ROLES = ["rep", "admin", "warehouse_manager", "sales_manager"];
-// إنشاء فوركاست: المندوب لنفسه، أو الإدارة لأي مندوب
-const CREATOR_ROLES = ["rep", "admin", "sales_manager", "warehouse_manager"];
-// كمية الصرف من المخزن بيحددها مدير المخزن أو أمين المخزن
-const APPROVER_ROLES = ["admin", "warehouse_manager", "warehouse_keeper"];
 
 /** قراءة فلتر الفوركاست من الـ query: فترة + مندوب + حالة */
 function readFilters(req) {
   const user = req.session.user;
-  const isRep = user.role === "rep";
+  const allowedRepIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.view');
+  const isRep = Array.isArray(allowedRepIds) && allowedRepIds.length === 1
+    && Number(allowedRepIds[0]) === Number(user.repId);
 
   let from = DATE_RE.test(String(req.query.from || "")) ? req.query.from : null;
   let to = DATE_RE.test(String(req.query.to || "")) ? req.query.to : null;
@@ -26,22 +26,24 @@ function readFilters(req) {
     : null;
 
   // المندوب مقفول على فوركاستاته، باقي الأدوار تختار مندوب أو الكل
-  const repId = isRep
-    ? user.repId
-    : Number.parseInt(req.query.rep_id, 10) || null;
+  const requestedRepId = Number.parseInt(req.query.rep_id, 10) || null;
+  const repId = requestedRepId || (isRep ? user.repId : null);
+  const repIds = Array.isArray(allowedRepIds)
+    ? (repId ? (allowedRepIds.includes(repId) ? null : []) : allowedRepIds)
+    : null;
 
-  return { repId, from, to, status, isRep };
+  return { repId, repIds, from, to, status, isRep };
 }
 
 // قائمة الفوركاست + إحصائيات نفس الفلتر
-router.get("/forecasts", requireLogin, async (req, res) => {
+router.get("/", requireLogin, can('forecast.view'), async (req, res) => {
   const user = req.session.user;
   const filters = readFilters(req);
 
   const [rows, stats, reps] = await Promise.all([
     forecastModel.list(filters),
     forecastModel.stats(filters),
-    filters.isRep ? Promise.resolve([]) : forecastModel.repOptions(),
+    filters.isRep ? Promise.resolve([]) : forecastModel.repOptions(req.authorization ? authorizationModel.allowedRepIds(req.authorization, 'forecast.view') : null),
   ]);
 
   res.render("forecasts/list", {
@@ -57,22 +59,24 @@ router.get("/forecasts", requireLogin, async (req, res) => {
 
 // فورم عمل فوركاست: المندوب لنفسه، والإدارة تختار مندوب
 router.get(
-  "/forecasts/new",
+  "/new",
   requireLogin,
-  requireRole(...CREATOR_ROLES),
+  can('forecast.propose'),
   async (req, res) => {
     const user = req.session.user;
-    const isRep = user.role === "rep";
+    const allowedRepIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.propose');
+    const isRep = Array.isArray(allowedRepIds) && allowedRepIds.length === 1 && Number(allowedRepIds[0]) === Number(user.repId);
 
     let reps = [];
     let repId = user.repId;
     let selectedRep = null;
 
     if (!isRep) {
-      reps = await forecastModel.repOptions();
+      reps = await forecastModel.repOptions(allowedRepIds);
       const activeReps = reps.filter((r) => r.is_active);
       const requested = Number.parseInt(req.query.rep_id, 10);
-      repId = requested || (activeReps[0] ? activeReps[0].id : null);
+      repId = requested && (!Array.isArray(allowedRepIds) || allowedRepIds.includes(requested))
+        ? requested : (activeReps[0] ? activeReps[0].id : null);
       selectedRep = reps.find((r) => Number(r.id) === Number(repId)) || null;
     }
 
@@ -95,15 +99,19 @@ router.get(
 );
 
 router.post(
-  "/forecasts",
+  "/",
   requireLogin,
-  requireRole(...CREATOR_ROLES),
+  can('forecast.propose'),
   async (req, res) => {
     const user = req.session.user;
-    const isRep = user.role === "rep";
-    const repId = isRep ? user.repId : Number.parseInt(req.body.rep_id, 10);
-
+    const allowedRepIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.propose');
+    const isRep = Array.isArray(allowedRepIds) && allowedRepIds.length === 1 && Number(allowedRepIds[0]) === Number(user.repId);
+    const requestedRepId = Number.parseInt(req.body.rep_id, 10);
+    const repId = isRep ? user.repId : requestedRepId;
     try {
+      if (!repId || (Array.isArray(allowedRepIds) && !allowedRepIds.includes(repId))) {
+        throw new Error('ليس لديك صلاحية على هذا المندوب');
+      }
       await forecastService.create({
         repId,
         forecastDate: req.body.forecast_date,
@@ -120,7 +128,7 @@ router.post(
       res.redirect("/forecasts");
     } catch (err) {
       console.error(err);
-      req.flash("error", "خطأ: " + err.message);
+      req.flash("error", safeMessage(err));
       const back =
         isRep || !req.body.rep_id
           ? "/forecasts/new"
@@ -131,23 +139,16 @@ router.post(
 );
 
 // عرض تفاصيل فوركاست + اعتماد (مدير)
-router.get("/forecasts/:id", requireLogin, async (req, res) => {
+router.get("/:id", requireLogin, can('forecast.view'), async (req, res) => {
   const user = req.session.user;
 
-  if (user.role === "rep") {
-    const own = await forecastModel.findOwnRep(req.params.id);
-    if (!own || own.rep_id !== user.repId) {
-      req.flash("error", "ليس لديك صلاحية لعرض هذا الفوركاست");
-      return res.redirect("/forecasts");
-    }
-  }
-
-  const forecast = await forecastModel.findDetail(req.params.id);
+  const viewRepIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.view');
+  const forecast = await forecastModel.findDetail(req.params.id, null, viewRepIds);
   if (!forecast) return res.redirect("/forecasts");
 
   const items = await forecastModel.items(req.params.id);
-  const canApprove =
-    forecast.status === "proposed" && APPROVER_ROLES.includes(user.role);
+  const approveRepIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.approve');
+  const canApprove = forecast.status === "proposed" && (approveRepIds === null || approveRepIds.includes(Number(forecast.rep_id)));
 
   // المتاح في المخزن الرئيسي — أساس تحديد كمية الصرف
   const stockAvailable = canApprove
@@ -171,22 +172,18 @@ router.get("/forecasts/:id", requireLogin, async (req, res) => {
 
 // فورم تعديل مسودة الفوركاست (إضافة/حذف صنف + تعديل الكمية المقترحة)
 router.get(
-  "/forecasts/:id/edit",
+  "/:id/edit",
   requireLogin,
-  requireRole(...EDIT_ROLES),
+  canAny('forecast.propose','forecast.approve'),
   async (req, res) => {
     const user = req.session.user;
-    const forecast = await forecastModel.findDetail(req.params.id);
+    const allowedRepIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.propose');
+    const forecast = await forecastModel.findDetail(req.params.id, null, allowedRepIds);
     if (!forecast) return res.redirect("/forecasts");
 
     if (forecast.status !== "proposed") {
       req.flash("error", "لا يمكن تعديل فوركاست بعد اعتماده أو رفضه");
       return res.redirect("/forecasts/" + forecast.id);
-    }
-
-    if (user.role === "rep" && Number(forecast.rep_id) !== Number(user.repId)) {
-      req.flash("error", "ليس لديك صلاحية لتعديل هذا الفوركاست");
-      return res.redirect("/forecasts");
     }
 
     const [items, catalog] = await Promise.all([
@@ -206,9 +203,9 @@ router.get(
 );
 
 router.put(
-  "/forecasts/:id",
+  "/:id",
   requireLogin,
-  requireRole(...EDIT_ROLES),
+  canAny('forecast.propose','forecast.approve'),
   async (req, res) => {
     try {
       await forecastService.update({
@@ -217,13 +214,14 @@ router.put(
         proposedQtys: req.body.proposed_qty,
         role: req.session.user.role,
         repId: req.session.user.repId,
+        allowedRepIds: authorizationModel.allowedRepIds(req.authorization, 'forecast.propose'),
       });
 
       req.flash("success", "تم تحديث الفوركاست");
       res.redirect("/forecasts/" + req.params.id);
     } catch (err) {
       console.error(err);
-      req.flash("error", "خطأ: " + err.message);
+      req.flash("error", safeMessage(err));
       res.redirect("/forecasts/" + req.params.id + "/edit");
     }
   },
@@ -231,9 +229,9 @@ router.put(
 
 // اعتماد الفوركاست -> تحويله لإذن صرف Draft من الرئيسي لمخزن المندوب
 router.post(
-  "/forecasts/:id/approve",
+  "/:id/approve",
   requireLogin,
-  requireRole(...APPROVER_ROLES),
+  can('forecast.approve'),
   async (req, res) => {
     try {
       const { voucherNo, issueVoucherId } = await forecastService.approve({
@@ -241,30 +239,32 @@ router.post(
         userId: req.session.user.id,
         itemIds: req.body.item_id,
         approvedQtys: req.body.approved_qty,
+        allowedRepIds: authorizationModel.allowedRepIds(req.authorization, 'forecast.approve'),
       });
 
       req.flash("success", `تم اعتماد الفوركاست وتحويله لإذن صرف ${voucherNo}`);
       res.redirect("/issue-vouchers/" + issueVoucherId);
     } catch (err) {
       console.error(err);
-      req.flash("error", "خطأ: " + err.message);
+      req.flash("error", safeMessage(err));
       res.redirect("/forecasts/" + req.params.id);
     }
   },
 );
 
 router.post(
-  "/forecasts/:id/reject",
+  "/:id/reject",
   requireLogin,
-  requireRole(...APPROVER_ROLES),
+  can('forecast.approve'),
   async (req, res) => {
     await forecastService.reject({
       forecastId: req.params.id,
       userId: req.session.user.id,
+        allowedRepIds: authorizationModel.allowedRepIds(req.authorization, 'forecast.approve'),
     });
     req.flash("success", "تم رفض الفوركاست");
     res.redirect("/forecasts");
   },
 );
 
-module.exports = router;
+module.exports = asyncHandler.wrapRouter(router);

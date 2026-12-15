@@ -3,5 +3,18 @@
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/5.3.2/js/bootstrap.bundle.min.js"></script>
+<script>
+  (() => {
+    const token = document.querySelector('meta[name="csrf-token"]')?.content;
+    if (!token) return;
+    document.querySelectorAll('form[method="POST"], form[method="post"]').forEach((form) => {
+      if (!form.querySelector('input[name="_csrf"]')) {
+        const input = document.createElement('input');
+        input.type = 'hidden'; input.name = '_csrf'; input.value = token;
+        form.appendChild(input);
+      }
+    });
+  })();
+</script>
 </body>
 </html>

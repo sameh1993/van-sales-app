@@ -6,6 +6,10 @@ const pool = require('../config/db');
 const transferVoucherModel = require('../models/transferVoucherModel');
 const stock = require('./stockService');
 const { nextNumber } = require('./numbering');
+const accountingModel = require('../models/accountingModel');
+const money = require('./money');
+const itemModel = require('../models/itemModel');
+const warehouseModel = require('../models/warehouseModel');
 
 function toArray(value) {
   if (Array.isArray(value)) return value;
@@ -41,12 +45,16 @@ async function create({ fromWarehouseId, toWarehouseId, userId, lines }) {
       { voucherNo, fromWarehouseId, toWarehouseId, userId },
       conn
     );
+    let transferValue = '0.0000';
 
     for (const line of lines) {
       await transferVoucherModel.insertItem(
         { voucherId, itemId: line.itemId, qty: line.qty },
         conn
       );
+      const item = await itemModel.accountingCost(line.itemId, conn);
+      if (!item) throw new Error('الصنف غير موجود');
+      transferValue = money.add(transferValue, money.mul(line.qty, item.unit_cost));
 
       await stock.transfer(conn, {
         fromWarehouseId,
@@ -56,6 +64,23 @@ async function create({ fromWarehouseId, toWarehouseId, userId, lines }) {
         type: 'transfer_out',
         refTable: 'transfer_vouchers',
         refId: voucherId,
+      });
+    }
+
+    if (money.gt(transferValue, '0')) {
+      const warehouses = await warehouseModel.findTypes(fromWarehouseId, toWarehouseId, conn);
+      if (!warehouses.fromType || !warehouses.toType) throw new Error('المخزن المصدر أو الهدف غير موجود');
+      await accountingModel.postEntry(conn, {
+        entryDate: new Date(),
+        description: `تحويل مخزني ${voucherNo}`,
+        sourceType: 'transfer_voucher',
+        sourceId: voucherId,
+        eventType: 'transfer',
+        createdBy: userId,
+        lines: [
+          { accountCode: warehouses.toType === 'main' ? '1104' : '1105', debit: transferValue },
+          { accountCode: warehouses.fromType === 'main' ? '1104' : '1105', credit: transferValue },
+        ],
       });
     }
 

@@ -81,7 +81,7 @@ async function savePrices(priceListId, body, userId) {
     const priceList = await pricingModel.findPriceList(priceListId, conn);
     if (!priceList) throw new Error('شريحة السعر غير موجودة');
 
-    const items = await pricingModel.activeItemIds(conn);
+    const items = await pricingModel.activeItemsLite(conn);
     await conn.beginTransaction();
 
     for (const item of items) {
@@ -89,8 +89,16 @@ async function savePrices(priceListId, body, userId) {
       if (raw === undefined || raw === '') continue;
       if (money.lt(raw, '0')) throw new Error('السعر لا يمكن أن يكون سالباً');
 
+      const saleUnit = priceList.code === 'wholesale'
+        ? (item.package_unit || item.unit)
+        : item.unit;
+      const unitsPerSale = priceList.code === 'wholesale'
+        ? (item.units_per_package || 1)
+        : 1;
+
       await pricingModel.upsertItemPrice(
-        { itemId: item.id, priceListId: priceList.id, price: money.round(raw, 4), userId },
+        { itemId: item.id, priceListId: priceList.id, price: money.round(raw, 4),
+          saleUnit, unitsPerSale, userId },
         conn
       );
     }

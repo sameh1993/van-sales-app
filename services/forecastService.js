@@ -93,7 +93,7 @@ async function create({ repId, forecastDate, itemIds, proposedQtys }) {
 }
 
 /** اعتماد الفوركاست → تحويله لإذن صرف draft من المخزن الرئيسي لمخزن المندوب */
-async function approve({ forecastId, userId, itemIds, approvedQtys }) {
+async function approve({ forecastId, userId, itemIds, approvedQtys, allowedRepIds = null }) {
   const ids = toArray(itemIds);
   const qtys = toArray(approvedQtys);
 
@@ -101,7 +101,7 @@ async function approve({ forecastId, userId, itemIds, approvedQtys }) {
   try {
     await conn.beginTransaction();
 
-    const forecast = await forecastModel.findForUpdate(forecastId, conn);
+    const forecast = await forecastModel.findForUpdate(forecastId, conn, allowedRepIds);
     if (!forecast) throw new Error('الفوركاست غير موجود');
     if (forecast.status !== 'proposed') throw new Error('الفوركاست ده تمت معالجته بالفعل');
 
@@ -170,8 +170,21 @@ async function approve({ forecastId, userId, itemIds, approvedQtys }) {
   }
 }
 
-async function reject({ forecastId, userId }) {
-  await forecastModel.markRejected({ id: forecastId, userId });
+async function reject({ forecastId, userId, allowedRepIds = null }) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const forecast = await forecastModel.findForUpdate(forecastId, conn, allowedRepIds);
+    if (!forecast) throw new Error('الفوركاست غير موجود');
+    if (forecast.status !== 'proposed') throw new Error('الفوركاست ده تمت معالجته بالفعل');
+    await forecastModel.markRejected({ id: forecastId, userId }, conn);
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
 
 /**
@@ -179,7 +192,7 @@ async function reject({ forecastId, userId }) {
  * إضافة صنف، حذف صنف، أو تعديل الكمية المقترحة.
  * قائمة الأصناف المُرسلة هي الحالة النهائية — أي صنف مش فيها بيتحذف.
  */
-async function update({ forecastId, itemIds, proposedQtys, role = null, repId = null }) {
+async function update({ forecastId, itemIds, proposedQtys, allowedRepIds = null }) {
   const ids = toArray(itemIds);
   const qtys = toArray(proposedQtys);
 
@@ -199,11 +212,8 @@ async function update({ forecastId, itemIds, proposedQtys, role = null, repId = 
   try {
     await conn.beginTransaction();
 
-    const forecast = await forecastModel.findForUpdate(forecastId, conn);
+    const forecast = await forecastModel.findForUpdate(forecastId, conn, allowedRepIds);
     if (!forecast) throw new Error('الفوركاست غير موجود');
-    if (role === 'rep' && Number(forecast.rep_id) !== Number(repId)) {
-      throw new Error('ليس لديك صلاحية لتعديل هذا الفوركاست');
-    }
     if (forecast.status !== 'proposed') {
       throw new Error('لا يمكن تعديل فوركاست بعد اعتماده أو رفضه');
     }

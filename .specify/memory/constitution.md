@@ -1,22 +1,26 @@
 <!--
 Sync Impact Report
-- Version change: 2.0.0 → 3.0.0 (MAJOR: Principle II redefined as an owner-mandated two-tier UI)
+- Version change: 3.0.0 → 4.0.0 (MAJOR: authorization becomes permission-based RBAC with
+  server-enforced scope; the fixed role enum is no longer a valid governance model)
 - Modified principles:
-  - I: unchanged (services/repositories remain forbidden); clarified that routes/api/ follows
-    the same routes → models rule as every other route file
-  - II: redefined — the UI is split by domain: finance/warehouse back-office is SSR (EJS +
-    Bootstrap 5 RTL), while sales/field-operations screens are a Vue 3 + Quasar mobile app
-    under frontend/ served at /app. Vue is no longer debt; it is the mandated sales tier.
-  - IV: validation now explicitly covers both EJS forms and JSON API endpoints
+  - II: sales tier extends to the supervisor; offline PWA (settings toggle) and ESC/POS
+    thermal printing are in the first release; client-side business rules remain forbidden
+  - III: every protected operation checks a permission code, not a role name; data scope
+    (all/team/own) is enforced inside model queries; role/permission changes are audited
+  - I, IV, V, VI, VII: unchanged
 - Added sections: none
-- Removed sections:
-  - TODO(REMOVE_VUE_APP) — dropped; the /app application is now the required sales interface
-- Compliance debt (violations to resolve; never waivers):
-  - TODO(MIGRATE_SERVICES): services/ violates Principle I. Its logic must move into models/
-    before new features depend on it. No new service or repository file may be created.
-  - TODO(EXPRESS_VALIDATOR): express-validator and express-async-handler are not installed;
-    Principles IV and VII require owner-approved installation and migration of existing forms,
-    controllers, and API endpoints.
+- Removed sections: none
+- New compliance debt (violations to resolve; never waivers):
+  - TODO(RBAC): users.role ENUM + requireRole(...) are still used. New code must check
+    permission codes; existing checks migrate in a dedicated phase before supervisor,
+    targets, or receipts-against-invoices work begins.
+  - TODO(VISIT_POSTING): invoices and returns currently post at save, while the approved
+    design posts at visit close (PROJECT_CONTEXT 1.9). Convert in one dedicated, fully
+    tested change; do not mix it with feature work.
+  - TODO(OFFLINE_PRICING): offline invoices must not bypass server pricing or price-list
+    snapshots; the verification rule must be approved before offline mode is enabled.
+- Owner approval: the owner approved merging the attached context file's decisions
+  (sections 1.7–1.11) into the project documentation on 2026-12-08.
 -->
 
 # Van Sales App Constitution
@@ -48,8 +52,8 @@ may be moved into one. Multi-step transactional work belongs in the Models layer
 receive new logic.
 
 The JSON API (`routes/api/`) is a route layer like any other: it validates input, checks
-authentication and role, calls `models/`, and returns JSON. It MUST NOT contain SQL, and it MUST
-NOT introduce a service layer to connect itself to the models.
+authentication and permission, calls `models/`, and returns JSON. It MUST NOT contain SQL, and it
+MUST NOT introduce a service layer to connect itself to the models.
 
 **Rationale:** one place for data access makes accounting rules auditable and prevents
 SQL/transaction logic from leaking into HTTP handlers or views.
@@ -108,6 +112,13 @@ Additional rules for the Vue/Quasar tier:
   server. `DECIMAL` values are treated as strings and converted only for display.
 - `public/app/` is generated build output and MUST NOT be committed. Run the build after any
   change to `frontend/`.
+- Offline mode is optional and controlled by the `offline_mode_enabled` setting. When enabled,
+  writes queue locally with a `client_uuid` idempotency key; settlement and cash transfer stay
+  blocked until the queue syncs. Offline mode MUST NOT bypass server pricing, stock, or credit
+  rules after sync.
+- Thermal receipts use ESC/POS over Web Bluetooth; Arabic receipts render as raster. Where the
+  API is unavailable (for example iOS), the app MUST degrade to an on-screen/PDF receipt and
+  MUST NOT block the sale.
 
 **Rationale:** back-office screens are safer and cheaper as server-rendered pages, while the
 rep works from a phone in the street and needs an installable, offline-friendly, touch-first
@@ -121,7 +132,14 @@ in both cases.
   an appropriate `sameSite`; `secure` is required over HTTPS; MemoryStore MUST NOT be used in
   production.
 - Authentication and authorization are separate concerns. Every protected operation MUST check
-  the role/permission, not only the session. JSON endpoints return 401/403, not redirects.
+  a **permission code** (for example `forecast.approve`), never a hard-coded role name, and never
+  only the session. JSON endpoints return 401/403, not redirects.
+- Permissions come from roles only: a user's effective permissions are the union of the
+  permissions of the roles assigned to them. Per-user extra permissions are forbidden.
+- Every role assignment carries a scope: `all`, `team` (the user's reps), or `own` (the user's
+  own records). Scope MUST be enforced inside the model query in addition to the permission
+  check, never by hiding UI controls.
+- Changes to roles, permissions, assignments, and scopes MUST be recorded in an audit log.
 - All input (body, params, query) MUST be validated and sanitized; queries parameterized;
   output escaped against XSS; CSRF protection applied where state-changing requests are exposed.
 - Secrets MUST come from environment variables and must never be committed. Production
@@ -218,7 +236,11 @@ the business depends on.
   `connect-flash`, `method-override`.
 - **Sales app (field):** Vue 3, Quasar 2 (RTL), Vue Router, Pinia, Axios, Vuelidate, built with
   Vite (`npm run app:build`) into `public/app/` and served at `/app`. Quasar is used through the
-  Vite plugin, not the Quasar CLI, so Express keeps ownership of routing.
+  Vite plugin, not the Quasar CLI, so Express keeps ownership of routing. A service worker (PWA)
+  and Web Bluetooth printing are optional capabilities of this tier, not additional frameworks.
+- **Authorization:** permission-based RBAC — `permissions`, `roles`, `role_permissions`,
+  `user_roles` (with `scope`), and `audit_log`. The current `users.role` ENUM is transitional and
+  MUST NOT gain new checks.
 - **Folders:** `config/`, `models/`, `controllers/`, `routes/`, `routes/api/`, `middleware/`,
   `views/`, `frontend/`, `public/`, `scripts/validators/`. Existing extra folders are preserved.
 - **No other frontend technology:** no React, Angular, Svelte, a second CSS framework, an ORM, or
@@ -263,7 +285,10 @@ the business depends on.
 - **Architecture decision:** the two-tier split in Principle II is an owner decision recorded
   here. It is the reference for every new screen; changing the split, or moving a screen to the
   other tier, requires an approved amendment.
+- **Authorization model:** RBAC in Principle III and `PROJECT_CONTEXT.md` 1.11 is the reference.
+  `requireRole(...)` and other fixed-role checks are transitional debt; new authorization checks
+  use permission codes and scopes.
 - **Deviations:** any deviation requires an explicit owner-approved amendment. Otherwise a
   violation MUST be fixed or removed; silence is not a waiver.
 
-**Version**: 3.0.0 | **Ratified**: 2026-12-08 | **Last Amended**: 2026-12-08
+**Version**: 4.0.0 | **Ratified**: 2026-12-08 | **Last Amended**: 2026-12-08

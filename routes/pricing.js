@@ -1,10 +1,14 @@
 const express = require('express');
-const router = express.Router();
+const priceListsRouter = express.Router();
+const promotionsRouter = express.Router();
 const pricingModel = require('../models/pricingModel');
 const pricingAdmin = require('../services/pricingAdminService');
-const { requireLogin, requireRole } = require('../middleware/auth');
+const { requireLogin, can } = require('../middleware/auth');
+const asyncHandler = require('../middleware/asyncHandler');
+const { safeMessage } = asyncHandler;
 
-const adminOnly = [requireLogin, requireRole('admin')];
+const promotionManagers = [requireLogin, can('promotion.manage')];
+const pricingManagers = [requireLogin, can('price.manage')];
 
 /** القوائم المنسدلة في فورم العرض */
 async function loadLookups() {
@@ -19,7 +23,7 @@ async function loadLookups() {
 // شرائح الأسعار
 // ============================================================
 
-router.get('/price-lists', ...adminOnly, async (req, res) => {
+priceListsRouter.get('/', ...pricingManagers, async (req, res) => {
   const rows = await pricingModel.listPriceListsWithCounts();
   res.render('pricing/price_lists', {
     pageTitle: 'شرائح الأسعار',
@@ -28,7 +32,7 @@ router.get('/price-lists', ...adminOnly, async (req, res) => {
   });
 });
 
-router.get('/price-lists/new', ...adminOnly, async (req, res) => {
+priceListsRouter.get('/new', ...pricingManagers, async (req, res) => {
   res.render('pricing/price_list_form', {
     pageTitle: 'إضافة شريحة سعر',
     active: 'price_lists',
@@ -38,7 +42,7 @@ router.get('/price-lists/new', ...adminOnly, async (req, res) => {
   });
 });
 
-router.post('/price-lists', ...adminOnly, async (req, res) => {
+priceListsRouter.post('/', ...pricingManagers, async (req, res) => {
   const { name, code, is_default } = req.body;
 
   try {
@@ -46,12 +50,12 @@ router.post('/price-lists', ...adminOnly, async (req, res) => {
     req.flash('success', 'تم إضافة شريحة السعر');
     res.redirect('/price-lists/' + id + '/edit');
   } catch (err) {
-    req.flash('error', 'خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
     res.redirect('/price-lists/new');
   }
 });
 
-router.get('/price-lists/:id/edit', ...adminOnly, async (req, res) => {
+priceListsRouter.get('/:id/edit', ...pricingManagers, async (req, res) => {
   const priceList = await pricingModel.findPriceList(req.params.id);
   if (!priceList) return res.redirect('/price-lists');
 
@@ -61,7 +65,10 @@ router.get('/price-lists/:id/edit', ...adminOnly, async (req, res) => {
   ]);
 
   const prices = {};
-  for (const row of rows) prices[row.item_id] = String(row.price);
+  for (const row of rows) prices[row.item_id] = {
+    price: String(row.price), saleUnit: row.sale_unit || 'قطعة',
+    unitsPerSale: String(row.units_per_sale || '1.0000')
+  };
 
   res.render('pricing/price_list_form', {
     pageTitle: 'تعديل شريحة ' + priceList.name,
@@ -72,7 +79,7 @@ router.get('/price-lists/:id/edit', ...adminOnly, async (req, res) => {
   });
 });
 
-router.post('/price-lists/:id', ...adminOnly, async (req, res) => {
+priceListsRouter.post('/:id', ...pricingManagers, async (req, res) => {
   const { name, code, is_default, is_active } = req.body;
 
   try {
@@ -85,19 +92,19 @@ router.post('/price-lists/:id', ...adminOnly, async (req, res) => {
 
     req.flash('success', 'تم تحديث شريحة السعر');
   } catch (err) {
-    req.flash('error', 'خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
   }
 
   res.redirect('/price-lists/' + req.params.id + '/edit');
 });
 
 // حفظ أسعار كل الأصناف في الشريحة
-router.post('/price-lists/:id/prices', ...adminOnly, async (req, res) => {
+priceListsRouter.post('/:id/prices', ...pricingManagers, async (req, res) => {
   try {
     await pricingAdmin.savePrices(req.params.id, req.body, req.session.user.id);
     req.flash('success', 'تم حفظ أسعار الشريحة');
   } catch (err) {
-    req.flash('error', 'خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
   }
 
   res.redirect('/price-lists/' + req.params.id + '/edit');
@@ -107,7 +114,7 @@ router.post('/price-lists/:id/prices', ...adminOnly, async (req, res) => {
 // العروض
 // ============================================================
 
-router.get('/promotions', ...adminOnly, async (req, res) => {
+promotionsRouter.get('/', ...promotionManagers, async (req, res) => {
   const rows = await pricingModel.listPromotions();
   res.render('pricing/promotions', {
     pageTitle: 'العروض',
@@ -117,7 +124,7 @@ router.get('/promotions', ...adminOnly, async (req, res) => {
   });
 });
 
-router.get('/promotions/new', ...adminOnly, async (req, res) => {
+promotionsRouter.get('/new', ...promotionManagers, async (req, res) => {
   const lookups = await loadLookups();
   res.render('pricing/promotion_form', {
     pageTitle: 'إضافة عرض',
@@ -127,18 +134,18 @@ router.get('/promotions/new', ...adminOnly, async (req, res) => {
   });
 });
 
-router.post('/promotions', ...adminOnly, async (req, res) => {
+promotionsRouter.post('/', ...promotionManagers, async (req, res) => {
   try {
     const id = await pricingAdmin.createPromotion(req.body, req.session.user.id);
     req.flash('success', 'تم إضافة العرض');
     res.redirect('/promotions/' + id + '/edit');
   } catch (err) {
-    req.flash('error', 'خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
     res.redirect('/promotions/new');
   }
 });
 
-router.get('/promotions/:id/edit', ...adminOnly, async (req, res) => {
+promotionsRouter.get('/:id/edit', ...promotionManagers, async (req, res) => {
   const promotion = await pricingModel.findPromotion(req.params.id);
   if (!promotion) return res.redirect('/promotions');
 
@@ -151,21 +158,24 @@ router.get('/promotions/:id/edit', ...adminOnly, async (req, res) => {
   });
 });
 
-router.post('/promotions/:id', ...adminOnly, async (req, res) => {
+promotionsRouter.post('/:id', ...promotionManagers, async (req, res) => {
   try {
     await pricingAdmin.updatePromotion(req.params.id, req.body);
     req.flash('success', 'تم تحديث العرض');
   } catch (err) {
-    req.flash('error', 'خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
   }
 
   res.redirect('/promotions/' + req.params.id + '/edit');
 });
 
-router.post('/promotions/:id/toggle', ...adminOnly, async (req, res) => {
+promotionsRouter.post('/:id/toggle', ...promotionManagers, async (req, res) => {
   await pricingAdmin.togglePromotion(req.params.id);
   req.flash('success', 'تم تغيير حالة العرض');
   res.redirect('/promotions');
 });
 
-module.exports = router;
+module.exports = {
+  priceLists: asyncHandler.wrapRouter(priceListsRouter),
+  promotions: asyncHandler.wrapRouter(promotionsRouter),
+};

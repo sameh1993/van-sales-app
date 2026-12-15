@@ -20,6 +20,7 @@
                  value="<%= item ? (item[f.name] ?? '') : (f.default ?? '') %>"
                  <%= f.required ? 'required' : '' %> <%= f.step ? 'step='+f.step : '' %>>
         <% } %>
+        <% if (f.helper) { %><div class="form-text"><%= f.helper %></div><% } %>
       </div>
     <% }) %>
     <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ</button>

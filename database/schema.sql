@@ -14,7 +14,7 @@ USE van_sales_system;
 -- 1. المخازن (مصمم يستحمل التوسع لأكتر من مخزن)
 -- ============================================================
 
-CREATE TABLE warehouses (
+CREATE TABLE if not EXISTS warehouses (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name            VARCHAR(150) NOT NULL,
     code            VARCHAR(20)  NOT NULL UNIQUE,
@@ -28,7 +28,7 @@ CREATE TABLE warehouses (
 -- 1.5 عدادات أرقام المستندات (آمنة ضد التكرار)
 -- ============================================================
 
-CREATE TABLE document_sequences (
+CREATE TABLE IF NOT EXISTS document_sequences (
     prefix          VARCHAR(10) NOT NULL,
     year            SMALLINT UNSIGNED NOT NULL,
     last_no         INT UNSIGNED NOT NULL DEFAULT 0,
@@ -39,36 +39,124 @@ CREATE TABLE document_sequences (
 -- 2. المستخدمين والصلاحيات
 -- ============================================================
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name            VARCHAR(150) NOT NULL,
     phone           VARCHAR(20)  UNIQUE,
     username        VARCHAR(100) NOT NULL UNIQUE,
     password_hash   VARCHAR(255) NOT NULL,
-    role            ENUM('admin','warehouse_manager','warehouse_keeper','sales_manager','accountant','rep') NOT NULL,
+    role            ENUM('admin','warehouse_manager','warehouse_keeper','sales_manager','accountant','finance_manager','rep') NOT NULL,
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
+-- الصلاحيات والأدوار الديناميكية (PROJECT_CONTEXT.md 1.11)
+CREATE TABLE IF NOT EXISTS permissions (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    code            VARCHAR(100) NOT NULL UNIQUE,
+    module          VARCHAR(50) NOT NULL,
+    description     VARCHAR(255) NOT NULL,
+    is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_permissions_module (module, code)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS roles (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name            VARCHAR(100) NOT NULL UNIQUE,
+    is_preset       TINYINT(1) NOT NULL DEFAULT 0,
+    is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    created_by      INT UNSIGNED NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (created_by) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS role_permissions (
+    role_id         INT UNSIGNED NOT NULL,
+    permission_id   INT UNSIGNED NOT NULL,
+    approval_limit  DECIMAL(18,4) NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (role_id, permission_id),
+    FOREIGN KEY (role_id) REFERENCES roles(id),
+    FOREIGN KEY (permission_id) REFERENCES permissions(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS user_roles (
+    user_id         INT UNSIGNED NOT NULL,
+    role_id         INT UNSIGNED NOT NULL,
+    scope           ENUM('all','team','own') NOT NULL,
+    assigned_by     INT UNSIGNED NULL,
+    assigned_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, role_id),
+    INDEX idx_user_roles_role (role_id, user_id),
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    FOREIGN KEY (role_id) REFERENCES roles(id),
+    FOREIGN KEY (assigned_by) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    actor_user_id   INT UNSIGNED NULL,
+    action          VARCHAR(60) NOT NULL,
+    entity_type     VARCHAR(60) NOT NULL,
+    entity_id       BIGINT UNSIGNED NULL,
+    before_data     JSON NULL,
+    after_data      JSON NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_audit_actor_date (actor_user_id, created_at),
+    INDEX idx_audit_entity (entity_type, entity_id),
+    FOREIGN KEY (actor_user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS sessions (
+    sid         VARCHAR(128) NOT NULL PRIMARY KEY,
+    sess        JSON NOT NULL,
+    expires     DATETIME NOT NULL,
+    INDEX idx_sessions_expires (expires)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+    attempt_key       CHAR(64) NOT NULL PRIMARY KEY,
+    window_started_at DATETIME NOT NULL,
+    attempt_count     INT UNSIGNED NOT NULL DEFAULT 0,
+    expires_at        DATETIME NOT NULL,
+    INDEX idx_login_attempts_expires (expires_at)
+) ENGINE=InnoDB;
+
 -- بيانات إضافية خاصة بالمندوب (مربوطة بالمستخدم)
 -- ملاحظة: warehouse_id هنا هو مخزن المندوب الخاص (type='rep') وليس المخزن الرئيسي
-CREATE TABLE reps (
+CREATE TABLE IF NOT EXISTS reps (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     user_id         INT UNSIGNED NOT NULL UNIQUE,
     warehouse_id    INT UNSIGNED NOT NULL COMMENT 'مخزن المندوب الخاص (type=rep)',
+    supervisor_id   INT UNSIGNED NULL COMMENT 'معرّف مستخدم المشرف المسؤول',
     region          VARCHAR(150),
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (warehouse_id) REFERENCES warehouses(id)
+    FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
+    FOREIGN KEY (supervisor_id) REFERENCES users(id),
+    INDEX idx_reps_supervisor (supervisor_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS user_warehouses (
+    user_id         INT UNSIGNED NOT NULL,
+    warehouse_id    INT UNSIGNED NOT NULL,
+    assigned_by     INT UNSIGNED NULL,
+    assigned_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, warehouse_id),
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
+    FOREIGN KEY (assigned_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
 -- ============================================================
 -- 2.5 الخزائن (خزنة رئيسية + خزنة لكل مندوب)
 -- ============================================================
 
-CREATE TABLE treasuries (
+CREATE TABLE IF NOT EXISTS treasuries (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name            VARCHAR(150) NOT NULL,
     code            VARCHAR(20) NOT NULL UNIQUE,
@@ -81,7 +169,7 @@ CREATE TABLE treasuries (
 ) ENGINE=InnoDB;
 
 -- حركات الخزائن: خزنة مصدر وخزنة هدف (زي Ledger المخزن)
-CREATE TABLE treasury_transactions (
+CREATE TABLE IF NOT EXISTS treasury_transactions (
     id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     from_treasury_id INT UNSIGNED NULL COMMENT 'NULL = نقدية داخلة من بره (بيع كاش)',
     to_treasury_id  INT UNSIGNED NULL COMMENT 'NULL = نقدية خارجة لبره (مصروف/عجز)',
@@ -110,7 +198,7 @@ CREATE TABLE treasury_transactions (
 ) ENGINE=InnoDB;
 
 -- إقفال يومي لخزنة (رصيد افتتاحي + محصّل - موّرد = ختامي)
-CREATE TABLE treasury_daily_closings (
+CREATE TABLE IF NOT EXISTS treasury_daily_closings (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     treasury_id     INT UNSIGNED NOT NULL,
     closing_date    DATE NOT NULL,
@@ -131,24 +219,28 @@ CREATE TABLE treasury_daily_closings (
 -- 3. الأصناف والموردين والعملاء
 -- ============================================================
 
-CREATE TABLE items (
+CREATE TABLE IF NOT EXISTS items (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     sku             VARCHAR(50)  NOT NULL UNIQUE,
     name            VARCHAR(200) NOT NULL,
     unit            VARCHAR(30)  NOT NULL DEFAULT 'قطعة',
+    package_unit    VARCHAR(30)  NULL COMMENT 'وحدة الشراء مثل كرتونة',
+    units_per_package DECIMAL(18,4) NOT NULL DEFAULT 1 COMMENT 'عدد وحدات الأساس داخل عبوة الشراء',
     purchase_price  DECIMAL(12,2) NOT NULL DEFAULT 0,
     sale_price      DECIMAL(12,2) NOT NULL DEFAULT 0,
+    avg_cost        DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'متوسط التكلفة المتحرك على مستوى الشركة (FR-026)',
+    tax_code        VARCHAR(30) NOT NULL DEFAULT 'STANDARD',
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
-CREATE TABLE suppliers (
+CREATE TABLE IF NOT EXISTS suppliers (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name            VARCHAR(200) NOT NULL,
     phone           VARCHAR(20),
     address         VARCHAR(255),
-    balance         DECIMAL(14,2) NOT NULL DEFAULT 0 COMMENT 'مستحقات المورد (موجب = علينا فلوس له)',
+    balance         DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'مستحقات المورد (موجب = علينا فلوس له)',
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
@@ -157,7 +249,7 @@ CREATE TABLE suppliers (
 -- 3.5 شرائح الأسعار والعروض (قسم 1.6)
 -- ============================================================
 
-CREATE TABLE price_lists (
+CREATE TABLE IF NOT EXISTS price_lists (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name            VARCHAR(100) NOT NULL,
     code            VARCHAR(30) NOT NULL UNIQUE COMMENT 'wholesale, retail, supplies, hyper',
@@ -167,11 +259,13 @@ CREATE TABLE price_lists (
 ) ENGINE=InnoDB;
 
 -- سعر كل صنف في كل شريحة. items.sale_price يبقى سعر افتراضي فقط.
-CREATE TABLE item_prices (
+CREATE TABLE IF NOT EXISTS item_prices (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     item_id         INT UNSIGNED NOT NULL,
     price_list_id   INT UNSIGNED NOT NULL,
     price           DECIMAL(18,4) NOT NULL,
+    sale_unit       VARCHAR(30) NOT NULL DEFAULT 'قطعة' COMMENT 'وحدة البيع في هذه الشريحة',
+    units_per_sale  DECIMAL(18,4) NOT NULL DEFAULT 1 COMMENT 'وحدات الأساس داخل وحدة البيع',
     updated_by      INT UNSIGNED NULL,
     updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_item_pricelist (item_id, price_list_id),
@@ -181,7 +275,7 @@ CREATE TABLE item_prices (
 ) ENGINE=InnoDB;
 
 -- العروض: نسبة على إجمالي الفاتورة، أو عرض كمية (اشتري X وخد Y مجاناً)
-CREATE TABLE promotions (
+CREATE TABLE IF NOT EXISTS promotions (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name            VARCHAR(150) NOT NULL,
     code            VARCHAR(30) NULL UNIQUE,
@@ -204,48 +298,118 @@ CREATE TABLE promotions (
     INDEX idx_promo_dates (start_date, end_date, is_active)
 ) ENGINE=InnoDB;
 
-CREATE TABLE customers (
+CREATE TABLE IF NOT EXISTS routes (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    code            VARCHAR(30) NOT NULL UNIQUE COMMENT '??? ?? ????? = ??? ????/???? ??????? (1.12.9)',
+    name            VARCHAR(150) NOT NULL,
+    rep_id          INT UNSIGNED NULL UNIQUE COMMENT '????? ???? ??? ?? ???',
+    is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (rep_id) REFERENCES reps(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS route_assignments (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    route_id        INT UNSIGNED NOT NULL,
+    rep_id          INT UNSIGNED NOT NULL,
+    from_date       DATE NOT NULL,
+    to_date         DATE NULL,
+    created_by      INT UNSIGNED NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (route_id) REFERENCES routes(id),
+    FOREIGN KEY (rep_id) REFERENCES reps(id),
+    FOREIGN KEY (created_by) REFERENCES users(id),
+    INDEX idx_route_assignments_route (route_id, from_date),
+    INDEX idx_route_assignments_rep (rep_id, from_date)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS distribution_routes (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    route_id        INT UNSIGNED NOT NULL,
+    code            VARCHAR(30) NOT NULL,
+    name            VARCHAR(150) NOT NULL,
+    weekday         TINYINT UNSIGNED NOT NULL COMMENT '0=Sunday..6=Saturday',
+    is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_distribution_route_code (route_id, code),
+    FOREIGN KEY (route_id) REFERENCES routes(id),
+    INDEX idx_distribution_route_day (route_id, weekday, is_active)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS distribution_route_customers (
+    id                    BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    distribution_route_id INT UNSIGNED NOT NULL,
+    customer_id           INT UNSIGNED NOT NULL,
+    sort_order            INT NOT NULL DEFAULT 0,
+    created_at            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_distribution_route_customer (distribution_route_id, customer_id),
+    FOREIGN KEY (distribution_route_id) REFERENCES distribution_routes(id) ON DELETE CASCADE,
+    FOREIGN KEY (customer_id) REFERENCES customers(id),
+    INDEX idx_distribution_route_customer (customer_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS customers (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name            VARCHAR(200) NOT NULL,
     phone           VARCHAR(20),
     address         VARCHAR(255),
-    credit_limit    DECIMAL(14,2) DEFAULT NULL COMMENT 'حد الائتمان - اختياري',
-    balance         DECIMAL(14,2) NOT NULL DEFAULT 0 COMMENT 'رصيد آجل مستحق على العميل',
+    latitude        DECIMAL(10,7) NULL COMMENT '?? ??? ???? ?????? ? ???????',
+    longitude       DECIMAL(10,7) NULL COMMENT '?? ??? ???? ?????? ? ???????',
+    credit_limit    DECIMAL(14,2) DEFAULT NULL COMMENT '?? ???????? - ???????',
+    balance         DECIMAL(14,2) NOT NULL DEFAULT 0 COMMENT '???? ??? ????? ??? ??????',
     default_rep_id  INT UNSIGNED,
-    price_list_id   INT UNSIGNED NULL COMMENT 'شريحة سعر العميل (قسم 1.6)',
+    route_id        INT UNSIGNED NULL COMMENT '?? ????? (1.12.9) - ?????? ????? ??? ????',
+    price_list_id   INT UNSIGNED NULL COMMENT '????? ??? ?????? (??? 1.6)',
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (default_rep_id) REFERENCES reps(id),
-    FOREIGN KEY (price_list_id) REFERENCES price_lists(id)
+    FOREIGN KEY (route_id) REFERENCES routes(id),
+    FOREIGN KEY (price_list_id) REFERENCES price_lists(id),
+    INDEX idx_customers_route (route_id)
 ) ENGINE=InnoDB;
 
 -- ============================================================
 -- 3.5 زيارات العملاء (الفاتورة والمرتجع بيتربطوا بالزيارة)
 -- ============================================================
 
-CREATE TABLE visits (
+CREATE TABLE IF NOT EXISTS visits (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     visit_no        VARCHAR(30) NOT NULL UNIQUE,
     rep_id          INT UNSIGNED NOT NULL,
     customer_id     INT UNSIGNED NOT NULL,
-    visit_date      DATE NOT NULL,
-    status          ENUM('open','completed','cancelled') NOT NULL DEFAULT 'open',
+    visit_date      DATE NULL COMMENT 'تاريخ التنفيذ الفعلي؛ فارغ قبل بدء الموعد المجدول',
+    visit_type      ENUM('scheduled','unscheduled') NOT NULL DEFAULT 'unscheduled',
+    scheduled_for   DATETIME NULL,
+    status          ENUM('scheduled','open','completed','cancelled') NOT NULL DEFAULT 'open',
+    client_uuid     CHAR(36) NULL,
+    is_urgent       TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'زيارة عاجلة مكلف بها المندوب',
+    checkin_latitude  DECIMAL(10,7) NULL COMMENT 'خط عرض المندوب لحظة فتح الزيارة',
+    checkin_longitude DECIMAL(10,7) NULL COMMENT 'خط طول المندوب لحظة فتح الزيارة',
+    checkin_accuracy_m DECIMAL(10,2) NULL COMMENT 'دقة قراءة الموقع بالمتر',
+    checkin_distance_m DECIMAL(10,2) NULL COMMENT 'المسافة عن موقع العميل بالمتر',
     notes           VARCHAR(255),
     created_by      INT UNSIGNED NULL,
     closed_at       DATETIME NULL,
+    completed_by    INT UNSIGNED NULL,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (rep_id) REFERENCES reps(id),
     FOREIGN KEY (customer_id) REFERENCES customers(id),
     FOREIGN KEY (created_by) REFERENCES users(id),
+    CONSTRAINT fk_visits_completed_by FOREIGN KEY (completed_by) REFERENCES users(id),
     INDEX idx_visit_rep_date (rep_id, visit_date),
-    INDEX idx_visit_customer (customer_id)
+    INDEX idx_visit_rep_schedule (rep_id, status, scheduled_for),
+    INDEX idx_visit_urgent_rep_status (is_urgent, rep_id, status, visit_date),
+    INDEX idx_visit_customer (customer_id),
+    UNIQUE KEY uq_visits_client_uuid (client_uuid)
 ) ENGINE=InnoDB;
 
 -- ============================================================
 -- 4. الفوركاست (مقترح من المندوب -> معتمد من المدير)
 -- ============================================================
 
-CREATE TABLE forecasts (
+CREATE TABLE IF NOT EXISTS forecasts (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     rep_id          INT UNSIGNED NOT NULL,
     forecast_date   DATE NOT NULL COMMENT 'تاريخ الجولة المتوقعة',
@@ -261,7 +425,7 @@ CREATE TABLE forecasts (
     INDEX idx_forecast_date (forecast_date)
 ) ENGINE=InnoDB;
 
-CREATE TABLE forecast_items (
+CREATE TABLE IF NOT EXISTS forecast_items (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     forecast_id     INT UNSIGNED NOT NULL,
     item_id         INT UNSIGNED NOT NULL,
@@ -277,7 +441,7 @@ CREATE TABLE forecast_items (
 -- ============================================================
 
 -- 5.1 إذن الصرف (للمندوب)
-CREATE TABLE issue_vouchers (
+CREATE TABLE IF NOT EXISTS issue_vouchers (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     voucher_no      VARCHAR(30) NOT NULL UNIQUE,
     warehouse_id    INT UNSIGNED NOT NULL COMMENT 'المخزن المصدر (الرئيسي)',
@@ -296,7 +460,7 @@ CREATE TABLE issue_vouchers (
     FOREIGN KEY (issued_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE issue_voucher_items (
+CREATE TABLE IF NOT EXISTS issue_voucher_items (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     issue_voucher_id INT UNSIGNED NOT NULL,
     item_id         INT UNSIGNED NOT NULL,
@@ -306,7 +470,7 @@ CREATE TABLE issue_voucher_items (
 ) ENGINE=InnoDB;
 
 -- 5.2 إذن الإضافة (شراء من مورد)
-CREATE TABLE receipt_vouchers (
+CREATE TABLE IF NOT EXISTS receipt_vouchers (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     voucher_no      VARCHAR(30) NOT NULL UNIQUE,
     warehouse_id    INT UNSIGNED NOT NULL,
@@ -321,18 +485,20 @@ CREATE TABLE receipt_vouchers (
     FOREIGN KEY (created_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE receipt_voucher_items (
+CREATE TABLE IF NOT EXISTS receipt_voucher_items (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     receipt_voucher_id INT UNSIGNED NOT NULL,
     item_id         INT UNSIGNED NOT NULL,
-    qty             DECIMAL(12,2) NOT NULL,
-    unit_cost       DECIMAL(12,2) NOT NULL,
+    qty             DECIMAL(18,4) NOT NULL,
+    unit_cost       DECIMAL(18,4) NOT NULL,
+    batch_no        VARCHAR(80) NULL,
+    expiry_date     DATE NULL,
     FOREIGN KEY (receipt_voucher_id) REFERENCES receipt_vouchers(id) ON DELETE CASCADE,
     FOREIGN KEY (item_id) REFERENCES items(id)
 ) ENGINE=InnoDB;
 
 -- 5.3 المرتجعات (اكسبير / جودة / عيب إنتاج) - من المخزون
-CREATE TABLE return_vouchers (
+CREATE TABLE IF NOT EXISTS return_vouchers (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     voucher_no      VARCHAR(30) NOT NULL UNIQUE,
     warehouse_id    INT UNSIGNED NOT NULL,
@@ -349,17 +515,18 @@ CREATE TABLE return_vouchers (
     FOREIGN KEY (created_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE return_voucher_items (
+CREATE TABLE IF NOT EXISTS return_voucher_items (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     return_voucher_id INT UNSIGNED NOT NULL,
     item_id         INT UNSIGNED NOT NULL,
     qty             DECIMAL(12,2) NOT NULL,
+    unit_cost       DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'لقطة تكلفة وحدة الأساس وقت المرتجع',
     FOREIGN KEY (return_voucher_id) REFERENCES return_vouchers(id) ON DELETE CASCADE,
     FOREIGN KEY (item_id) REFERENCES items(id)
 ) ENGINE=InnoDB;
 
 -- 5.4 تحويل بين مخازن
-CREATE TABLE transfer_vouchers (
+CREATE TABLE IF NOT EXISTS transfer_vouchers (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     voucher_no      VARCHAR(30) NOT NULL UNIQUE,
     from_warehouse_id INT UNSIGNED NOT NULL,
@@ -373,7 +540,7 @@ CREATE TABLE transfer_vouchers (
     FOREIGN KEY (created_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE transfer_voucher_items (
+CREATE TABLE IF NOT EXISTS transfer_voucher_items (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     transfer_voucher_id INT UNSIGNED NOT NULL,
     item_id         INT UNSIGNED NOT NULL,
@@ -383,23 +550,25 @@ CREATE TABLE transfer_voucher_items (
 ) ENGINE=InnoDB;
 
 -- 5.5 إذن التوريد النقدية (المندوب -> المحاسب)
-CREATE TABLE cash_remittances (
+CREATE TABLE IF NOT EXISTS cash_remittances (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     voucher_no      VARCHAR(30) NOT NULL UNIQUE,
     rep_id          INT UNSIGNED NOT NULL,
     from_treasury_id INT UNSIGNED NULL COMMENT 'خزنة المندوب',
     to_treasury_id  INT UNSIGNED NULL COMMENT 'الخزنة الرئيسية',
     remittance_date DATE NOT NULL,
-    expected_amount DECIMAL(18,4) NOT NULL COMMENT 'رصيد خزنة المندوب قبل التوريد',
+    expected_amount DECIMAL(18,4) NOT NULL COMMENT 'المبلغ المطلوب توريده (قيمة الإذن)',
     remitted_amount DECIMAL(18,4) NOT NULL COMMENT 'المبلغ الموّرد فعلياً',
     variance        DECIMAL(18,4) GENERATED ALWAYS AS (remitted_amount - expected_amount) STORED,
     received_by     INT UNSIGNED NULL COMMENT 'المحاسب المستلم (يتحدد وقت التأكيد)',
     confirmed_by    INT UNSIGNED NULL,
     confirmed_at    DATETIME NULL,
     status          ENUM('pending','matched','partial','shortage','excess') NOT NULL DEFAULT 'pending',
+    client_uuid     CHAR(36) NULL COMMENT 'مفتاح منع تكرار طلب التوريد',
     notes           VARCHAR(255),
     created_by      INT UNSIGNED NULL,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_cash_remittances_client_uuid (client_uuid),
     FOREIGN KEY (rep_id) REFERENCES reps(id),
     FOREIGN KEY (from_treasury_id) REFERENCES treasuries(id),
     FOREIGN KEY (to_treasury_id) REFERENCES treasuries(id),
@@ -412,7 +581,7 @@ CREATE TABLE cash_remittances (
 -- 6. الفواتير (بيع كاش/آجل)
 -- ============================================================
 
-CREATE TABLE invoices (
+CREATE TABLE IF NOT EXISTS invoices (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     invoice_no      VARCHAR(30) NOT NULL UNIQUE,
     rep_id          INT UNSIGNED NOT NULL,
@@ -426,9 +595,14 @@ CREATE TABLE invoices (
     discount_total  DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'قيمة الخصم/العرض',
     tax_total       DECIMAL(18,4) NOT NULL DEFAULT 0,
     grand_total     DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'الصافي المستحق',
+    paid_amount     DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'إجمالي التحصيل الموزع على الفاتورة',
+    returned_amount DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'إجمالي المرتجعات المرحلة على الفاتورة',
+    remaining_amount DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'المتبقي على الفاتورة',
+    payment_status  ENUM('unpaid','partial','paid') NOT NULL DEFAULT 'unpaid',
     invoice_date    DATE NOT NULL,
     invoice_time    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    status          ENUM('active','cancelled') NOT NULL DEFAULT 'active',
+    status          ENUM('draft','active','cancelled') NOT NULL DEFAULT 'draft',
+    client_uuid     CHAR(36) NULL,
     created_by      INT UNSIGNED NULL,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (rep_id) REFERENCES reps(id),
@@ -439,17 +613,70 @@ CREATE TABLE invoices (
     FOREIGN KEY (promotion_id) REFERENCES promotions(id),
     FOREIGN KEY (created_by) REFERENCES users(id),
     INDEX idx_invoice_date (invoice_date),
-    INDEX idx_rep_date (rep_id, invoice_date)
+    INDEX idx_rep_date (rep_id, invoice_date),
+    UNIQUE KEY uq_invoices_client_uuid (client_uuid)
 ) ENGINE=InnoDB;
 
-CREATE TABLE invoice_items (
+CREATE TABLE IF NOT EXISTS rep_targets (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    rep_id INT UNSIGNED NOT NULL,
+    target_month DATE NOT NULL,
+    target_type ENUM('value','quantity') NOT NULL,
+    item_id INT UNSIGNED NULL,
+    target_value DECIMAL(18,4) NOT NULL DEFAULT 0,
+    created_by INT UNSIGNED NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_rep_target (rep_id,target_month,target_type,item_id),
+    FOREIGN KEY (rep_id) REFERENCES reps(id), FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (created_by) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS customer_receipts (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    receipt_no VARCHAR(30) NOT NULL UNIQUE,
+    visit_id INT UNSIGNED NULL,
+    rep_id INT UNSIGNED NOT NULL,
+    customer_id INT UNSIGNED NOT NULL,
+    treasury_id INT UNSIGNED NOT NULL,
+    amount DECIMAL(18,4) NOT NULL,
+    status ENUM('draft','posted','cancelled') NOT NULL DEFAULT 'draft',
+    client_uuid CHAR(36) NULL,
+    receipt_date DATE NOT NULL,
+    notes VARCHAR(255),
+    created_by INT UNSIGNED NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (visit_id) REFERENCES visits(id), FOREIGN KEY (rep_id) REFERENCES reps(id),
+    FOREIGN KEY (customer_id) REFERENCES customers(id), FOREIGN KEY (treasury_id) REFERENCES treasuries(id),
+    FOREIGN KEY (created_by) REFERENCES users(id),
+    UNIQUE KEY uq_customer_receipts_client_uuid (client_uuid)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS receipt_allocations (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    receipt_id INT UNSIGNED NOT NULL,
+    invoice_id INT UNSIGNED NOT NULL,
+    amount DECIMAL(18,4) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_receipt_invoice (receipt_id,invoice_id),
+    FOREIGN KEY (receipt_id) REFERENCES customer_receipts(id) ON DELETE CASCADE,
+    FOREIGN KEY (invoice_id) REFERENCES invoices(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS invoice_items (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     invoice_id      INT UNSIGNED NOT NULL,
     item_id         INT UNSIGNED NOT NULL,
     qty             DECIMAL(12,2) NOT NULL,
     unit_price      DECIMAL(18,4) NOT NULL COMMENT 'سعر الشريحة وقت البيع (Snapshot)',
+    sale_unit       VARCHAR(30) NOT NULL DEFAULT 'قطعة' COMMENT 'وحدة البيع وقت الفاتورة',
+    units_per_sale  DECIMAL(18,4) NOT NULL DEFAULT 1 COMMENT 'معامل تحويل وحدة البيع لوحدة الأساس',
+    stock_qty       DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'الكمية المخصومة من المخزون بوحدة الأساس',
     discount        DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'نصيب السطر من الخصم',
     line_total      DECIMAL(18,4) NOT NULL COMMENT 'الصافي بعد الخصم',
+    unit_cost       DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'Snapshot تكلفة الوحدة وقت البيع (COGS)',
+    tax_code        VARCHAR(30) NOT NULL DEFAULT 'STANDARD',
+    tax_rate        DECIMAL(9,4) NOT NULL DEFAULT 0,
+    tax_total       DECIMAL(18,4) NOT NULL DEFAULT 0,
     promotion_id    INT UNSIGNED NULL,
     is_bonus        TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'سطر كمية مجانية بسعر صفر',
     FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
@@ -459,7 +686,7 @@ CREATE TABLE invoice_items (
 ) ENGINE=InnoDB;
 
 -- إشعار مرتجع من عميل (منفصل عن الفاتورة الأصلية)
-CREATE TABLE invoice_returns (
+CREATE TABLE IF NOT EXISTS invoice_returns (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     return_no       VARCHAR(30) NOT NULL UNIQUE,
     invoice_id      INT UNSIGNED NOT NULL COMMENT 'الفاتورة الأصلية المرجعية',
@@ -470,7 +697,9 @@ CREATE TABLE invoice_returns (
     refund_type     ENUM('cash','credit') NOT NULL COMMENT 'كاش = رد من الخزنة، آجل = خصم من رصيد العميل',
     treasury_id     INT UNSIGNED NULL COMMENT 'خزنة المندوب اللي اترد منها الكاش',
     grand_total     DECIMAL(18,4) NOT NULL DEFAULT 0,
-    status          ENUM('active','cancelled') NOT NULL DEFAULT 'active',
+    tax_total       DECIMAL(18,4) NOT NULL DEFAULT 0,
+    status          ENUM('draft','active','cancelled') NOT NULL DEFAULT 'draft',
+    client_uuid     CHAR(36) NULL,
     notes           VARCHAR(255),
     created_by      INT UNSIGNED NULL,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -481,17 +710,21 @@ CREATE TABLE invoice_returns (
     FOREIGN KEY (treasury_id) REFERENCES treasuries(id),
     FOREIGN KEY (created_by) REFERENCES users(id),
     INDEX idx_invoice_return_date (return_date),
-    INDEX idx_invoice_return_visit (visit_id)
+    INDEX idx_invoice_return_visit (visit_id),
+    UNIQUE KEY uq_invoice_returns_client_uuid (client_uuid)
 ) ENGINE=InnoDB;
 
-CREATE TABLE invoice_return_items (
+CREATE TABLE IF NOT EXISTS invoice_return_items (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     invoice_return_id INT UNSIGNED NOT NULL,
     invoice_item_id INT UNSIGNED NULL COMMENT 'سطر الفاتورة الأصلية (لتتبع المرتجع لكل سطر)',
     item_id         INT UNSIGNED NOT NULL,
     qty             DECIMAL(12,2) NOT NULL,
     unit_price      DECIMAL(18,4) NOT NULL COMMENT 'صافي سعر الوحدة بعد خصم الفاتورة (Snapshot)',
+    stock_qty       DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'الكمية المرتجعة للمخزون بوحدة الأساس',
     line_total      DECIMAL(18,4) NOT NULL,
+    tax_rate        DECIMAL(9,4) NOT NULL DEFAULT 0,
+    tax_total       DECIMAL(18,4) NOT NULL DEFAULT 0,
     FOREIGN KEY (invoice_return_id) REFERENCES invoice_returns(id) ON DELETE CASCADE,
     FOREIGN KEY (invoice_item_id) REFERENCES invoice_items(id),
     FOREIGN KEY (item_id) REFERENCES items(id),
@@ -502,7 +735,7 @@ CREATE TABLE invoice_return_items (
 -- 7. التسوية اليومية للمندوب (بضاعة + كاش)
 -- ============================================================
 
-CREATE TABLE settlements (
+CREATE TABLE IF NOT EXISTS settlements (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     rep_id          INT UNSIGNED NOT NULL,
     issue_voucher_id INT UNSIGNED NULL COMMENT 'اختياري: التسوية بقت على مخزن المندوب كله',
@@ -516,8 +749,10 @@ CREATE TABLE settlements (
     status          ENUM('open','closed') NOT NULL DEFAULT 'open',
     closed_by       INT UNSIGNED NULL COMMENT 'أمين المخزن',
     closed_at       DATETIME NULL,
+    client_uuid     CHAR(36) NULL COMMENT 'مفتاح منع تكرار التسوية',
     notes           VARCHAR(255),
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_settlements_client_uuid (client_uuid),
     FOREIGN KEY (rep_id) REFERENCES reps(id),
     FOREIGN KEY (issue_voucher_id) REFERENCES issue_vouchers(id),
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
@@ -526,7 +761,7 @@ CREATE TABLE settlements (
     FOREIGN KEY (closed_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE settlement_items (
+CREATE TABLE IF NOT EXISTS settlement_items (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     settlement_id   INT UNSIGNED NOT NULL,
     item_id         INT UNSIGNED NOT NULL,
@@ -541,10 +776,11 @@ CREATE TABLE settlement_items (
 -- 8. كشف حساب المخزن (Ledger) - سجل موحد لكل حركة
 -- ============================================================
 
-CREATE TABLE warehouse_transactions (
+CREATE TABLE  IF NOT EXISTS warehouse_transactions (
     id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     warehouse_id    INT UNSIGNED NOT NULL COMMENT 'المخزن اللي اتأثر',
     item_id         INT UNSIGNED NOT NULL,
+    batch_id        INT UNSIGNED NULL,
     direction       ENUM('in','out') NOT NULL,
     qty             DECIMAL(12,2) NOT NULL,
     transaction_type ENUM(
@@ -571,8 +807,25 @@ CREATE TABLE warehouse_transactions (
     INDEX idx_reference (reference_table, reference_id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS item_batches (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, item_id INT UNSIGNED NOT NULL,
+    batch_no VARCHAR(80) NOT NULL, expiry_date DATE NULL,
+    unit_cost DECIMAL(18,4) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_item_batch (item_id,batch_no), INDEX idx_batch_expiry (item_id,expiry_date),
+    FOREIGN KEY (item_id) REFERENCES items(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS warehouse_batch_stock (
+    warehouse_id INT UNSIGNED NOT NULL, batch_id INT UNSIGNED NOT NULL,
+    qty DECIMAL(12,2) NOT NULL DEFAULT 0,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (warehouse_id,batch_id), FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
+    FOREIGN KEY (batch_id) REFERENCES item_batches(id)
+) ENGINE=InnoDB;
+
 -- Snapshot يومي لرصيد كل صنف في كل مخزن (بدل الحساب اللحظي التراكمي)
-CREATE TABLE warehouse_balance_snapshots (
+CREATE TABLE IF NOT EXISTS warehouse_balance_snapshots (
     id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     warehouse_id    INT UNSIGNED NOT NULL,
     item_id         INT UNSIGNED NOT NULL,
@@ -587,7 +840,7 @@ CREATE TABLE warehouse_balance_snapshots (
 ) ENGINE=InnoDB;
 
 -- رصيد لحظي سريع (اختياري - يتحدث مع كل حركة عن طريق Trigger أو من التطبيق)
-CREATE TABLE warehouse_current_stock (
+CREATE TABLE  IF NOT EXISTS warehouse_current_stock (
     warehouse_id    INT UNSIGNED NOT NULL,
     item_id         INT UNSIGNED NOT NULL,
     qty             DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -599,6 +852,118 @@ CREATE TABLE warehouse_current_stock (
 
 -- عهدة المندوب اتلغت: رصيد المندوب بقى في warehouse_current_stock لمخزنه (type='rep')
 -- شوف PROJECT_CONTEXT.md قسم 1.5
+
+-- ============================================================
+-- 9. المحاسبة ذات القيد المزدوج (002-sales-invoice)
+-- ============================================================
+
+-- 9.1 دليل الحسابات: الآباء غير قابلة للترحيل، والترحيل على leaf فقط
+CREATE TABLE IF NOT EXISTS accounts (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    code            VARCHAR(10) NOT NULL UNIQUE,
+    name            VARCHAR(150) NOT NULL,
+    name_en         VARCHAR(150),
+    parent_id       INT UNSIGNED NULL,
+    account_type    ENUM('asset','liability','equity','revenue','expense') NOT NULL,
+    normal_balance  ENUM('debit','credit') NOT NULL,
+    is_postable     TINYINT(1) NOT NULL DEFAULT 0,
+    is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (parent_id) REFERENCES accounts(id)
+) ENGINE=InnoDB;
+
+-- 9.2 السنوات المالية
+CREATE TABLE IF NOT EXISTS fiscal_years (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name            VARCHAR(50) NOT NULL UNIQUE,
+    start_date      DATE NOT NULL,
+    end_date        DATE NOT NULL,
+    status          ENUM('open','closed') NOT NULL DEFAULT 'open',
+    closed_at       DATETIME NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- 9.3 الفترات المحاسبية (شهرية)
+CREATE TABLE IF NOT EXISTS accounting_periods (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    fiscal_year_id  INT UNSIGNED NOT NULL,
+    name            VARCHAR(50) NOT NULL,
+    start_date      DATE NOT NULL,
+    end_date        DATE NOT NULL,
+    status          ENUM('open','closed') NOT NULL DEFAULT 'open',
+    closed_at       DATETIME NULL,
+    UNIQUE KEY uq_period_year_start (fiscal_year_id, start_date),
+    FOREIGN KEY (fiscal_year_id) REFERENCES fiscal_years(id)
+) ENGINE=InnoDB;
+
+-- 9.4 رأس القيد: المصدر ملزم، والفهرس الفريد يمنع الترحيل المزدوج
+CREATE TABLE IF NOT EXISTS journal_entries (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    entry_no        VARCHAR(30) NOT NULL UNIQUE,
+    entry_date      DATE NOT NULL,
+    fiscal_year_id  INT UNSIGNED NOT NULL,
+    period_id       INT UNSIGNED NOT NULL,
+    description     VARCHAR(255) NOT NULL,
+    source_type     VARCHAR(50) NOT NULL,
+    source_id       BIGINT UNSIGNED NOT NULL,
+    event_type      VARCHAR(30) NOT NULL DEFAULT 'sale',
+    status          ENUM('posted','reversed') NOT NULL DEFAULT 'posted',
+    reversed_entry_id BIGINT UNSIGNED NULL,
+    created_by      INT UNSIGNED NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_journal_source (source_type, source_id, event_type),
+    INDEX idx_journal_entry_date (entry_date),
+    INDEX idx_journal_period (period_id),
+    FOREIGN KEY (fiscal_year_id) REFERENCES fiscal_years(id),
+    FOREIGN KEY (period_id) REFERENCES accounting_periods(id),
+    FOREIGN KEY (reversed_entry_id) REFERENCES journal_entries(id),
+    FOREIGN KEY (created_by) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+-- 9.5 سطور القيد: مدين XOR دائن، والطرف للدفتر الفرعي
+CREATE TABLE IF NOT EXISTS journal_lines (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    journal_entry_id BIGINT UNSIGNED NOT NULL,
+    line_no         SMALLINT UNSIGNED NOT NULL,
+    account_id      INT UNSIGNED NOT NULL,
+    debit           DECIMAL(18,4) NOT NULL DEFAULT 0,
+    credit          DECIMAL(18,4) NOT NULL DEFAULT 0,
+    party_type      ENUM('customer','supplier','rep_treasury') NULL,
+    party_id        INT UNSIGNED NULL,
+    description     VARCHAR(255) NULL,
+    UNIQUE KEY uq_journal_line_no (journal_entry_id, line_no),
+    INDEX idx_journal_account (account_id),
+    INDEX idx_journal_party (party_type, party_id),
+    FOREIGN KEY (journal_entry_id) REFERENCES journal_entries(id) ON DELETE RESTRICT,
+    FOREIGN KEY (account_id) REFERENCES accounts(id),
+    CONSTRAINT chk_journal_line_amount
+        CHECK ((debit = 0 OR credit = 0) AND (debit + credit) > 0)
+) ENGINE=InnoDB;
+
+-- 9.6 الإعدادات بتاريخ سريان (inventory_cost_method ...)
+CREATE TABLE IF NOT EXISTS settings (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    setting_key     VARCHAR(64) NOT NULL,
+    setting_value   VARCHAR(255) NOT NULL,
+    effective_from  DATE NOT NULL,
+    updated_by      INT UNSIGNED NULL,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_setting_key_date (setting_key, effective_from),
+    FOREIGN KEY (updated_by) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+-- 9.7 معدلات الضرائب بتاريخ سريان (لا تُحفظ كنسبة ثابتة داخل الكود)
+CREATE TABLE IF NOT EXISTS tax_rates (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    tax_code        VARCHAR(30) NOT NULL,
+    rate            DECIMAL(9,4) NOT NULL,
+    effective_from  DATE NOT NULL,
+    is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    updated_by      INT UNSIGNED NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_tax_code_date (tax_code, effective_from),
+    FOREIGN KEY (updated_by) REFERENCES users(id)
+) ENGINE=InnoDB;
 
 SET FOREIGN_KEY_CHECKS = 1;
 

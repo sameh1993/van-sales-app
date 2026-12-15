@@ -3,38 +3,14 @@
  * التشغيل بعد تشغيل السيرفر: node scripts/smoke-test-15.js
  */
 const mysql = require('mysql2/promise');
+const { createTestClient } = require('./testClient');
+const money = require('../lib/money');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
 let pass = 0, fail = 0;
 function check(name, ok, extra) {
   if (ok) { pass++; console.log('  PASS  ' + name); }
   else { fail++; console.log('  FAIL  ' + name + (extra ? '  -> ' + extra : '')); }
-}
-
-function makeClient() {
-  const jar = new Map();
-  async function request(path, opts = {}) {
-    const headers = Object.assign({}, opts.headers || {});
-    if (jar.size) headers.cookie = [...jar.entries()].map(([k, v]) => k + '=' + v).join('; ');
-    const res = await fetch(BASE + path, { ...opts, headers, redirect: 'manual' });
-    const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
-    for (const c of setCookies) {
-      const [pair] = c.split(';');
-      const idx = pair.indexOf('=');
-      jar.set(pair.slice(0, idx), pair.slice(idx + 1));
-    }
-    return res;
-  }
-  async function login(username, password = '123456') {
-    const body = new URLSearchParams({ username, password });
-    const res = await request('/login', { method: 'POST', body });
-    return res;
-  }
-  async function post(path, data) {
-    return request(path, { method: 'POST', body: new URLSearchParams(data) });
-  }
-  async function get(path) { return request(path); }
-  return { request, login, post, get };
 }
 
 async function main() {
@@ -54,10 +30,24 @@ async function main() {
     return (await q(sql, params))[0];
   }
 
-  const admin = makeClient();
-  const rep = makeClient();
-  const keeper = makeClient();
-  const acc = makeClient();
+  // ترحيل الفاتورة يتم عند إقفال الزيارة (PROJECT_CONTEXT 1.9)
+  async function closeVisitOf(invoiceId, client) {
+    const row = await one('SELECT visit_id FROM invoices WHERE id=?', [invoiceId]);
+    if (!row || !row.visit_id) throw new Error(`الفاتورة ${invoiceId} غير مرتبطة بزيارة`);
+    const visitId = Number(row.visit_id);
+    const res = await client.post('/visits/' + visitId + '/close', {});
+    if (res.status !== 302) throw new Error(`تعذر إقفال الزيارة ${visitId}: ${res.status}`);
+    const visit = await one('SELECT status FROM visits WHERE id=?', [visitId]);
+    if (!visit || visit.status !== 'completed') {
+      throw new Error(`إقفال الزيارة ${visitId} لم ينجح (الحالة: ${visit && visit.status})`);
+    }
+    return visitId;
+  }
+
+  const admin = createTestClient(BASE);
+  const rep = createTestClient(BASE);
+  const keeper = createTestClient(BASE);
+  const acc = createTestClient(BASE);
 
   console.log('\n[تسجيل الدخول]');
   check('admin login', (await admin.login('admin')).status === 302);
@@ -72,14 +62,14 @@ async function main() {
   const beforeMainStock = await one(
     "SELECT qty FROM warehouse_current_stock WHERE warehouse_id=1 AND item_id=1");
   const fore = await rep.post('/forecasts', {
-    forecast_date: '2026-11-14', item_id: '1', proposed_qty: '10'
+    forecast_date: '2026-11-14', item_id: '1', proposed_qty: '100'
   });
   check('rep creates forecast', fore.status === 302);
   const forecast = await one('SELECT * FROM forecasts ORDER BY id DESC LIMIT 1');
   check('forecast proposed', forecast && forecast.status === 'proposed', JSON.stringify(forecast));
 
   const approve = await admin.post(`/forecasts/${forecast.id}/approve`, {
-    item_id: '1', approved_qty: '10'
+    item_id: '1', approved_qty: '100'
   });
   check('admin approves forecast', approve.status === 302);
   const voucher = await one('SELECT * FROM issue_vouchers ORDER BY id DESC LIMIT 1');
@@ -92,9 +82,9 @@ async function main() {
     "SELECT qty FROM warehouse_current_stock WHERE warehouse_id=1 AND item_id=1");
   const repStock = await one(
     "SELECT qty FROM warehouse_current_stock WHERE warehouse_id=2 AND item_id=1");
-  check('main stock -10', Number(beforeMainStock.qty) - Number(afterMainStock.qty) === 10,
+  check('main stock -100', Number(beforeMainStock.qty) - Number(afterMainStock.qty) === 100,
     `${beforeMainStock.qty} -> ${afterMainStock.qty}`);
-  check('rep stock +10', Number(repStock.qty) === 10, String(repStock.qty));
+  check('rep stock +100', Number(repStock.qty) === 100, String(repStock.qty));
 
   console.log('\n[فاتورة كاش من مخزن المندوب]');
   const beforeTreasury = await one('SELECT balance FROM treasuries WHERE id=2');
@@ -103,15 +93,21 @@ async function main() {
   });
   check('cash invoice saved', cashInv.status === 302);
   const inv1 = await one('SELECT * FROM invoices ORDER BY id DESC LIMIT 1');
-  check('invoice total 130.00', inv1 && Number(inv1.grand_total) === 130, inv1 && inv1.grand_total);
+  const cashLine = inv1 && (await q('SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY id LIMIT 1', [inv1.id]))[0];
+  check('invoice total matches its line total', inv1 && cashLine && money.isZero(money.sub(inv1.grand_total, cashLine.line_total)), inv1 && inv1.grand_total);
   check('invoice linked to rep warehouse', inv1 && inv1.warehouse_id === 2);
   check('invoice linked to rep treasury', inv1 && inv1.treasury_id === 2);
+  await closeVisitOf(inv1.id, rep);
   const afterTreasury = await one('SELECT balance FROM treasuries WHERE id=2');
-  check('treasury +130', Number(afterTreasury.balance) - Number(beforeTreasury.balance) === 130,
+  check('treasury increases by invoice total', money.isZero(money.sub(
+    money.sub(afterTreasury.balance, beforeTreasury.balance), inv1 && inv1.grand_total || '0'
+  )),
     `${beforeTreasury.balance} -> ${afterTreasury.balance}`);
   const repStock2 = await one(
     "SELECT qty FROM warehouse_current_stock WHERE warehouse_id=2 AND item_id=1");
-  check('rep stock -2', Number(repStock2.qty) === 8, String(repStock2.qty));
+  check('rep stock reduced by normalized stock_qty', money.isZero(money.sub(
+    money.sub(100, repStock2.qty), cashLine && cashLine.stock_qty || '0'
+  )), String(repStock2.qty));
 
   console.log('\n[فاتورة آجل]');
   const cust2Before = await one('SELECT balance FROM customers WHERE id=2');
@@ -119,9 +115,11 @@ async function main() {
     customer_id: '2', payment_type: 'credit', item_id: ['1'], qty: ['3']
   });
   check('credit invoice saved', creditInv.status === 302);
+  const inv2 = await one('SELECT * FROM invoices ORDER BY id DESC LIMIT 1');
+  await closeVisitOf(inv2.id, rep);
   const cust2After = await one('SELECT balance FROM customers WHERE id=2');
   check('customer balance +195',
-    Number(cust2After.balance) - Number(cust2Before.balance) === 195,
+    money.isZero(money.sub(money.sub(cust2After.balance, cust2Before.balance), inv2 && inv2.grand_total || '0')),
     `${cust2Before.balance} -> ${cust2After.balance}`);
 
   console.log('\n[منع البيع بأكثر من الرصيد]');
@@ -139,7 +137,8 @@ async function main() {
   check('settlement saved', settle.status === 302);
   const settlement = await one('SELECT * FROM settlements ORDER BY id DESC LIMIT 1');
   check('settlement closed', settlement && settlement.status === 'closed');
-  check('cash variance -30', settlement && Number(settlement.cash_variance) === -30,
+  check('cash variance equals actual cash less system cash', settlement
+    && money.isZero(money.sub(settlement.cash_variance, money.sub('100.0000', inv1.grand_total))),
     settlement && settlement.cash_variance);
   const repStock3 = await one(
     "SELECT qty FROM warehouse_current_stock WHERE warehouse_id=2 AND item_id=1");
@@ -156,18 +155,23 @@ async function main() {
   check('remittance pending', cr && cr.status === 'pending', cr && cr.status);
   check('remittance from rep treasury', cr && cr.from_treasury_id === 2);
   const repTreasuryAfterRemit = await one('SELECT balance FROM treasuries WHERE id=2');
-  check('rep treasury -100', Number(repTreasuryAfterRemit.balance) === 0,
+  check('pending remittance does not move cash before confirmation', Number(repTreasuryAfterRemit.balance) === 100,
     String(repTreasuryAfterRemit.balance));
   const mainAfterRemit = await one('SELECT balance FROM treasuries WHERE id=1');
-  check('main treasury +100',
-    (Number(mainAfterRemit.balance) - Number(mainBefore.balance)) === 100,
+  check('main treasury is unchanged before confirmation',
+    money.isZero(money.sub(mainAfterRemit.balance, mainBefore.balance)),
     `${mainBefore.balance} -> ${mainAfterRemit.balance}`);
 
-  const confirm = await acc.post(`/cash-remittances/${cr.id}/confirm`, {});
+  const confirm = await acc.post(`/cash-remittances/${cr.id}/confirm`, { received_amount: '100' });
   check('accountant confirms remittance', confirm.status === 302);
   const cr2 = await one('SELECT * FROM cash_remittances WHERE id=?', [cr.id]);
   check('remittance confirmed', cr2.status !== 'pending' && cr2.confirmed_by,
     JSON.stringify({ status: cr2.status, by: cr2.confirmed_by }));
+  const repTreasuryAfterConfirm = await one('SELECT balance FROM treasuries WHERE id=2');
+  const mainAfterConfirm = await one('SELECT balance FROM treasuries WHERE id=1');
+  check('confirmation transfers 100 from rep to main treasury',
+    money.isZero(money.sub(repTreasuryAfterConfirm.balance, '0.0000'))
+      && money.isZero(money.sub(money.sub(mainAfterConfirm.balance, mainBefore.balance), '100.0000')));
 
   console.log('\n[إقفال يومي للخزنة]');
   const close = await rep.post('/treasuries/2/close', { closing_date: '2026-11-13' });

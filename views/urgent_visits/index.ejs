@@ -1,0 +1,76 @@
+<%- include('../layout/header') %>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h2 class="h5 fw-bold mb-1">تكليف زيارة عاجلة</h2>
+    <div class="text-muted small">تظهر الزيارة للمندوب في تطبيق المبيعات وتظل مفتوحة حتى ينفذها.</div>
+  </div>
+</div>
+
+<div class="card-x mb-4">
+  <form method="GET" action="/urgent-visits" class="row g-3 align-items-end mb-3">
+    <div class="col-md-5">
+      <label class="form-label" for="rep-filter">المندوب المكلف</label>
+      <select id="rep-filter" class="form-select" name="rep_id" required>
+        <% reps.forEach((rep) => { %>
+          <option value="<%= rep.rep_id %>" <%= Number(selectedRepId) === Number(rep.rep_id) ? 'selected' : '' %>><%= rep.rep_name %></option>
+        <% }) %>
+      </select>
+    </div>
+    <div class="col-md-2 d-grid"><button class="btn btn-outline-primary" type="submit">اختيار المندوب</button></div>
+  </form>
+
+  <% if (!selectedRepId) { %>
+    <div class="alert alert-warning mb-0">لا يوجد مندوب نشط داخل نطاق صلاحيتك.</div>
+  <% } else if (!customers.length) { %>
+    <div class="alert alert-warning mb-0">لا يوجد عميل نشط متاح لهذا المندوب.</div>
+  <% } else { %>
+    <form method="POST" action="/urgent-visits" class="row g-3 align-items-end">
+      <input type="hidden" name="rep_id" value="<%= selectedRepId %>">
+      <div class="col-md-5">
+        <label class="form-label" for="urgent-customer">العميل</label>
+        <select id="urgent-customer" class="form-select" name="customer_id" required>
+          <option value="">اختر العميل</option>
+          <% customers.forEach((customer) => { %>
+            <option value="<%= customer.id %>"><%= customer.name %></option>
+          <% }) %>
+        </select>
+      </div>
+      <div class="col-md-5">
+        <label class="form-label" for="urgent-notes">سبب وتعليمات الزيارة</label>
+        <input id="urgent-notes" class="form-control" name="notes" minlength="5" maxlength="255" required>
+      </div>
+      <div class="col-md-2 d-grid">
+        <button class="btn btn-warning fw-bold" type="submit"><i class="fa-solid fa-bolt ms-1"></i> تكليف عاجل</button>
+      </div>
+    </form>
+  <% } %>
+</div>
+
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="h6 fw-bold mb-0">سجل الزيارات العاجلة</h2>
+    <span class="text-muted small">آخر 100 تكليف ضمن نطاق صلاحيتك</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead><tr><th>رقم الزيارة</th><th>المندوب</th><th>العميل</th><th>التعليمات</th><th>الحالة</th><th>أنشأها</th><th>نفذها</th></tr></thead>
+      <tbody>
+        <% if (!rows.length) { %><tr><td colspan="7" class="text-center text-muted py-4">لا توجد زيارات عاجلة</td></tr><% } %>
+        <% rows.forEach((row) => { %>
+          <tr>
+            <td class="num"><%= row.visit_no %></td>
+            <td><%= row.rep_name %></td>
+            <td><%= row.customer_name %></td>
+            <td><%= row.notes %></td>
+            <td><span class="badge-status <%= row.status === 'open' ? 'badge-proposed' : (row.status === 'completed' ? 'badge-active' : 'badge-rejected') %>"><%= row.status === 'open' ? 'مطلوبة' : (row.status === 'completed' ? 'تم التنفيذ' : 'ملغاة') %></span></td>
+            <td><%= row.assigned_by_name || '—' %></td>
+            <td><%= row.completed_by_name || '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<%- include('../layout/footer') %>

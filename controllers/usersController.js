@@ -4,49 +4,33 @@
  */
 
 const userModel = require('../models/userModel');
-const warehouseModel = require('../models/warehouseModel');
-const userService = require('../services/userService');
-
-const ROLES = [
-  { value: 'admin', label: 'أدمن' },
-  { value: 'warehouse_manager', label: 'مدير مخزن' },
-  { value: 'warehouse_keeper', label: 'أمين مخزن' },
-  { value: 'sales_manager', label: 'مدير مبيعات' },
-  { value: 'accountant', label: 'محاسب' },
-  { value: 'rep', label: 'مندوب' },
-];
+const { safeMessage } = require('../middleware/asyncHandler');
 
 async function index(req, res) {
   const rows = await userModel.listAll();
-  res.render('users/list', { pageTitle: 'المستخدمين', active: 'users', rows, roles: ROLES });
+  res.render('users/list', { pageTitle: 'المستخدمين', active: 'users', rows });
 }
 
 async function newForm(req, res) {
-  const warehouses = await userModel.findMainWarehouses();
+  const [roles, supervisors] = await Promise.all([userModel.listAssignableRoles(), userModel.listSupervisors()]);
   res.render('users/form', {
     pageTitle: 'إضافة مستخدم',
     active: 'users',
     item: null,
-    roles: ROLES,
-    warehouses,
+    roles, supervisors,
   });
 }
 
 async function create(req, res) {
-  const { name, phone, username, password, role, region } = req.body;
+  const { name, phone, username, password, region, supervisor_id: supervisorId } = req.body;
+  const assignments = assignmentsFromBody(req.body);
 
   try {
-    await userService.create({ name, phone, username, password, role, region });
-
-    req.flash(
-      'success',
-      role === 'rep'
-        ? 'تم إضافة المندوب وإنشاء مخزنه وخزنته تلقائياً'
-        : 'تم إضافة المستخدم بنجاح'
-    );
+    await userModel.createWithRoles({ name, phone, username, password, region, supervisorId, assignments, actorId:req.session.user.id });
+    req.flash('success', 'تم إضافة المستخدم وإسناد أدواره ونطاقاته');
     res.redirect('/users');
   } catch (err) {
-    req.flash('error', 'حدث خطأ: ' + err.message);
+    req.flash('error', safeMessage(err));
     res.redirect('/users/new');
   }
 }
@@ -55,35 +39,57 @@ async function editForm(req, res) {
   const item = await userModel.findById(req.params.id);
   if (!item) return res.redirect('/users');
 
-  const warehouses = await warehouseModel.findActive();
+  const [roles, assigned, supervisors] = await Promise.all([
+    userModel.listAssignableRoles(),
+    userModel.listUserAssignments(req.params.id),
+    userModel.listSupervisors(),
+  ]);
+  const assignedById = Object.fromEntries(assigned.map((a) => [a.id, a.scope]));
   res.render('users/form', {
     pageTitle: 'تعديل مستخدم',
     active: 'users',
     item,
-    roles: ROLES,
-    warehouses,
+    roles, supervisors,
+    assignedById,
   });
 }
 
 async function update(req, res) {
-  const { name, phone, username, role, is_active } = req.body;
-
-  await userService.update(req.params.id, {
-    name,
-    phone,
-    username,
-    role,
-    isActive: Boolean(is_active),
+  const { name, phone, username, is_active, supervisor_id: supervisorId } = req.body;
+  if (Number(req.params.id) === Number(req.session.user.id) && !is_active) {
+    req.flash('error', 'لا يمكنك إيقاف حسابك الحالي');
+    return res.redirect('/users/' + req.params.id + '/edit');
+  }
+  await userModel.updateWithRoles({
+    id:req.params.id,name,phone,username,isActive:Boolean(is_active),
+    assignments:assignmentsFromBody(req.body), supervisorId, actorId:req.session.user.id,
   });
 
   req.flash('success', 'تم التحديث بنجاح');
   res.redirect('/users');
 }
 
+async function changePassword(req, res) {
+  try {
+    await userModel.changePassword({ id: req.params.id, password: req.body.password, actorId: req.session.user.id });
+    req.flash('success', 'تم تغيير كلمة المرور');
+  } catch (err) { req.flash('error', safeMessage(err)); }
+  res.redirect('/users/' + req.params.id + '/edit');
+}
+
 async function deactivate(req, res) {
-  await userService.deactivate(req.params.id);
+  if (Number(req.params.id) === Number(req.session.user.id)) {
+    req.flash('error', 'لا يمكنك إيقاف حسابك الحالي');
+    return res.redirect('/users');
+  }
+  await userModel.deactivate(req.params.id);
   req.flash('success', 'تم إيقاف المستخدم');
   res.redirect('/users');
 }
 
-module.exports = { index, newForm, create, editForm, update, deactivate };
+function assignmentsFromBody(body) {
+  const raw = body.role_id === undefined ? [] : Array.isArray(body.role_id) ? body.role_id : [body.role_id];
+  return raw.map((roleId) => ({ roleId:Number(roleId), scope:body[`scope_${roleId}`] || 'own' }));
+}
+
+module.exports = { index, newForm, create, editForm, update, changePassword, deactivate };

@@ -2,6 +2,16 @@
  * مرتجع العميل (إشعار مرتجع بيع مربوط بالفاتورة الأصلية والزيارة).
  */
 const { db } = require('./base');
+const pool = require('../config/db');
+const money = require('../lib/money');
+const invoiceModel = require('./invoiceModel');
+const visitModel = require('./visitModel');
+const customerModel = require('./customerModel');
+const stockModel = require('./stockModel');
+const treasuryModel = require('./treasuryModel');
+const accountingModel = require('./accountingModel');
+const documentSequenceModel = require('./documentSequenceModel');
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const LIST_SQL = `SELECT ir.*, inv.invoice_no, c.name AS customer_name,
     u.name AS rep_name, v.visit_no
@@ -12,10 +22,17 @@ const LIST_SQL = `SELECT ir.*, inv.invoice_no, c.name AS customer_name,
   JOIN users u ON u.id = r.user_id
   LEFT JOIN visits v ON v.id = ir.visit_id`;
 
-async function list({ repId = null } = {}, conn) {
+async function list({ repId = null, repIds = null } = {}, conn) {
   if (repId) {
     const [rows] = await db(conn).query(
       `${LIST_SQL} WHERE ir.rep_id = ? ORDER BY ir.id DESC`, [repId]
+    );
+    return rows;
+  }
+  if (Array.isArray(repIds)) {
+    if (!repIds.length) return [];
+    const [rows] = await db(conn).query(
+      `${LIST_SQL} WHERE ir.rep_id IN (?) ORDER BY ir.id DESC`, [repIds]
     );
     return rows;
   }
@@ -43,29 +60,29 @@ async function items(returnId, conn) {
 async function insert(returnDoc, conn) {
   const {
     returnNo, invoiceId, visitId, repId, customerId, returnDate,
-    refundType, treasuryId, grandTotal, notes, userId,
+    refundType, treasuryId, grandTotal, taxTotal = '0.0000', notes, userId, clientUuid,
   } = returnDoc;
 
   const [result] = await db(conn).query(
     `INSERT INTO invoice_returns
        (return_no, invoice_id, visit_id, rep_id, customer_id, return_date,
-        refund_type, treasury_id, grand_total, status, notes, created_by)
-     VALUES (?,?,?,?,?,?,?,?,?,'active',?,?)`,
+        refund_type, treasury_id, grand_total, tax_total, status, client_uuid, notes, created_by)
+     VALUES (?,?,?,?,?,?,?,?,?,?,'draft',?,?,?)`,
     [
       returnNo, invoiceId, visitId || null, repId, customerId, returnDate,
-      refundType, treasuryId || null, grandTotal, notes || null, userId || null,
+      refundType, treasuryId || null, grandTotal, taxTotal, clientUuid || null, notes || null, userId || null,
     ]
   );
   return result.insertId;
 }
 
 async function insertItem(item, conn) {
-  const { returnId, invoiceItemId, itemId, qty, unitPrice, lineTotal } = item;
+  const { returnId, invoiceItemId, itemId, qty, stockQty = qty, unitPrice, lineTotal, taxRate = '0.0000', taxTotal = '0.0000' } = item;
   await db(conn).query(
     `INSERT INTO invoice_return_items
-       (invoice_return_id, invoice_item_id, item_id, qty, unit_price, line_total)
-     VALUES (?,?,?,?,?,?)`,
-    [returnId, invoiceItemId, itemId, qty, unitPrice, lineTotal]
+       (invoice_return_id, invoice_item_id, item_id, qty, unit_price, stock_qty, line_total, tax_rate, tax_total)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+    [returnId, invoiceItemId, itemId, qty, unitPrice, stockQty, lineTotal, taxRate, taxTotal]
   );
 }
 
@@ -75,4 +92,250 @@ module.exports = {
   items,
   insert,
   insertItem,
+  async findByClientUuid(clientUuid, conn) {
+    if (!clientUuid) return null;
+    const [rows] = await db(conn).query(
+      'SELECT id, return_no, rep_id, customer_id, visit_id, grand_total, status FROM invoice_returns WHERE client_uuid=?',
+      [clientUuid]
+    );
+    return rows[0] || null;
+  },
+
+  /** إنشاء مسودة مرتجع مرتبطة بزيارة؛ لا يحدث مخزونًا أو رصيدًا أو قيدًا. */
+  async createDraft({ repId, userId, invoiceId, visitId, itemIds, qtys, notes, clientUuid }) {
+    if (clientUuid && !UUID_RE.test(String(clientUuid))) throw new Error('معرّف طلب المرتجع غير صالح');
+    const toArray = (value) => Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
+    const merged = new Map();
+    const ids = toArray(itemIds);
+    const quantities = toArray(qtys);
+    for (let i = 0; i < ids.length; i++) {
+      if (!ids[i]) continue;
+      const qty = money.round(quantities[i] || '0', 2);
+      if (!money.gt(qty, 0)) continue;
+      const key = String(ids[i]);
+      merged.set(key, money.add(merged.get(key) || '0.0000', qty));
+    }
+    if (!merged.size) throw new Error('أضف كمية لسطر واحد على الأقل');
+
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const replay = await module.exports.findByClientUuid(clientUuid, conn);
+      if (replay) {
+        if (Number(replay.rep_id) !== Number(repId)) throw new Error('مفتاح الطلب مستخدم لمرتجع آخر');
+        await conn.commit();
+        return { returnId: Number(replay.id), returnNo: replay.return_no, grandTotal: String(replay.grand_total), status: replay.status };
+      }
+
+      const invoice = await invoiceModel.findForReturn(invoiceId, conn);
+      if (!invoice) throw new Error('الفاتورة غير موجودة');
+      if (Number(invoice.rep_id) !== Number(repId)) throw new Error('ليس لديك صلاحية على هذه الفاتورة');
+      if (!['active', 'draft'].includes(invoice.status)) throw new Error('الفاتورة ملغاة');
+
+      // مسودة الفاتورة تُرحّل مع زيارتها، لذا يجب أن يكون المرتجع في نفس الزيارة.
+      let resolvedVisitId = Number(visitId || invoice.visit_id || 0);
+      if (invoice.status === 'draft' && Number(invoice.visit_id) !== resolvedVisitId) {
+        throw new Error('لا يمكن ربط مرتجع بمسودة فاتورة في زيارة أخرى');
+      }
+      if (!invoice.rep_warehouse_id) throw new Error('مخزن المندوب غير موجود');
+
+      if (!resolvedVisitId) {
+        const opened = await visitModel.ensureOpenVisit(conn, {
+          repId: invoice.rep_id, customerId: invoice.customer_id, userId,
+        });
+        resolvedVisitId = Number(opened.id);
+      }
+      const visit = await visitModel.findForUpdate(resolvedVisitId, conn);
+      if (!visit || Number(visit.rep_id) !== Number(repId)
+        || Number(visit.customer_id) !== Number(invoice.customer_id) || visit.status !== 'open') {
+        throw new Error('الزيارة غير مفتوحة أو لا تخص هذا العميل والمندوب');
+      }
+
+      const invoiceItems = await invoiceModel.itemsWithReturned(invoice.id, conn);
+      const byId = new Map(invoiceItems.map((item) => [String(item.id), item]));
+      let grandNet = '0.0000';
+      let taxTotal = '0.0000';
+      const lines = [];
+      for (const [key, qty] of merged.entries()) {
+        const item = byId.get(key);
+        if (!item) throw new Error('سطر الفاتورة غير موجود');
+        const remaining = money.sub(item.qty, item.returned_qty);
+        if (money.gt(qty, remaining)) {
+          throw new Error(`الكمية المرتجعة أكبر من المتاح للصنف "${item.name}". المتاح ${remaining} والمطلوب ${qty}`);
+        }
+        const netUnitPrice = money.div(item.line_total, item.qty);
+        const lineTotal = money.round(money.mulQty(netUnitPrice, qty), 4);
+        const lineTax = money.round(money.mulQty(money.div(item.tax_total || '0.0000', item.qty), qty), 4);
+        const unitsPerSale = String(item.units_per_sale || '1.0000');
+        grandNet = money.add(grandNet, lineTotal);
+        taxTotal = money.add(taxTotal, lineTax);
+        lines.push({
+          invoiceItemId: item.id, itemId: item.item_id, qty,
+          stockQty: money.mul(qty, unitsPerSale),
+          unitPrice: money.round(netUnitPrice, 4), lineTotal,
+          taxRate: item.tax_rate || '0.0000', taxTotal: lineTax,
+        });
+      }
+      const grandTotal = money.round(money.add(grandNet, taxTotal), 4);
+      const returnNo = await documentSequenceModel.nextNumber(conn, 'RET');
+      const returnDate = await visitModel.currentDate(conn);
+      const refundType = invoice.payment_type;
+      const returnId = await module.exports.insert({
+        returnNo, invoiceId: invoice.id, visitId: resolvedVisitId,
+        repId: invoice.rep_id, customerId: invoice.customer_id, returnDate,
+        refundType, treasuryId: refundType === 'cash' ? invoice.rep_treasury_id : null,
+        grandTotal, taxTotal, notes, userId, clientUuid,
+      }, conn);
+      for (const line of lines) {
+        await module.exports.insertItem({ returnId, ...line }, conn);
+      }
+      await conn.commit();
+      return { returnNo, returnId, grandTotal, status: 'draft' };
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+  },
+
+  /** ترحيل مرتجعات المسودة بعد الفواتير وقبل إنهاء معاملة إقفال الزيارة. */
+  async postDraftsForVisit(conn, visit, userId) {
+    const [returns] = await db(conn).query(
+      `SELECT ir.id,ir.return_no,ir.invoice_id,ir.rep_id,ir.customer_id,ir.refund_type,
+              ir.treasury_id,ir.grand_total,ir.tax_total,ir.return_date
+      FROM invoice_returns ir WHERE ir.visit_id=? AND ir.status='draft' ORDER BY ir.id FOR UPDATE`,
+      [visit.id]
+    );
+    for (const ret of returns) {
+      if (Number(ret.rep_id) !== Number(visit.rep_id) || Number(ret.customer_id) !== Number(visit.customer_id)) {
+        throw new Error('المرتجع لا يطابق المندوب والعميل المسجلين في الزيارة');
+      }
+      const [lines] = await db(conn).query(
+        `SELECT iri.item_id,iri.stock_qty,ii.unit_cost
+         FROM invoice_return_items iri JOIN invoice_items ii ON ii.id=iri.invoice_item_id
+         WHERE iri.invoice_return_id=? ORDER BY iri.id`, [ret.id]
+      );
+      const invoice = await invoiceModel.findForReturn(ret.invoice_id, conn, true);
+      if (!invoice || invoice.status !== 'active') throw new Error('الفاتورة الأصلية غير مرحلة عند إقفال الزيارة');
+      let cogsReturn = '0.0000';
+      for (const line of lines) {
+        await stockModel.applyMove(conn, {
+          warehouseId: invoice.rep_warehouse_id, itemId: line.item_id,
+          direction: 'in', qty: line.stock_qty, type: 'sale_return',
+          refTable: 'invoice_returns', refId: ret.id,
+        });
+        cogsReturn = money.add(cogsReturn, money.mulQty(line.unit_cost || '0.0000', line.stock_qty));
+      }
+      let receivableCredit = '0.0000';
+      let customerCredit = '0.0000';
+      if (ret.refund_type === 'credit') {
+        receivableCredit = money.gte(invoice.remaining_amount, ret.grand_total)
+          ? ret.grand_total : invoice.remaining_amount;
+        customerCredit = money.sub(ret.grand_total, receivableCredit);
+        // The customer balance is a net position: any excess return becomes credit.
+        // Therefore the full return value reduces the balance, not only the AR part.
+        if (money.gt(ret.grand_total, 0)) {
+          await customerModel.subtractBalance(ret.customer_id, ret.grand_total, conn);
+        }
+      } else if (money.gt(ret.grand_total, 0)) {
+          await treasuryModel.applyTransaction(conn, {
+            fromTreasuryId: ret.treasury_id, amount: ret.grand_total,
+            type: 'sale_return_cash', refTable: 'invoice_returns', refId: ret.id,
+            description: `مرتجع كاش ${ret.return_no}`, createdBy: userId,
+          });
+      }
+      const returned = money.add(invoice.returned_amount || '0.0000', ret.grand_total);
+      const remaining = money.gt(money.sub(money.sub(invoice.grand_total, invoice.paid_amount), returned), 0)
+        ? money.sub(money.sub(invoice.grand_total, invoice.paid_amount), returned) : '0.0000';
+      const paymentStatus = money.isZero(remaining) ? 'paid'
+        : (money.gt(invoice.paid_amount, 0) || money.gt(returned, 0) ? 'partial' : 'unpaid');
+      await db(conn).query(
+        'UPDATE invoices SET returned_amount=?,remaining_amount=?,payment_status=? WHERE id=?',
+        [returned, remaining, paymentStatus, invoice.id]
+      );
+
+      const returnNet = money.sub(ret.grand_total, ret.tax_total || '0.0000');
+      const journalLines = [{
+        accountCode: '4102', debit: returnNet, description: `مردودات بيع ${ret.return_no}`,
+      }];
+      if (money.gt(ret.tax_total || '0.0000', '0')) journalLines.push({
+        accountCode: '2102', debit: ret.tax_total, description: `عكس ضريبة مخرجات ${ret.return_no}`,
+      });
+      if (ret.refund_type === 'credit') {
+        if (money.gt(receivableCredit, 0)) journalLines.push({
+          accountCode: '1103', credit: receivableCredit, partyType: 'customer', partyId: ret.customer_id,
+        });
+        if (money.gt(customerCredit, 0)) journalLines.push({
+          accountCode: '2104', credit: customerCredit, partyType: 'customer', partyId: ret.customer_id,
+        });
+      } else if (money.gt(ret.grand_total, 0)) {
+        journalLines.push({
+          accountCode: '1109', credit: ret.grand_total, partyType: 'rep_treasury', partyId: ret.treasury_id,
+        });
+      }
+      if (money.gt(cogsReturn, 0)) {
+        journalLines.push(
+          { accountCode: '1105', debit: cogsReturn },
+          { accountCode: '5101', credit: cogsReturn }
+        );
+      }
+      await accountingModel.postEntry(conn, {
+        entryDate: ret.return_date, description: `مرتجع بيع ${ret.return_no}`,
+        sourceType: 'invoice_return', sourceId: ret.id, eventType: 'return', createdBy: userId,
+        lines: journalLines,
+      });
+      await db(conn).query("UPDATE invoice_returns SET status='active' WHERE id=? AND status='draft'", [ret.id]);
+    }
+    return returns;
+  },
+
+  /** إلغاء مرتجع مرحلة بعكس أثره، مع إبقاء الإشعار والقيد الأصليين. */
+  async cancel({ id, userId, reason }) {
+    if (!reason || !String(reason).trim()) throw new Error('سبب إلغاء المرتجع مطلوب');
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [[ret]] = await db(conn).query('SELECT * FROM invoice_returns WHERE id=? FOR UPDATE', [id]);
+      if (!ret) throw new Error('المرتجع غير موجود');
+      if (ret.status === 'cancelled') { await conn.commit(); return { cancelled: false, alreadyCancelled: true }; }
+      if (ret.status !== 'active') throw new Error('لا يمكن إلغاء مرتجع غير مرحّل');
+      const invoice = await invoiceModel.findForReturn(ret.invoice_id, conn, true);
+      if (!invoice) throw new Error('الفاتورة الأصلية غير موجودة');
+      const [lines] = await db(conn).query('SELECT item_id,stock_qty FROM invoice_return_items WHERE invoice_return_id=?', [id]);
+      for (const line of lines) {
+        await stockModel.applyMove(conn, { warehouseId: invoice.rep_warehouse_id, itemId: line.item_id,
+          direction: 'out', qty: line.stock_qty, type: 'sale_return_cancel', refTable: 'invoice_returns', refId: id });
+      }
+      if (ret.refund_type === 'cash' && money.gt(ret.grand_total, '0')) {
+        await treasuryModel.applyTransaction(conn, { fromTreasuryId: ret.treasury_id,
+          amount: ret.grand_total, type: 'sale_return_cancel', refTable: 'invoice_returns', refId: id,
+          description: `عكس مرتجع ${ret.return_no}`, createdBy: userId });
+      } else if (ret.refund_type === 'credit') {
+        // Reverse both the AR reduction and any excess customer credit.
+        if (money.gt(ret.grand_total, '0')) await customerModel.addBalance(ret.customer_id, ret.grand_total, conn);
+      }
+      const [entries] = await db(conn).query(
+        `SELECT id FROM journal_entries WHERE source_type='invoice_return' AND source_id=? AND event_type='return' FOR UPDATE`, [id]
+      );
+      if (!entries.length) throw new Error('القيد الأصلي للمرتجع غير موجود');
+      await accountingModel.reverseEntry(conn, entries[0].id, { createdBy: userId, reason: String(reason).trim() });
+      await db(conn).query(
+        `UPDATE invoice_returns SET status='cancelled', cancelled_at=NOW(), cancelled_by=?, cancellation_reason=? WHERE id=? AND status='active'`,
+        [userId, String(reason).trim().slice(0, 255), id]
+      );
+      const [[sum]] = await db(conn).query(
+        `SELECT COALESCE(SUM(grand_total),0) AS returned FROM invoice_returns WHERE invoice_id=? AND status='active'`, [ret.invoice_id]
+      );
+      const returned = money.round(sum.returned, 4);
+      const remaining = money.gt(money.sub(money.sub(invoice.grand_total, invoice.paid_amount), returned), 0)
+        ? money.sub(money.sub(invoice.grand_total, invoice.paid_amount), returned) : '0.0000';
+      const paymentStatus = money.isZero(remaining) ? 'paid' : (money.gt(invoice.paid_amount, 0) || money.gt(returned, 0) ? 'partial' : 'unpaid');
+      await db(conn).query('UPDATE invoices SET returned_amount=?,remaining_amount=?,payment_status=? WHERE id=?',
+        [returned, remaining, paymentStatus, ret.invoice_id]);
+      await conn.commit();
+      return { cancelled: true };
+    } catch (err) { await conn.rollback(); throw err; }
+    finally { conn.release(); }
+  },
 };

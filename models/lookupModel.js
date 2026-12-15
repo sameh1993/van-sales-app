@@ -19,6 +19,10 @@ const LOOKUPS = {
     `SELECT r.id AS value, u.name AS label
      FROM reps r JOIN users u ON u.id = r.user_id
      WHERE r.is_active = 1 ORDER BY u.name`,
+  activeRoutes:
+    `SELECT rt.id AS value, CONCAT(rt.name, ' (', rt.code, COALESCE(CONCAT(' - ', u.name), ''), ')') AS label
+     FROM routes rt LEFT JOIN reps r ON r.id=rt.rep_id LEFT JOIN users u ON u.id=r.user_id
+     WHERE rt.is_active=1 ORDER BY rt.name`,
 };
 
 /**

@@ -1,0 +1,20 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <h5>المتابعة اليومية للفريق</h5>
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead><tr><th>المندوب</th><th>المخزن</th><th>قيمة العربية</th><th>المبيعات</th><th>المرتجعات</th><th>التحصيل</th></tr></thead>
+      <tbody>
+      <% if (!rows.length) { %><tr><td colspan="6" class="text-center text-muted">لا توجد بيانات</td></tr><% } %>
+      <% rows.forEach(row => { %><tr>
+        <td><%= row.rep_name %></td><td><%= row.warehouse_name %></td>
+        <td class="num"><%= Number(row.car_value).toLocaleString('en-US',{maximumFractionDigits:2}) %> ج.م</td>
+        <td class="num"><%= Number(row.sales_total).toLocaleString('en-US',{maximumFractionDigits:2}) %></td>
+        <td class="num"><%= Number(row.returns_total).toLocaleString('en-US',{maximumFractionDigits:2}) %></td>
+        <td class="num"><%= Number(row.collections_total).toLocaleString('en-US',{maximumFractionDigits:2}) %></td>
+      </tr><% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

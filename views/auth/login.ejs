@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>تسجيل الدخول - نظام المناديب</title>
 <link href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/5.3.2/css/bootstrap.rtl.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;800&family=Tajawal:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/style.css">
 </head>
@@ -17,17 +18,21 @@
     </div>
 
     <% if (error && error.length) { %>
-      <div class="alert alert-danger py-2 small"><%= error[0] %></div>
+      <div class="alert alert-danger py-2 small" role="alert">
+        <i class="fa-solid fa-circle-exclamation ms-1" aria-hidden="true"></i>
+        <%= error[0] %>
+      </div>
     <% } %>
 
     <form method="POST" action="/login">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div class="mb-3">
-        <label class="form-label small fw-bold">اسم المستخدم</label>
-        <input type="text" name="username" class="form-control" required autofocus>
+        <label class="form-label small fw-bold" for="username">اسم المستخدم</label>
+        <input type="text" id="username" name="username" class="form-control" autocomplete="username" required autofocus>
       </div>
       <div class="mb-4">
-        <label class="form-label small fw-bold">كلمة المرور</label>
-        <input type="password" name="password" class="form-control" required>
+        <label class="form-label small fw-bold" for="password">كلمة المرور</label>
+        <input type="password" id="password" name="password" class="form-control" autocomplete="current-password" required>
       </div>
       <button type="submit" class="btn btn-brand w-100 py-2 fw-bold">دخول</button>
     </form>
