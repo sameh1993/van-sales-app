@@ -310,14 +310,14 @@ import { useQuasar } from 'quasar';
 import { useRoute, useRouter } from 'vue-router';
 import useVuelidate from '@vuelidate/core';
 import { helpers, required } from '@vuelidate/validators';
-import http, { apiError } from '@/api/http';
+import http, { apiError, uuid } from '@/api/http';
 import { cacheInvoiceMeta, enqueueInvoice, syncQueue } from '@/api/offlineStore';
 
 const $q = useQuasar();
 const router = useRouter();
 const route = useRoute();
 const isEditMode = computed(() => route.meta.mode === 'edit' && Boolean(route.params.id));
-const clientUuid = ref(crypto.randomUUID());
+const clientUuid = ref(uuid());
 const offlineEnabled = ref(false);
 
 const loading = ref(true);

@@ -116,7 +116,7 @@ async function main() {
   for (const rep of reps) {
     // Prefer existing warehouse code as the unified route code when present.
     let code = rep.warehouse_code || rep.treasury_code || `RT-${String(rep.rep_id).padStart(6, '0')}`;
-    code = String(code).trim().slice(0, 30);
+    code = String(code).trim().slice(0, 20);
 
     // Ensure route exists for this rep.
     const [[existingByRep]] = await pool.query('SELECT id, code FROM routes WHERE rep_id=? LIMIT 1', [rep.rep_id]);

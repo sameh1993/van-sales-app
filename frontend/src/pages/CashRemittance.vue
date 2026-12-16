@@ -136,7 +136,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { Notify } from 'quasar';
-import http, { apiError } from '@/api/http';
+import http, { apiError, uuid } from '@/api/http';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
@@ -149,7 +149,7 @@ const notes = ref('');
 const saving = ref(false);
 const confirmingId = ref(null);
 const received = ref({});
-let clientUuid = crypto.randomUUID();
+let clientUuid = uuid();
 
 const pendingCount = computed(() => rows.value.filter((row) => row.status === 'pending').length);
 
@@ -211,7 +211,7 @@ const canSubmit = computed(() => {
 function applyMeta(data) {
   meta.value = data;
   amount.value = data && data.balance ? plainMoney(data.balance) : '';
-  clientUuid = crypto.randomUUID();
+  clientUuid = uuid();
 }
 
 async function load() {

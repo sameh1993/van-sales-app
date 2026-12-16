@@ -20,6 +20,36 @@ async function findDetail(id, conn) {
   return rows[0] || null;
 }
 
+/** أذون الصرف المعلقة بين المخزن والمندوب (in_transit) */
+async function listInTransit(conn) {
+  const [rows] = await db(conn).query(
+    `${LIST_SQL} WHERE iv.status='in_transit' ORDER BY iv.issued_at DESC, iv.id DESC`
+  );
+  return rows;
+}
+
+/** مستخدمو الإدارة/المخزن المطلوب إشعارهم عند قبول إذن الصرف */
+async function listAdminNotificationUsers(conn) {
+  const [rows] = await db(conn).query(
+    `SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
+     WHERE r.name IN ('أدمن','مدير مبيعات','مدير مخزن') AND u.is_active=1 LIMIT 5`
+  );
+  return rows;
+}
+
+/** مستخدمو المخزن المصدر المطلوب إشعارهم عند رفض إذن الصرف */
+async function listWarehouseNotificationUsers(warehouseId, conn) {
+  const [rows] = await db(conn).query(
+    `SELECT u.id FROM users u
+     JOIN user_roles ur ON ur.user_id=u.id
+     JOIN roles r ON r.id=ur.role_id
+     JOIN user_warehouses uw ON uw.user_id=u.id AND uw.warehouse_id=?
+     WHERE r.name IN ('مدير مخزن','أمين مخزن') AND u.is_active=1`,
+    [warehouseId]
+  );
+  return rows;
+}
+
 async function items(voucherId, conn) {
   const [rows] = await db(conn).query(
     `SELECT ivi.*, i.name, i.sku
@@ -50,7 +80,7 @@ async function markIssued(id, { toWarehouseId, userId }, conn) {
   );
 }
 
-/** وضع الإذن في حالة "في الطريق" — البضاعة خرجت من الرئيسي ولم تصل لمخزن المندوب بعد */
+/** وضع الإذن معلقًا بين المخزن والمندوب — البضاعة خرجت من الرئيسي ولم تصل لمخزن المندوب بعد */
 async function markInTransit(id, { toWarehouseId, userId }, conn) {
   await db(conn).query(
     `UPDATE issue_vouchers
@@ -60,11 +90,11 @@ async function markInTransit(id, { toWarehouseId, userId }, conn) {
   );
 }
 
-/** قبول البضاعة في الطريق: نقل من المخزن المصدر (مؤقتاً) إلى مخزن المندوب واستكمال الإذن */
+/** قبول البضاعة من الإذن المعلق: نقل من المخزن المصدر (مؤقتاً) إلى مخزن المندوب واستكمال الإذن */
 async function acceptInTransit(id, { userId }, conn) {
   const voucher = await findForUpdate(id, conn);
   if (!voucher) throw new Error('إذن الصرف غير موجود');
-  if (voucher.status !== 'in_transit') throw new Error('الإذن ليس في حالة "في الطريق"');
+  if (voucher.status !== 'in_transit') throw new Error('الإذن ليس معلّقًا بين المخزن والمندوب');
 
   const voucherItems = await items(id, conn);
   if (!voucherItems.length) throw new Error('الإذن مافيهوش أصناف');
@@ -90,11 +120,11 @@ async function acceptInTransit(id, { userId }, conn) {
   return voucher;
 }
 
-/** رفض البضاعة في الطريق: إعادة البضاعة للمخزن المصدر وإلغاء الإذن */
+/** رفض الإذن المعلق: إعادة البضاعة للمخزن المصدر وإلغاء الإذن */
 async function rejectInTransit(id, { userId, reason }, conn) {
   const voucher = await findForUpdate(id, conn);
   if (!voucher) throw new Error('إذن الصرف غير موجود');
-  if (voucher.status !== 'in_transit') throw new Error('الإذن ليس في حالة "في الطريق"');
+  if (voucher.status !== 'in_transit') throw new Error('الإذن ليس معلّقًا بين المخزن والمندوب');
 
   const items = await items(id, conn);
   if (!items.length) throw new Error('الإذن مافيهوش أصناف');
@@ -127,7 +157,7 @@ async function insertDraft({ voucherNo, warehouseId, toWarehouseId, repId, forec
   return result.insertId;
 }
 
-/** البحث عن إذن 목록ي بمعرّف الطلب (idempotency) */
+/** البحث عن إذن صرف بمعرّف الطلب (idempotency) */
 async function findByClientUuid(clientUuid, conn) {
   if (!clientUuid) return null;
   const [rows] = await db(conn).query(
@@ -146,6 +176,9 @@ async function insertItem({ voucherId, itemId, qty }, conn) {
 module.exports = {
   list,
   findDetail,
+  listInTransit,
+  listAdminNotificationUsers,
+  listWarehouseNotificationUsers,
   items,
   findForUpdate,
   markIssued,

@@ -66,7 +66,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useAuthStore } from '@/stores/auth';
-import http, { apiError } from '@/api/http';
+import http, { apiError, uuid } from '@/api/http';
 import { getCurrentPosition } from '@/api/geolocation';
 
 const auth = useAuthStore();
@@ -100,8 +100,8 @@ async function load() {
   } catch (e) { error.value = apiError(e, 'تعذر تحميل الزيارات'); }
   finally { loading.value = false; }
 }
-async function openSchedule() { dialogError.value = ''; schedule.value = { rep_id: null, customer_id: null, scheduled_for: '', notes: '', client_uuid: crypto.randomUUID() }; await loadOptions(); scheduleDialog.value = true; }
-function openUnscheduled() { dialogError.value = ''; unscheduledCustomer.value = null; unscheduledNotes.value = ''; unscheduledUuid.value = crypto.randomUUID(); unscheduledDialog.value = true; }
+async function openSchedule() { dialogError.value = ''; schedule.value = { rep_id: null, customer_id: null, scheduled_for: '', notes: '', client_uuid: uuid() }; await loadOptions(); scheduleDialog.value = true; }
+function openUnscheduled() { dialogError.value = ''; unscheduledCustomer.value = null; unscheduledNotes.value = ''; unscheduledUuid.value = uuid(); unscheduledDialog.value = true; }
 async function loadOptions() { try { const { data } = await http.get('/visits/options'); options.value = data; } catch (e) { dialogError.value = apiError(e, 'تعذر تحميل بيانات الجدولة'); } }
 async function saveSchedule() {
   saving.value = true; dialogError.value = '';

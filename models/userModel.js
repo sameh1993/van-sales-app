@@ -136,16 +136,20 @@ async function createRepAssets({ userId, name, region }, conn) {
     const [[route]] = await db(conn).query('SELECT id FROM routes WHERE rep_id=? LIMIT 1', [existing.id]).catch(()=>[[]]);
     if (!route) {
       const [[wh]] = await db(conn).query('SELECT code FROM warehouses WHERE id=?', [existing.warehouse_id]).catch(()=>[[]]);
-      let code = (wh && wh.code) ? String(wh.code).trim().slice(0,30) : `R${String(existing.id).padStart(6,'0')}`;
+      let code = (wh && wh.code) ? String(wh.code).trim().slice(0,20) : `R${String(existing.id).padStart(6,'0')}`;
       const [[codeUsed]] = await db(conn).query('SELECT id FROM routes WHERE code=? LIMIT 1', [code]).catch(()=>[[]]);
       if (codeUsed) code = `R${String(existing.id).padStart(6,'0')}`;
       try {
-        const [routeRes] = await db(conn).query('INSERT INTO routes (code,name,rep_id,is_active,created_at) VALUES (?,?,?,1,NOW())', [code, `?? ${name}`, existing.id]);
+        const [routeRes] = await db(conn).query('INSERT INTO routes (code,name,rep_id,is_active,created_at) VALUES (?,?,?,1,NOW())', [code, `خط سير ${name}`, existing.id]);
         await db(conn).query(
           'INSERT INTO route_assignments (route_id,rep_id,from_date,to_date,created_by) SELECT ?,?,CURDATE(),NULL,NULL WHERE NOT EXISTS (SELECT 1 FROM route_assignments WHERE route_id=? AND rep_id=? AND to_date IS NULL)',
           [routeRes.insertId, existing.id, routeRes.insertId, existing.id]
         );
-      } catch (_e) { /* routes table may not exist before migration */ }
+        await db(conn).query(
+          'UPDATE customers SET route_id=? WHERE default_rep_id=? AND (route_id IS NULL OR route_id=0)',
+          [routeRes.insertId, existing.id]
+        );
+      } catch (_e) { if (_e.code !== 'ER_NO_SUCH_TABLE') throw _e; }
     }
     return existing.id;
   }
@@ -173,13 +177,13 @@ async function createRepAssets({ userId, name, region }, conn) {
   try {
     const [routeRes] = await db(conn).query(
       'INSERT INTO routes (code,name,rep_id,is_active,created_at) VALUES (?,?,?,1,NOW())',
-      [code, `?? ${name}`, repId]
+      [code, `خط سير ${name}`, repId]
     );
     await db(conn).query(
       'INSERT INTO route_assignments (route_id,rep_id,from_date,to_date,created_by) VALUES (?,?,CURDATE(),NULL,NULL)',
       [routeRes.insertId, repId]
     );
-  } catch (_e) { /* routes table may not exist before migration */ }
+  } catch (_e) { if (_e.code !== 'ER_NO_SUCH_TABLE') throw _e; }
   return repId;
 }
 

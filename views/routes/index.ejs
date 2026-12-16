@@ -1,9 +1,11 @@
 <%- include('../layout/header') %>
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
   <div class="text-muted small">كل خط سير = كود المنطقة = كود مخزن/خزنة المندوب (لا يُعدّل بعد وجود حركات).</div>
+  <% if (typeof can === 'function' && can('visit.schedule')) { %>
   <a href="/routes/new" class="btn btn-brand px-3 align-self-start align-self-md-auto">
     <i class="fa-solid fa-plus ms-1"></i> إضافة خط سير
   </a>
+  <% } %>
 </div>
 
 <div class="card-x">
@@ -40,7 +42,9 @@
             <td class="num"><%= Number(r.customer_count || 0) %></td>
             <td>
               <div class="d-flex flex-wrap gap-1">
-                <a class="btn btn-sm btn-outline-secondary" href="/routes/<%= r.id %>/edit">تعديل</a>
+                <% if (typeof can === 'function' && can('visit.schedule')) { %>
+                  <a class="btn btn-sm btn-outline-secondary" href="/routes/<%= r.id %>/edit">تعديل</a>
+                <% } %>
                 <% if (typeof can === 'function' && can('collection.review')) { %>
                   <a class="btn btn-sm btn-outline-primary" href="/routes/<%= r.id %>/debt">مديونية مندوب سابق</a>
                 <% } %>

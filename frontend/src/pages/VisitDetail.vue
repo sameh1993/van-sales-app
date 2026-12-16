@@ -187,7 +187,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useAuthStore } from '@/stores/auth';
-import http, { apiError } from '@/api/http';
+import http, { apiError, uuid } from '@/api/http';
 import { getCurrentPosition } from '@/api/geolocation';
 
 const props = defineProps({ id: { type: String, required: true } });
@@ -196,8 +196,8 @@ const data = ref(null); const loading = ref(true); const busy = ref(false); cons
 const collectionDialog = ref(false); const returnDialog = ref(false); const rescheduleDialog = ref(false);
 const editingCollectionId = ref(null); const editingReturnId = ref(null);
 const modifyLineDialog = ref(false); const cancelLineDialog = ref(false);
-const receipt = ref({ invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: crypto.randomUUID() });
-const returnForm = ref({ invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: crypto.randomUUID() });
+const receipt = ref({ invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: uuid() });
+const returnForm = ref({ invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: uuid() });
 const newScheduledFor = ref('');
 const modifyLineForm = ref({ invoiceId: null, lineId: null, itemName: '', qty: '', discount: '' });
 const cancelLineForm = ref({ invoiceId: null, lineId: null, itemName: '', reason: '' });
@@ -277,7 +277,7 @@ async function cancelVisit() { $q.dialog({ title: 'إلغاء الزيارة', m
 function openNewCollection() {
   editingCollectionId.value = null;
   dialogError.value = '';
-  receipt.value = { invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: crypto.randomUUID() };
+  receipt.value = { invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: uuid() };
   collectionDialog.value = true;
 }
 function openEditCollection(r) {
@@ -289,13 +289,13 @@ function openEditCollection(r) {
     invIds.push(Number(a.invoice_id));
     allocs[Number(a.invoice_id)] = String(a.amount);
   }
-  receipt.value = { invoiceIds: invIds, allocations: allocs, amount: String(r.amount), notes: r.notes || '', clientUuid: crypto.randomUUID() };
+  receipt.value = { invoiceIds: invIds, allocations: allocs, amount: String(r.amount), notes: r.notes || '', clientUuid: uuid() };
   collectionDialog.value = true;
 }
 function openNewReturn() {
   editingReturnId.value = null;
   dialogError.value = '';
-  returnForm.value = { invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: crypto.randomUUID() };
+  returnForm.value = { invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: uuid() };
   returnDialog.value = true;
 }
 function openEditReturn(ret) {
@@ -307,7 +307,7 @@ function openEditReturn(ret) {
     lineId: firstLine.invoice_item_id ? Number(firstLine.invoice_item_id) : null,
     qty: firstLine.qty ? String(firstLine.qty) : '',
     notes: ret.notes || '',
-    clientUuid: crypto.randomUUID(),
+    clientUuid: uuid(),
   };
   returnDialog.value = true;
 }
@@ -328,7 +328,7 @@ async function saveCollection() {
     finally { busy.value = false; }
     return;
   }
-  if (await mutate('collections', { customer_id: data.value.visit.customer_id, amount: receipt.value.amount, notes: receipt.value.notes, allocations, client_uuid: receipt.value.clientUuid })) receipt.value = { invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: crypto.randomUUID() };
+  if (await mutate('collections', { customer_id: data.value.visit.customer_id, amount: receipt.value.amount, notes: receipt.value.notes, allocations, client_uuid: receipt.value.clientUuid })) receipt.value = { invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: uuid() };
 }
 async function saveReturn() {
   if (!returnForm.value.invoiceId || !returnForm.value.lineId) return (dialogError.value = 'اختر الفاتورة والصنف');
@@ -347,7 +347,7 @@ async function saveReturn() {
     finally { busy.value = false; }
     return;
   }
-  if (await mutate('returns', { invoice_id: returnForm.value.invoiceId, items: [{ invoice_item_id: returnForm.value.lineId, qty: returnForm.value.qty }], notes: returnForm.value.notes, client_uuid: returnForm.value.clientUuid })) returnForm.value = { invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: crypto.randomUUID() };
+  if (await mutate('returns', { invoice_id: returnForm.value.invoiceId, items: [{ invoice_item_id: returnForm.value.lineId, qty: returnForm.value.qty }], notes: returnForm.value.notes, client_uuid: returnForm.value.clientUuid })) returnForm.value = { invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: uuid() };
 }
 function openReschedule() { dialogError.value = ''; newScheduledFor.value = String(data.value?.visit?.scheduled_for || '').replace(' ', 'T').slice(0, 16); rescheduleDialog.value = true; }
 async function saveReschedule() { busy.value = true; dialogError.value = ''; try { await http.put(`/visits/${id.value}/schedule`, { scheduled_for: newScheduledFor.value }); rescheduleDialog.value = false; await load(); } catch (e) { dialogError.value = apiError(e, 'تعذر تعديل الموعد'); } finally { busy.value = false; } }

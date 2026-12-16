@@ -30,8 +30,10 @@
     <a href="/urgent-visits" class="<%= active==='urgent_visits'?'active':'' %>"><i class="fa-solid fa-bolt"></i> الزيارات العاجلة</a>
     <% } %>
 
-    <% if (can('visit.schedule')) { %>
+    <% if (can('visit.schedule') || can('collection.review')) { %>
     <a href="/routes" class="<%= active==='routes'?'active':'' %>"><i class="fa-solid fa-route"></i> خطوط السير</a>
+    <% } %>
+    <% if (can('visit.schedule')) { %>
     <a href="/distribution-routes" class="<%= active==='distribution-routes'?'active':'' %>"><i class="fa-solid fa-calendar-days"></i> خطوط التوزيع</a>
     <% } %>
 
@@ -62,7 +64,7 @@
     <% if (can('receipt_voucher.view') || can('return_voucher.view')) { %>
     <div class="section-label">المخزن</div>
     <a href="/issue-vouchers" class="<%= active==='issue_vouchers'?'active':'' %>"><i class="fa-solid fa-dolly"></i> أذون الصرف</a>
-    <a href="/issue-vouchers/in-transit" class="<%= active==='issue_vouchers'?'active':'' %>"><i class="fa-solid fa-truck-fast"></i> بضاعة في الطريق</a>
+    <a href="/issue-vouchers/in-transit" class="<%= active==='issue_vouchers'?'active':'' %>"><i class="fa-solid fa-truck-fast"></i> أذون صرف معلقة</a>
     <a href="/receipt-vouchers" class="<%= active==='receipt_vouchers'?'active':'' %>"><i class="fa-solid fa-truck-ramp-box"></i> أذون الإضافة</a>
     <a href="/return-vouchers" class="<%= active==='return_vouchers'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> المرتجعات</a>
     <a href="/transfers" class="<%= active==='transfers'?'active':'' %>"><i class="fa-solid fa-right-left"></i> تحويلات المخازن</a>
@@ -86,8 +88,8 @@
     <div class="section-label">الإعدادات</div>
     <a href="/warehouses" class="<%= active==='warehouses'?'active':'' %>"><i class="fa-solid fa-warehouse"></i> المخازن</a>
     <a href="/items" class="<%= active==='items'?'active':'' %>"><i class="fa-solid fa-boxes-stacked"></i> الأصناف</a>
-    <a href="/customers" class="<%= active==='customers'?'active':'' %>"><i class="fa-solid fa-users"></i> العملاء</a>
-    <a href="/suppliers" class="<%= active==='suppliers'?'active':'' %>"><i class="fa-solid fa-truck-field"></i> الموردين</a>
+    <!-- <a href="/customers" class="<%= active==='customers'?'active':'' %>"><i class="fa-solid fa-users"></i> العملاء</a>
+    <a href="/suppliers" class="<%= active==='suppliers'?'active':'' %>"><i class="fa-solid fa-truck-field"></i> الموردين</a> -->
     <a href="/users" class="<%= active==='users'?'active':'' %>"><i class="fa-solid fa-user-gear"></i> المستخدمين</a>
     <% if (can('roles.manage')) { %><a href="/roles" class="<%= active==='roles'?'active':'' %>"><i class="fa-solid fa-user-shield"></i> الأدوار والصلاحيات</a><% } %>
     <% if (can('settings.manage')) { %><a href="/settings" class="<%= active==='settings'?'active':'' %>"><i class="fa-solid fa-sliders"></i> إعدادات النظام</a><% } %>

@@ -7,7 +7,7 @@
     إلى مخزن المندوب: <strong><%= voucher.to_warehouse_name || '—' %></strong> |
     التاريخ: <%= voucher.voucher_date %>
   </div>
-  <% const st = {draft:'مسودة', issued:'مصروف', in_transit:'في الطريق', settled:'مُسوّى', rejected:'مرفوض'}; %>
+  <% const st = {draft:'مسودة', issued:'مصروف', in_transit:'معلّق بين المخزن والمندوب', settled:'مُسوّى', rejected:'مرفوض'}; %>
   <span class="badge-status badge-<%= voucher.status %> mb-3 d-inline-block"><%= st[voucher.status] || voucher.status %></span>
 
   <table class="table table-x">
@@ -18,8 +18,8 @@
   </table>
 
   <% if (voucher.status === 'draft') { %>
-  <form method="POST" action="/issue-vouchers/<%= voucher.id %>/issue" onsubmit="return confirm('تأكيد صرف البضاعة من المخزن ووضعها «في الطريق»؟')">
-    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> اعتماد وصرف البضاعة «في الطريق»</button>
+  <form method="POST" action="/issue-vouchers/<%= voucher.id %>/issue" onsubmit="return confirm('تأكيد اعتماد إذن الصرف؟ ستخرج البضاعة من المخزن ويصبح الإذن «معلّقًا بين المخزن والمندوب».')">
+    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> اعتماد إذن الصرف (معلّق بين المخزن والمندوب)</button>
   </form>
   <% } %>
 
@@ -36,7 +36,7 @@
 
   <% if (voucher.status === 'in_transit' && !canAccept) { %>
   <div class="alert alert-info py-2 small mt-3">
-    هذا الإذن في حالة «في الطريق» وي attendre قبول المندوب. ليس لديك صلاحية لقبول أو رفض هذا الإذن.
+    هذا الإذن «معلّق بين المخزن والمندوب» في انتظار قبول المندوب. ليس لديك صلاحية لقبول أو رفض هذا الإذن.
   </div>
   <% } %>
 </div>

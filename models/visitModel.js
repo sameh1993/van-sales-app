@@ -133,7 +133,7 @@ async function findForUpdate(id, conn) {
 }
 
 /** زيارة مفتوحة لنفس المندوب والعميل في نفس اليوم (لو موجودة) */
-/** ????? ?????? ???? ??????? (?? ????) ? 1.12.1 */
+/** زيارة مفتوحة لنفس المندوب (أي عميل) — 1.12.1 */
 async function findOpenByRep(repId, conn, excludeVisitId = null) {
   const params = [repId];
   let extra = '';
@@ -248,11 +248,11 @@ module.exports = {
   /** يمنع فتح زيارة جديدة إذا كانت هناك زيارة مفتوحة لنفس المندوب/العميل/اليوم */
   async ensureOpenVisit(conn, { repId, customerId, visitDate, userId, notes, clientUuid = null, checkin = null }) {
     const visitModes = await settingsModel.getSetting(conn, 'visit_modes') || 'both';
-    if (!['both', 'unscheduled_only'].includes(visitModes)) throw new Error('???????? ??? ???????? ?????? ?? ??????? ??????');
+    if (!['both', 'unscheduled_only'].includes(visitModes)) throw new Error('الزيارات غير المجدولة موقوفة من إعدادات النظام');
     const date = visitDate || await currentDate(conn);
     const existing = await findOpenByRep(repId, conn);
     if (existing) {
-      throw operationalError(409, 'VISIT_ALREADY_OPEN', `???? ????? ?????? ???? ??????? ?????? (??? ???????: ${existing.visit_no}). ?????? ?? ????? ?????.`);
+      throw operationalError(409, 'VISIT_ALREADY_OPEN', `يوجد زيارة مفتوحة لهذا المندوب بالفعل (رقم الزيارة: ${existing.visit_no}). أغلقها أو ألغها أولاً.`);
     }
 
     const visitNo = await documentSequenceModel.nextNumber(conn, 'VIS');

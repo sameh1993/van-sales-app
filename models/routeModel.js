@@ -11,7 +11,7 @@ const pool = require('../config/db');
 
 const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
-function normalizeCode(code) { return String(code || '').trim().toUpperCase().slice(0, 30); }
+function normalizeCode(code) { return String(code || '').trim().toUpperCase().slice(0, 20); }
 function normalizeName(name, max = 150) { return String(name || '').trim().slice(0, max); }
 function parseWeekday(v) {
   const n = Number(v);
@@ -42,16 +42,42 @@ async function assertCodeAvailable(conn, code, exclude) {
   if (used) throw new Error(`الكود ${code} مستخدم بالفعل في ${used.src}`);
 }
 
+async function warehouseHasMovements(conn, warehouseId) {
+  if (!warehouseId) return false;
+  const [[w]] = await db(conn).query('SELECT COUNT(*) AS n FROM warehouse_transactions WHERE warehouse_id=?', [warehouseId]);
+  return Number(w.n) > 0;
+}
+
+async function treasuryHasMovements(conn, treasuryId) {
+  if (!treasuryId) return false;
+  const [[t]] = await db(conn).query('SELECT COUNT(*) AS n FROM treasury_transactions WHERE from_treasury_id=? OR to_treasury_id=?', [treasuryId, treasuryId]);
+  return Number(t.n) > 0;
+}
+
 async function hasMovements(conn, warehouseId, treasuryId) {
-  if (warehouseId) {
-    const [[w]] = await db(conn).query('SELECT COUNT(*) AS n FROM warehouse_transactions WHERE warehouse_id=?', [warehouseId]);
-    if (Number(w.n) > 0) return true;
-  }
-  if (treasuryId) {
-    const [[t]] = await db(conn).query('SELECT COUNT(*) AS n FROM treasury_transactions WHERE from_treasury_id=? OR to_treasury_id=?', [treasuryId, treasuryId]);
-    if (Number(t.n) > 0) return true;
-  }
+  if (await warehouseHasMovements(conn, warehouseId)) return true;
+  if (await treasuryHasMovements(conn, treasuryId)) return true;
   return false;
+}
+
+async function findAssetsByCode(conn, code) {
+  const [[w]] = await db(conn).query('SELECT id FROM warehouses WHERE code=? LIMIT 1', [code]);
+  const [[t]] = await db(conn).query('SELECT id FROM treasuries WHERE code=? LIMIT 1', [code]);
+  return {
+    warehouseId: w ? Number(w.id) : null,
+    treasuryId: t ? Number(t.id) : null,
+  };
+}
+
+async function generateRouteCode(conn) {
+  const [[row]] = await db(conn).query('SELECT COALESCE(MAX(id),0) AS m FROM routes');
+  let n = Number(row.m) + 1;
+  for (let i = 0; i < 100; i++) {
+    const code = `R${String(n).padStart(6, '0')}`.slice(0, 20);
+    if (!(await codeUsed(conn, code, {}))) return code;
+    n += 1;
+  }
+  return `R${Date.now().toString(36).toUpperCase()}`.slice(0, 20);
 }
 
 async function list(opts, conn) {
@@ -122,27 +148,111 @@ async function customerOptions(routeId, conn) {
   return rows;
 }
 
-async function alignRepAssetsToCode(conn, rep, code) {
-  const moved = await hasMovements(conn, rep.warehouse_id, rep.treasury_id);
+async function alignRepAssetsToCode(conn, rep, code, exclude, options) {
+  exclude = exclude || {};
+  options = options || {};
   const blocked = 'لا يمكن تغيير كود المخزن/الخزنة بعد وجود حركات. أنشئ خط سير جديدًا بكود مختلف.';
+  const codeExclude = {
+    routeId: exclude.routeId,
+    warehouseId: rep.warehouse_id,
+    treasuryId: rep.treasury_id,
+  };
 
-  if (rep.warehouse_id && rep.warehouse_code && String(rep.warehouse_code) !== String(code)) {
-    if (moved) throw new Error(blocked);
-    await assertCodeAvailable(conn, code, { warehouseId: rep.warehouse_id, treasuryId: rep.treasury_id });
-    await conn.query('UPDATE warehouses SET code=? WHERE id=?', [code, rep.warehouse_id]);
-  } else if (rep.warehouse_id && !rep.warehouse_code) {
-    await assertCodeAvailable(conn, code, { warehouseId: rep.warehouse_id, treasuryId: rep.treasury_id });
-    await conn.query('UPDATE warehouses SET code=? WHERE id=?', [code, rep.warehouse_id]);
+  if (rep.warehouse_id && String(rep.warehouse_code || '') !== String(code)) {
+    if (await warehouseHasMovements(conn, rep.warehouse_id)) {
+      if (!options.allowLockedMismatch) throw new Error(blocked);
+    } else {
+      await assertCodeAvailable(conn, code, codeExclude);
+      await conn.query('UPDATE warehouses SET code=? WHERE id=?', [code, rep.warehouse_id]);
+    }
   }
 
-  if (rep.treasury_id && rep.treasury_code && String(rep.treasury_code) !== String(code)) {
-    if (moved) throw new Error(blocked);
-    await assertCodeAvailable(conn, code, { treasuryId: rep.treasury_id, warehouseId: rep.warehouse_id });
-    await conn.query('UPDATE treasuries SET code=? WHERE id=?', [code, rep.treasury_id]);
-  } else if (rep.treasury_id && !rep.treasury_code) {
-    await assertCodeAvailable(conn, code, { treasuryId: rep.treasury_id, warehouseId: rep.warehouse_id });
-    await conn.query('UPDATE treasuries SET code=? WHERE id=?', [code, rep.treasury_id]);
+  if (rep.treasury_id && String(rep.treasury_code || '') !== String(code)) {
+    if (await treasuryHasMovements(conn, rep.treasury_id)) {
+      if (!options.allowLockedMismatch) throw new Error(blocked);
+    } else {
+      await assertCodeAvailable(conn, code, codeExclude);
+      await conn.query('UPDATE treasuries SET code=? WHERE id=?', [code, rep.treasury_id]);
+    }
   }
+}
+
+/**
+ * نقل أصول خط السير (المخزن/الخزنة) للمندوب الجديد مع الحفاظ على الأكواد الثابتة.
+ * لا يتم تغيير أي كود بعد الحركة؛ يتم تبديل ملكية الأصل بين المندوبين.
+ * يُشترط أن يكون مخزن/خزنة المندوب الجديد بلا حركات حتى لا تُنقل عهدته للقديم.
+ */
+async function swapRepAssets(conn, fromRep, toRep) {
+  if (!fromRep || !toRep || !fromRep.id || !toRep.id) return false;
+  if (await hasMovements(conn, toRep.warehouse_id, toRep.treasury_id)) {
+    throw new Error('المندوب الجديد لديه حركات على مخزنه أو خزنته؛ لا يمكن نقل خط السير إليه قبل تصفية عهدته');
+  }
+
+  if (fromRep.warehouse_id && toRep.warehouse_id && Number(fromRep.warehouse_id) !== Number(toRep.warehouse_id)) {
+    await conn.query('UPDATE reps SET warehouse_id=? WHERE id=?', [toRep.warehouse_id, fromRep.id]);
+    await conn.query('UPDATE reps SET warehouse_id=? WHERE id=?', [fromRep.warehouse_id, toRep.id]);
+    if (toRep.name) await conn.query('UPDATE warehouses SET name=? WHERE id=?', [`مخزن ${toRep.name}`, fromRep.warehouse_id]);
+    if (fromRep.name) await conn.query('UPDATE warehouses SET name=? WHERE id=?', [`مخزن ${fromRep.name}`, toRep.warehouse_id]);
+  }
+
+  const fromTreasury = fromRep.treasury_id;
+  const toTreasury = toRep.treasury_id;
+  if (fromTreasury) {
+    await conn.query('UPDATE treasuries SET rep_id=NULL WHERE id=?', [fromTreasury]);
+    if (toTreasury) await conn.query('UPDATE treasuries SET rep_id=? WHERE id=?', [fromRep.id, toTreasury]);
+    await conn.query('UPDATE treasuries SET rep_id=? WHERE id=?', [toRep.id, fromTreasury]);
+    if (toRep.name) await conn.query('UPDATE treasuries SET name=? WHERE id=?', [`خزنة ${toRep.name}`, fromTreasury]);
+    if (toTreasury && fromRep.name) await conn.query('UPDATE treasuries SET name=? WHERE id=?', [`خزنة ${fromRep.name}`, toTreasury]);
+  }
+  return true;
+}
+
+async function getRepAssets(conn, repId) {
+  const [rows] = await db(conn).query(
+    `SELECT rp.id, u.name AS rep_name, rp.warehouse_id, w.code AS warehouse_code,
+            t.id AS treasury_id, t.code AS treasury_code
+     FROM reps rp
+     JOIN users u ON u.id=rp.user_id
+     LEFT JOIN warehouses w ON w.id=rp.warehouse_id
+     LEFT JOIN treasuries t ON t.rep_id=rp.id
+     WHERE rp.id=? LIMIT 1`,
+    [repId]
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: Number(row.id),
+    name: row.rep_name,
+    warehouse_id: row.warehouse_id,
+    warehouse_code: row.warehouse_code,
+    treasury_id: row.treasury_id,
+    treasury_code: row.treasury_code,
+  };
+}
+
+async function findAssetHolderRep(conn, code, excludeWarehouseId, excludeTreasuryId) {
+  const [byWarehouse] = await db(conn).query(
+    `SELECT rp.id, u.name AS rep_name, rp.warehouse_id, w.code AS warehouse_code,
+            t.id AS treasury_id, t.code AS treasury_code
+     FROM warehouses w
+     JOIN reps rp ON rp.warehouse_id = w.id
+     JOIN users u ON u.id = rp.user_id
+     LEFT JOIN treasuries t ON t.rep_id = rp.id
+     WHERE w.code=? AND w.id<>? LIMIT 1 FOR UPDATE`,
+    [code, excludeWarehouseId || 0]
+  );
+  if (byWarehouse.length) return byWarehouse[0];
+  const [byTreasury] = await db(conn).query(
+    `SELECT rp.id, u.name AS rep_name, rp.warehouse_id, w.code AS warehouse_code,
+            t.id AS treasury_id, t.code AS treasury_code
+     FROM treasuries t
+     JOIN reps rp ON rp.id = t.rep_id
+     JOIN users u ON u.id = rp.user_id
+     LEFT JOIN warehouses w ON w.id = rp.warehouse_id
+     WHERE t.code=? AND t.id<>? LIMIT 1 FOR UPDATE`,
+    [code, excludeTreasuryId || 0]
+  );
+  return byTreasury[0] || null;
 }
 
 async function create(input) {
@@ -150,12 +260,13 @@ async function create(input) {
   try {
     await conn.beginTransaction();
     const cleanName = normalizeName(input.name);
-    const cleanCode = normalizeCode(input.code);
+    let cleanCode = normalizeCode(input.code);
     const repId = input.repId ? Number(input.repId) : null;
     const actorId = input.actorId || null;
     const allowedRepIds = input.allowedRepIds;
     if (!cleanName) throw new Error('اسم خط السير مطلوب');
-    if (!cleanCode) throw new Error('كود خط السير مطلوب');
+    if (Array.isArray(allowedRepIds) && !repId) throw new Error('اختر مندوبًا تابعًا لنطاقك');
+    if (!cleanCode) cleanCode = await generateRouteCode(conn);
     await assertCodeAvailable(conn, cleanCode, {});
 
     let rep = null;
@@ -166,7 +277,7 @@ async function create(input) {
          FROM reps r JOIN users u ON u.id=r.user_id
          LEFT JOIN warehouses w ON w.id=r.warehouse_id
          LEFT JOIN treasuries t ON t.rep_id=r.id
-         WHERE r.id=? FOR UPDATE`,
+         WHERE r.id=? AND r.is_active=1 AND u.is_active=1 FOR UPDATE`,
         [repId]
       );
       if (!r) throw new Error('المندوب غير موجود');
@@ -208,12 +319,15 @@ async function update(input) {
     const nextRepId = input.repId ? Number(input.repId) : null;
     const actorId = input.actorId || null;
     const allowedRepIds = input.allowedRepIds;
+    const requestedCode = input.code === undefined || input.code === null ? '' : normalizeCode(input.code);
 
     const [[route]] = await conn.query(
       `SELECT r.*, w.id AS warehouse_id, w.code AS warehouse_code,
-              t.id AS treasury_id, t.code AS treasury_code
+              t.id AS treasury_id, t.code AS treasury_code,
+              u.name AS rep_name
        FROM routes r
        LEFT JOIN reps rep ON rep.id=r.rep_id
+       LEFT JOIN users u ON u.id=rep.user_id
        LEFT JOIN warehouses w ON w.id=rep.warehouse_id
        LEFT JOIN treasuries t ON t.rep_id=rep.id
        WHERE r.id=? FOR UPDATE`,
@@ -221,59 +335,148 @@ async function update(input) {
     );
     if (!route) throw new Error('خط السير غير موجود');
 
-    if (Array.isArray(allowedRepIds) && route.rep_id && !allowedRepIds.includes(Number(route.rep_id)) && nextRepId !== Number(route.rep_id)) {
-      throw new Error('لا تملك صلاحية على هذا الخط');
-    }
-
     const oldRepId = route.rep_id ? Number(route.rep_id) : null;
 
-    if (nextRepId !== oldRepId) {
-      if (nextRepId) {
-        if (Array.isArray(allowedRepIds) && !allowedRepIds.includes(nextRepId)) throw new Error('المندوب خارج نطاق صلاحيتك');
-        const [[newRep]] = await conn.query(
-          `SELECT r.id,r.warehouse_id,u.name,w.code AS warehouse_code,t.id AS treasury_id,t.code AS treasury_code
-           FROM reps r JOIN users u ON u.id=r.user_id
-           LEFT JOIN warehouses w ON w.id=r.warehouse_id
-           LEFT JOIN treasuries t ON t.rep_id=r.id
-           WHERE r.id=? FOR UPDATE`,
-          [nextRepId]
-        );
-        if (!newRep) throw new Error('المندوب غير موجود');
-        const [[taken]] = await conn.query('SELECT id FROM routes WHERE rep_id=? AND id<>? LIMIT 1', [nextRepId, route.id]);
-        if (taken) throw new Error('هذا المندوب له خط سير آخر');
-
-        // الكود ثابت: نخليه هو نفسه على مخزن وخزنة المندوب الجديد.
-        await alignRepAssetsToCode(conn, newRep, route.code);
-
-        if (oldRepId) {
-          await conn.query(
-            'UPDATE route_assignments SET to_date=CURDATE() WHERE route_id=? AND rep_id=? AND to_date IS NULL',
-            [route.id, oldRepId]
-          );
-        }
-        await conn.query(
-          'INSERT INTO route_assignments (route_id,rep_id,from_date,to_date,created_by) VALUES (?,?,CURDATE(),NULL,?)',
-          [route.id, nextRepId, actorId]
-        );
-        await conn.query('UPDATE routes SET name=?, rep_id=? WHERE id=?', [cleanName, nextRepId, route.id]);
-        await conn.query(
-          'UPDATE customers SET default_rep_id=? WHERE route_id=? AND (default_rep_id=? OR default_rep_id IS NULL)',
-          [nextRepId, route.id, oldRepId || 0]
-        );
-        // ملاحظة مقصودة: لا نمس invoices.rep_id ولا invoice_returns.rep_id ولا customer_receipts.rep_id.
-      } else {
-        if (oldRepId) {
-          await conn.query(
-            'UPDATE route_assignments SET to_date=CURDATE() WHERE route_id=? AND rep_id=? AND to_date IS NULL',
-            [route.id, oldRepId]
-          );
-        }
-        await conn.query('UPDATE routes SET name=?, rep_id=NULL WHERE id=?', [cleanName, route.id]);
+    if (Array.isArray(allowedRepIds)) {
+      if (oldRepId) {
+        if (!allowedRepIds.includes(oldRepId)) throw new Error('لا تملك صلاحية على هذا الخط');
+      } else if (!nextRepId || !allowedRepIds.includes(nextRepId)) {
+        throw new Error('لا تملك صلاحية على هذا الخط');
       }
-    } else {
-      await conn.query('UPDATE routes SET name=? WHERE id=?', [cleanName, route.id]);
     }
 
+    let routeCode = route.code;
+    if (requestedCode && requestedCode !== routeCode) {
+      let oldWarehouseId = route.warehouse_id || null;
+      let oldTreasuryId = route.treasury_id || null;
+      if (!oldWarehouseId || !oldTreasuryId) {
+        const holder = await findAssetHolderRep(conn, routeCode, 0, 0);
+        if (holder) {
+          oldWarehouseId = oldWarehouseId || holder.warehouse_id;
+          oldTreasuryId = oldTreasuryId || holder.treasury_id;
+        }
+      }
+      if (!oldWarehouseId || !oldTreasuryId) {
+        const oldAssets = await findAssetsByCode(conn, routeCode);
+        oldWarehouseId = oldWarehouseId || oldAssets.warehouseId;
+        oldTreasuryId = oldTreasuryId || oldAssets.treasuryId;
+      }
+      if (await hasMovements(conn, oldWarehouseId, oldTreasuryId)) {
+        throw new Error('لا يمكن تغيير كود خط السير بعد وجود حركات على المخزن أو الخزنة');
+      }
+      await assertCodeAvailable(conn, requestedCode, {
+        routeId: route.id,
+        warehouseId: oldWarehouseId,
+        treasuryId: oldTreasuryId,
+      });
+      if (oldWarehouseId) await conn.query('UPDATE warehouses SET code=? WHERE id=?', [requestedCode, oldWarehouseId]);
+      if (oldTreasuryId) await conn.query('UPDATE treasuries SET code=? WHERE id=?', [requestedCode, oldTreasuryId]);
+      await conn.query('UPDATE routes SET code=? WHERE id=?', [requestedCode, route.id]);
+      route.code = requestedCode;
+      if (route.warehouse_id) route.warehouse_code = requestedCode;
+      if (route.treasury_id) route.treasury_code = requestedCode;
+      routeCode = requestedCode;
+    }
+
+    if (nextRepId === oldRepId) {
+      await conn.query('UPDATE routes SET name=? WHERE id=?', [cleanName, route.id]);
+      await conn.commit();
+      return;
+    }
+
+    if (!nextRepId) {
+      if (oldRepId) {
+        await conn.query(
+          'UPDATE route_assignments SET to_date=CURDATE() WHERE route_id=? AND rep_id=? AND to_date IS NULL',
+          [route.id, oldRepId]
+        );
+        await conn.query(
+          'UPDATE customers SET default_rep_id=NULL WHERE route_id=? AND default_rep_id=?',
+          [route.id, oldRepId]
+        );
+      }
+      await conn.query('UPDATE routes SET name=?, rep_id=NULL WHERE id=?', [cleanName, route.id]);
+      await conn.commit();
+      return;
+    }
+
+    if (Array.isArray(allowedRepIds) && !allowedRepIds.includes(nextRepId)) {
+      throw new Error('المندوب خارج نطاق صلاحيتك');
+    }
+    const [[newRep]] = await conn.query(
+      `SELECT r.id,r.warehouse_id,r.is_active AS rep_active,
+              u.name AS rep_name,u.is_active AS user_active,
+              w.code AS warehouse_code,t.id AS treasury_id,t.code AS treasury_code
+       FROM reps r JOIN users u ON u.id=r.user_id
+       LEFT JOIN warehouses w ON w.id=r.warehouse_id
+       LEFT JOIN treasuries t ON t.rep_id=r.id
+       WHERE r.id=? FOR UPDATE`,
+      [nextRepId]
+    );
+    if (!newRep) throw new Error('المندوب غير موجود');
+    if (!Number(newRep.rep_active) || !Number(newRep.user_active)) throw new Error('المندوب غير مفعّل');
+
+    // خط السير 1:1 مع المندوب: لو المندوب الجديد على خط آخر، نُخرجه منه أولًا.
+    const [[otherRoute]] = await conn.query(
+      'SELECT id FROM routes WHERE rep_id=? AND id<>? LIMIT 1 FOR UPDATE',
+      [nextRepId, route.id]
+    );
+    if (otherRoute) {
+      await conn.query(
+        'UPDATE route_assignments SET to_date=CURDATE() WHERE route_id=? AND rep_id=? AND to_date IS NULL',
+        [otherRoute.id, nextRepId]
+      );
+      await conn.query('UPDATE routes SET rep_id=NULL WHERE id=?', [otherRoute.id]);
+      await conn.query(
+        'UPDATE customers SET default_rep_id=NULL WHERE route_id=? AND default_rep_id=?',
+        [otherRoute.id, nextRepId]
+      );
+    }
+
+    const newRepAssets = {
+      id: nextRepId,
+      name: newRep.rep_name,
+      warehouse_id: newRep.warehouse_id,
+      warehouse_code: newRep.warehouse_code,
+      treasury_id: newRep.treasury_id,
+      treasury_code: newRep.treasury_code,
+    };
+
+    const holder = await findAssetHolderRep(conn, routeCode, newRepAssets.warehouse_id, newRepAssets.treasury_id);
+    if (holder && Number(holder.id) !== nextRepId) {
+      await swapRepAssets(conn, {
+        id: Number(holder.id),
+        name: holder.rep_name,
+        warehouse_id: holder.warehouse_id,
+        warehouse_code: holder.warehouse_code,
+        treasury_id: holder.treasury_id,
+        treasury_code: holder.treasury_code,
+      }, newRepAssets);
+    }
+    const assignedAssets = await getRepAssets(conn, nextRepId);
+    if (assignedAssets && (
+      String(assignedAssets.warehouse_code || '') !== String(routeCode)
+      || String(assignedAssets.treasury_code || '') !== String(routeCode)
+    )) {
+      await alignRepAssetsToCode(conn, assignedAssets, routeCode, { routeId: route.id }, { allowLockedMismatch: true });
+    }
+
+    if (oldRepId) {
+      await conn.query(
+        'UPDATE route_assignments SET to_date=CURDATE() WHERE route_id=? AND rep_id=? AND to_date IS NULL',
+        [route.id, oldRepId]
+      );
+    }
+    await conn.query(
+      'INSERT INTO route_assignments (route_id,rep_id,from_date,to_date,created_by) VALUES (?,?,CURDATE(),NULL,?)',
+      [route.id, nextRepId, actorId]
+    );
+    await conn.query('UPDATE routes SET name=?, rep_id=? WHERE id=?', [cleanName, nextRepId, route.id]);
+    await conn.query(
+      'UPDATE customers SET default_rep_id=? WHERE route_id=? AND (default_rep_id=? OR default_rep_id IS NULL)',
+      [nextRepId, route.id, oldRepId || 0]
+    );
+    // ملاحظة مقصودة: لا نمس invoices.rep_id ولا invoice_returns.rep_id ولا customer_receipts.rep_id.
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
 }
@@ -336,7 +539,7 @@ async function saveDistributionRoute(input) {
 
     const [[route]] = await conn.query('SELECT id,rep_id FROM routes WHERE id=? FOR UPDATE', [routeId]);
     if (!route) throw new Error('خط السير غير موجود');
-    if (Array.isArray(allowedRepIds) && route.rep_id && !allowedRepIds.includes(Number(route.rep_id))) {
+    if (Array.isArray(allowedRepIds) && (!route.rep_id || !allowedRepIds.includes(Number(route.rep_id)))) {
       throw new Error('لا تملك صلاحية على هذا الخط');
     }
 
@@ -348,8 +551,14 @@ async function saveDistributionRoute(input) {
 
     let distId = distIdInput;
     if (distId) {
-      const [[existing]] = await conn.query('SELECT id FROM distribution_routes WHERE id=? FOR UPDATE', [distId]);
+      const [[existing]] = await conn.query('SELECT id,route_id FROM distribution_routes WHERE id=? FOR UPDATE', [distId]);
       if (!existing) throw new Error('خط التوزيع غير موجود');
+      if (Array.isArray(allowedRepIds)) {
+        const [[oldRoute]] = await conn.query('SELECT rep_id FROM routes WHERE id=? FOR UPDATE', [existing.route_id]);
+        if (!oldRoute || !oldRoute.rep_id || !allowedRepIds.includes(Number(oldRoute.rep_id))) {
+          throw new Error('لا تملك صلاحية على هذا الخط');
+        }
+      }
       await conn.query(
         'UPDATE distribution_routes SET route_id=?, code=?, name=?, weekday=? WHERE id=?',
         [route.id, cleanCode, cleanName, day, distId]

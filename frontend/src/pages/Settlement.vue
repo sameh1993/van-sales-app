@@ -183,7 +183,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { Notify } from 'quasar';
-import http, { apiError } from '@/api/http';
+import http, { apiError, uuid } from '@/api/http';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
@@ -194,7 +194,7 @@ const saving = ref(false);
 const error = ref('');
 const actualCash = ref('');
 const notes = ref('');
-let clientUuid = crypto.randomUUID();
+let clientUuid = uuid();
 
 const items = computed(() => meta.value?.items || []);
 const cash = computed(() => meta.value?.cash || {});
@@ -270,7 +270,7 @@ function applyMeta(data) {
   };
   const closing = data.cash ? data.cash.closingBalance : '0.0000';
   actualCash.value = fmtQty(closing);
-  clientUuid = crypto.randomUUID();
+  clientUuid = uuid();
 }
 
 function resetItems() {

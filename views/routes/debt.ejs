@@ -80,17 +80,17 @@
               <td class="num"><%= String(inv.invoice_date || '').slice(0, 10) %></td>
               <td><%= inv.rep_name %></td>
               <td><%= inv.customer_name %></td>
-              <td class="num"><%= Number(inv.grand_total || 0).toFixed(2) %></td>
-              <td class="num"><%= Number(inv.paid_amount || 0).toFixed(2) %></td>
-              <td class="num fw-bold"><%= Number(inv.remaining_amount || 0).toFixed(2) %></td>
+              <td class="num"><%= format.formatMoney(inv.grand_total) %></td>
+              <td class="num"><%= format.formatMoney(inv.paid_amount) %></td>
+              <td class="num fw-bold"><%= format.formatMoney(inv.remaining_amount) %></td>
               <td>
                 <input type="hidden" name="invoice_id" value="<%= inv.id %>">
                 <input
                   type="number"
                   name="amount"
                   class="form-control form-control-sm num"
-                  min="0"
-                  max="<%= Number(inv.remaining_amount || 0).toFixed(2) %>"
+                  min="0.01"
+                  max="<%= inv.remaining_amount %>"
                   step="0.01"
                   inputmode="decimal"
                   placeholder="0.00"

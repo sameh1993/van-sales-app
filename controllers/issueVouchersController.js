@@ -1,5 +1,5 @@
 /**
- * Controller أذون الصرف (مع دعم «في الطريق» U4).
+ * Controller أذون الصرف (مع دعم «إذن صرف معلق بين المخزن والمندوب» U4).
  */
 
 const IssueVoucherModel = require('../models/issueVoucherModel');
@@ -28,11 +28,11 @@ async function view(req, res) {
   });
 }
 
-// اعتماد إذن الصرف: تحويل من المخزن الرئيسي إلى «في الطريق» (مش بيع مباشر لمخزن المندوب)
+// اعتماد إذن الصرف: وضع الإذن «معلّق بين المخزن والمندوب» (مش بيع مباشر لمخزن المندوب)
 async function issue(req, res) {
   try {
     const result = await issueService.issue(req.params.id, req.session.user.id);
-    req.flash('success', 'تم اعتماد إذن الصرف ووضع البضاعة «في الطريق» للمندوب');
+    req.flash('success', 'تم اعتماد إذن الصرف وأصبح معلّقًا بين المخزن والمندوب');
   } catch (err) {
     console.error(err);
     req.flash('error', safeMessage(err));
@@ -40,7 +40,7 @@ async function issue(req, res) {
   res.redirect('/issue-vouchers/' + req.params.id);
 }
 
-// قبول البضاعة في الطريق: إضافة لمخزن المندوب واستكمال الإذن
+// قبول البضاعة من الإذن المعلق: إضافة لمخزن المندوب واستكمال الإذن
 async function accept(req, res) {
   try {
     const voucher = await IssueVoucherModel.findDetail(req.params.id);
@@ -50,14 +50,11 @@ async function accept(req, res) {
       return res.redirect('/issue-vouchers/' + req.params.id);
     }
     await IssueVoucherModel.acceptInTransit(req.params.id, { userId: req.session.user.id });
-    req.flash('success', 'تم قبول البضاعة وإضافتها لمخزنك');
+    req.flash('success', 'تم قبول البضاعة من الإذن المعلق وإضافتها لمخزنك');
 
-    // إشعار администратор/أمين المخزن بالقبول
+    // إشعار المدير/أمين المخزن بالقبول
     try {
-      const [adminUsers] = await require('../config/db').pool.query(
-        `SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id
-         WHERE r.name IN ('أدمن','مدير مبيعات','مدير مخزن') AND u.is_active=1 LIMIT 5`
-      );
+      const adminUsers = await IssueVoucherModel.listAdminNotificationUsers();
       for (const au of adminUsers) {
         await notificationModel.create({
           userId: au.id,
@@ -87,7 +84,7 @@ async function accept(req, res) {
   res.redirect('/issue-vouchers/' + req.params.id);
 }
 
-// رفض البضاعة في الطريق: إعادة للمخزن المصدر
+// رفض الإذن المعلق: إعادة البضاعة للمخزن المصدر
 async function reject(req, res) {
   try {
     const voucher = await IssueVoucherModel.findDetail(req.params.id);
@@ -98,18 +95,11 @@ async function reject(req, res) {
     }
     const reason = req.body.reason || null;
     await IssueVoucherModel.rejectInTransit(req.params.id, { userId: req.session.user.id, reason });
-    req.flash('success', 'تم رفض البضاعة وإعادتها للمخزن المصدر');
+    req.flash('success', 'تم رفض الإذن المعلق وإعادة البضاعة للمخزن المصدر');
 
     // إشعار مدير المخزن وأمين المخزن بالرفض (المخزن المصدر)
     try {
-      const [warehouseUsers] = await require('../config/db').pool.query(
-        `SELECT u.id FROM users u
-         JOIN user_roles ur ON ur.user_id=u.id
-         JOIN roles r ON r.id=ur.role_id
-         JOIN user_warehouses uw ON uw.user_id=u.id AND uw.warehouse_id=?
-         WHERE r.name IN ('مدير مخزن','أمين مخزن') AND u.is_active=1`,
-        [voucher.warehouse_id]
-      );
+      const warehouseUsers = await IssueVoucherModel.listWarehouseNotificationUsers(voucher.warehouse_id);
       for (const wu of warehouseUsers) {
         await notificationModel.create({
           userId: wu.id,
@@ -139,19 +129,11 @@ async function reject(req, res) {
   res.redirect('/issue-vouchers/' + req.params.id);
 }
 
-// تقرير بضاعة في الطريق (إذون في حالة in_transit)
+// تقرير أذون الصرف المعلقة (إذون في حالة in_transit)
 async function inTransit(req, res) {
-  const [rows] = await require('../config/db').pool.query(
-    `SELECT iv.*, u.name as rep_name, w.name as warehouse_name, tw.name as to_warehouse_name
-     FROM issue_vouchers iv
-     JOIN reps r ON r.id=iv.rep_id JOIN users u ON u.id=r.user_id
-     JOIN warehouses w ON w.id=iv.warehouse_id
-     LEFT JOIN warehouses tw ON tw.id=iv.to_warehouse_id
-     WHERE iv.status='in_transit'
-     ORDER BY iv.issued_at DESC, iv.id DESC`
-  );
+  const rows = await IssueVoucherModel.listInTransit();
   res.render('issue_vouchers/in_transit', {
-    pageTitle: 'بضاعة في الطريق',
+    pageTitle: 'أذون صرف معلقة',
     active: 'issue_vouchers',
     rows,
   });

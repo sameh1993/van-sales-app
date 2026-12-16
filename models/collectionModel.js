@@ -184,7 +184,7 @@ async function postDraftsForVisit(conn, visit, userId) {
  * - المخزن والعميل والخزنة والقيد بيتحركوا في transaction واحد.
  * - إعادة إرسال نفس الطلب بنفس client_uuid ما بتنشئش سندًا تاني.
  */
-async function collectOfficeDebt({ routeId, userId, items, notes, clientUuid }) {
+async function collectOfficeDebt({ routeId, userId, items, notes, clientUuid, allowedRepIds }) {
   if (clientUuid && !UUID_RE.test(String(clientUuid))) throw new Error('معرّف طلب التحصيل غير صالح');
   const conn = await pool.getConnection();
   try {
@@ -204,6 +204,9 @@ async function collectOfficeDebt({ routeId, userId, items, notes, clientUuid }) 
     const [[route]] = await db(conn).query('SELECT id, code, rep_id FROM routes WHERE id=? FOR UPDATE', [routeId]);
     if (!route) throw new Error('خط السير غير موجود');
     const currentRepId = route.rep_id ? Number(route.rep_id) : null;
+    if (Array.isArray(allowedRepIds) && (!currentRepId || !allowedRepIds.includes(currentRepId))) {
+      throw new Error('لا تملك صلاحية على هذا الخط');
+    }
 
     const [history] = await db(conn).query('SELECT rep_id FROM route_assignments WHERE route_id=?', [routeId]);
     const routeRepIds = new Set(history.map((row) => Number(row.rep_id)));
@@ -240,8 +243,11 @@ async function collectOfficeDebt({ routeId, userId, items, notes, clientUuid }) 
       if (currentRepId && invoiceRepId === currentRepId) {
         throw new Error(`الفاتورة ${invoice.invoice_no} تخص المندوب الحالي؛ تُحصَّل من صفحة الزيارة`);
       }
-      if (routeRepIds.size && !routeRepIds.has(invoiceRepId)) {
+      if (!routeRepIds.has(invoiceRepId)) {
         throw new Error(`الفاتورة ${invoice.invoice_no} لا تخص مندوبًا مرتبطًا بهذا الخط`);
+      }
+      if (Array.isArray(allowedRepIds) && !allowedRepIds.includes(invoiceRepId)) {
+        throw new Error(`الفاتورة ${invoice.invoice_no} خارج نطاق صلاحيتك`);
       }
       if (!money.gt(invoice.remaining_amount, 0)) throw new Error(`الفاتورة ${invoice.invoice_no} مسددة بالكامل`);
       if (money.gt(amount, invoice.remaining_amount)) {

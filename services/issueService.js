@@ -1,9 +1,9 @@
 /**
- * منطق إذن الصرف «في الطريق» (U4):
+ * منطق إذن الصرف «المعلق بين المخزن والمندوب» (U4):
  * - عند الصرف: يُخصم الرصيد من المخزن الرئيسي فقط، ويُوضع الإذن في حالة 'in_transit'.
  * - البضاعة لا تضاف لمخزن المندوب حتى يقوم المندوب بقبولها (accept).
  * - يمكن للمندوب رفض الإذن، مما يعيد البضاعة للمخزن المصدر ويضع الحالة 'rejected'.
- * - الإشعارات تُرسل للمندوب عند وجود إذن في طريق нему.
+ * - الإشعارات تُرسل للمندوب عند وجود إذن صرف معلق بانتظار القبول أو الرفض.
  */
 const pool = require('../config/db');
 const IssueVoucherModel = require('../models/issueVoucherModel');
@@ -54,7 +54,7 @@ async function issue(voucherId, userId) {
       });
     }
 
-    // وضع الإذن في حالة "في الطريق" بدلاً من "مصروف" مباشرة
+    // وضع الإذن معلقًا بين المخزن والمندوب بدلاً من "مصروف" مباشرة
     await IssueVoucherModel.markInTransit(voucher.id, { toWarehouseId, userId }, conn);
 
     // إرسال إشعار للمندوب بوجود إذن في طريقه للقبول/الرفض
@@ -65,21 +65,21 @@ async function issue(voucherId, userId) {
         type: 'issue_voucher_in_transit',
         entityType: 'issue_voucher',
         entityId: voucher.id,
-        title: `إذن صرف في الطريق: ${voucher.voucher_no}`,
-        body: `هناك إذن صرف جديد في طريقك للموافقة أو الرفض. عدد الأصناف: ${items.length}.`,
+        title: `إذن صرف معلق بين المخزن والمندوب: ${voucher.voucher_no}`,
+        body: `هناك إذن صرف جديد بانتظار قبولك أو رفضك. عدد الأصناف: ${items.length}.`,
       }, conn);
     }
 
     if (money.gt(transferValue, '0')) {
       await accountingModel.postEntry(conn, {
         entryDate: new Date(),
-        description: `إذن صرف للمندوب ${voucher.voucher_no || voucher.id} (في الطريق)`,
+        description: `إذن صرف معلق بين المخزن والمندوب ${voucher.voucher_no || voucher.id}`,
         sourceType: 'issue_voucher',
         sourceId: voucher.id,
         eventType: 'transfer',
         createdBy: userId,
         lines: [
-          { accountCode: '1105', debit: transferValue },   // بضاعة في الطريق (أصل متداول)
+          { accountCode: '1105', debit: transferValue },   // أصل متداول لإذن صرف معلق
           { accountCode: '1104', credit: transferValue },   // مخزون المخزن الرئيسي
         ],
       });

@@ -1,10 +1,10 @@
 /**
- * Phase 4 (U4): إذن الصرف «في الطريق» (in_transit) + إشعارات القبول/الرفض.
+ * Phase 4 (U4): إذن الصرف «المعلق بين المخزن والمندوب» (in_transit) + إشعارات القبول/الرفض.
  * Idempotent. Guards production DB unless ALLOW_PRODUCTION_MIGRATION=1.
  *
  * تعديلات:
  * 1. إضافة حالتين إلى issue_vouchers.status: 'in_transit' و 'rejected'.
- * 2. إنشاء جدول notifications للإشعارات للمندوبين (قبول/رفض البضاعة في الطريق).
+ * 2. إنشاء جدول notifications للإشعارات للمندوبين (قبول/رفض البضاعة في إذن الصرف المعلق).
  */
 require('dotenv').config();
 const pool = require('../../config/db');

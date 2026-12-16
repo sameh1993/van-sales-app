@@ -6,6 +6,13 @@ const { requireLogin, can } = require('../middleware/auth');
 
 // إدارة الأذون (أمين المخزن / محاسب)
 router.get('/', requireLogin, can('issue_voucher.view'), issueVouchers.index);
+// لازم قبل /:id عشان ما يتفسّرش كمعرّف إذن
+router.get(
+  '/in-transit',
+  requireLogin,
+  can('issue_voucher.view'),
+  issueVouchers.inTransit
+);
 router.get('/:id', requireLogin, can('issue_voucher.view'), issueVouchers.view);
 router.post(
   '/:id/issue',
@@ -14,7 +21,7 @@ router.post(
   issueVouchers.issue
 );
 
-// قبول/رفض إذن الصرف «في الطريق» (للمندوب فقط)
+// قبول/رفض إذن الصرف المعلق بين المخزن والمندوب (للمندوب فقط)
 router.post(
   '/:id/accept',
   requireLogin,
@@ -26,14 +33,6 @@ router.post(
   requireLogin,
   can('issue_voucher.reject'),
   issueVouchers.reject
-);
-
-// تقرير بضاعة في الطريق (للإدارة/المحاسب)
-router.get(
-  '/in-transit',
-  requireLogin,
-  can('issue_voucher.view'),
-  issueVouchers.inTransit
 );
 
 module.exports = router;
