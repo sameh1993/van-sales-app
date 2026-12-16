@@ -419,9 +419,17 @@ async function outstandingInvoicesForReps(repIds, conn) {
   return rows;
 }
 
+async function listRepOptions(allowedRepIds, conn){ return repOptions(allowedRepIds, conn); }
+
+async function hasMovementsForRoute(routeOrId, conn) {
+  const route = (routeOrId && typeof routeOrId === 'object') ? routeOrId : await findById(routeOrId, conn);
+  if (!route) return false;
+  return hasMovements(conn, route.warehouse_id || null, route.treasury_id || null);
+}
+
 module.exports = {
   DAY_NAMES, list, findById, create, update, repOptions, customerOptions,
   listDistributionRoutes, getDistributionRoute, listDistributionRouteCustomers,
-  saveDistributionRoute, listAssignments, outstandingInvoicesForReps,
-  scopeWhere, normalizeCode,
+  saveDistributionRoute, listRepOptions, listAssignments, outstandingInvoicesForReps,
+  scopeWhere, normalizeCode, hasMovements: hasMovementsForRoute,
 };

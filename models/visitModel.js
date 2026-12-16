@@ -133,12 +133,16 @@ async function findForUpdate(id, conn) {
 }
 
 /** زيارة مفتوحة لنفس المندوب والعميل في نفس اليوم (لو موجودة) */
-async function findOpenByRepCustomer(repId, customerId, visitDate, conn) {
+/** ????? ?????? ???? ??????? (?? ????) ? 1.12.1 */
+async function findOpenByRep(repId, conn, excludeVisitId = null) {
+  const params = [repId];
+  let extra = '';
+  if (excludeVisitId) { extra = ' AND id <> ?'; params.push(Number(excludeVisitId)); }
   const [rows] = await db(conn).query(
-    `SELECT * FROM visits
-     WHERE rep_id = ? AND customer_id = ? AND visit_date = ? AND status = 'open'
+    `SELECT id, visit_no, customer_id FROM visits
+     WHERE rep_id = ? AND status = 'open'${extra}
      ORDER BY id DESC LIMIT 1 FOR UPDATE`,
-    [repId, customerId, visitDate]
+    params
   );
   return rows[0] || null;
 }
@@ -149,10 +153,29 @@ async function currentDate(conn) {
   return rows[0].d;
 }
 
+/** تحديد نوع الزيارة تلقائياً من خط توزيع اليوم: إذا كان العميل على خط توزيع نشط لليوم الحالي → 'scheduled'، وإلا → 'unscheduled' */
+async function resolveVisitType(customerId, conn) {
+  const todayWeekday = new Date().getDay(); // 0=الأحد .. 6=السبت
+  const [rows] = await db(conn).query(
+    `SELECT dr.id FROM distribution_routes dr
+     JOIN distribution_route_customers drc ON drc.distribution_route_id = dr.id
+     WHERE dr.is_active = 1 AND dr.weekday = ? AND drc.customer_id = ?
+     LIMIT 1`,
+    [todayWeekday, customerId]
+  );
+  return rows.length > 0 ? 'scheduled' : 'unscheduled';
+}
+
 async function insert({
-  visitNo, repId, customerId, visitDate, visitType = 'unscheduled', scheduledFor = null,
+  visitNo, repId, customerId, visitDate, visitType = null, scheduledFor = null,
   status = 'open', clientUuid = null, notes, userId, isUrgent = false, checkin = null,
 }, conn) {
+  // تحديد نوع الزيارة تلقائياً من خط توزيع اليوم إذا لم يتم تحديده صراحة
+  if (!visitType && customerId) {
+    visitType = await resolveVisitType(customerId, conn);
+  }
+  if (!visitType) visitType = 'unscheduled';
+
   const [result] = await db(conn).query(
     `INSERT INTO visits (visit_no, rep_id, customer_id, visit_date, visit_type, scheduled_for,
        status, client_uuid, is_urgent, notes, created_by,
@@ -212,7 +235,7 @@ module.exports = {
   list,
   findDetail,
   findForUpdate,
-  findOpenByRepCustomer,
+  findOpenByRep,
   currentDate,
   insert,
   markCompleted,
@@ -222,13 +245,15 @@ module.exports = {
 
   // ── منطق الزيارة (نُقل من services/visitService.js) ─────────
 
-  /** يجيب زيارة مفتوحة لنفس المندوب/العميل/اليوم أو يفتح واحدة جديدة */
+  /** يمنع فتح زيارة جديدة إذا كانت هناك زيارة مفتوحة لنفس المندوب/العميل/اليوم */
   async ensureOpenVisit(conn, { repId, customerId, visitDate, userId, notes, clientUuid = null, checkin = null }) {
     const visitModes = await settingsModel.getSetting(conn, 'visit_modes') || 'both';
-    if (!['both', 'unscheduled_only'].includes(visitModes)) throw new Error('الزيارات غير المجدولة موقوفة من إعدادات النظام');
+    if (!['both', 'unscheduled_only'].includes(visitModes)) throw new Error('???????? ??? ???????? ?????? ?? ??????? ??????');
     const date = visitDate || await currentDate(conn);
-    const existing = await findOpenByRepCustomer(repId, customerId, date, conn);
-    if (existing) return { id: existing.id, created: false };
+    const existing = await findOpenByRep(repId, conn);
+    if (existing) {
+      throw operationalError(409, 'VISIT_ALREADY_OPEN', `???? ????? ?????? ???? ??????? ?????? (??? ???????: ${existing.visit_no}). ?????? ?? ????? ?????.`);
+    }
 
     const visitNo = await documentSequenceModel.nextNumber(conn, 'VIS');
     const id = await insert(
@@ -379,6 +404,10 @@ module.exports = {
       if (!visit || Number(visit.rep_id) !== Number(repId)) throw new Error('الزيارة المجدولة غير موجودة للمندوب');
       if (visit.status !== 'scheduled') throw new Error('الزيارة ليست في حالة مجدولة');
       const customer = await customerModel.findLocationById(visit.customer_id, conn);
+      const existingOpen = await findOpenByRep(visit.rep_id, conn, visit.id);
+      if (existingOpen) {
+        throw operationalError(409, 'VISIT_ALREADY_OPEN', `يوجد زيارة مفتوحة لهذا المندوب بالفعل (رقم الزيارة: ${existingOpen.visit_no}). أغلقها أو ألغها أولًا.`);
+      }
       const checkin = await checkLocation(conn, customer, location, requireLocation);
       const [result] = await db(conn).query(
         `UPDATE visits SET status='open', visit_date=CURDATE(),
@@ -419,7 +448,10 @@ module.exports = {
     }
   },
 
-  /** قفل الزيارة (open → completed) */
+  /** إقفال الزيارة (open → completed) — ذرية بالكامل في معاملة واحدة.
+   * كل الأثر التشغيلي والمالي (فواتير، تحصيل، مرتجعات) يُرحّل داخل نفس المعاملة.
+   * إذا فشل أي جزء، تُعاد كل sesuatu إلى الحالة السابقة (rollback).
+   */
   async close({ visitId, repId, userId, allowedRepIds, requireUrgent = false }) {
     const conn = await pool.getConnection();
     try {
@@ -532,7 +564,6 @@ module.exports = {
       );
       if (!activeRep) throw new Error('المندوب غير موجود أو غير مفعل');
 
-      const [[activeCustomer]] = await conn.query(
       const [[activeCustomer]] = await db(conn).query(
         `SELECT c.id,c.default_rep_id,c.route_id,r.rep_id AS route_rep_id
          FROM customers c LEFT JOIN routes r ON r.id=c.route_id
@@ -656,6 +687,18 @@ module.exports = {
          AND (inv.status='active' OR (inv.status='draft' AND inv.visit_id=?))
        ORDER BY inv.invoice_date DESC,inv.id DESC,ii.id`, [visit.customer_id, visit.rep_id, id]
     );
+
+    // جلب سطور الأصناف لكل فاتورة ومرتجع مرتبط بالزيارة
+    for (const inv of visitInvoices) {
+      inv.lines = await module.exports.getInvoiceLines(inv.id, null);
+    }
+    for (const ret of visitReturns) {
+      ret.lines = await module.exports.getReturnLines(ret.id, null);
+    }
+    for (const rec of visitReceipts) {
+      rec.allocations = await module.exports.getReceiptAllocations(rec.id, null);
+    }
+
     return {
       visit, invoices: visitInvoices, returns: visitReturns, receipts: visitReceipts,
       openInvoices, returnableLines,
@@ -664,6 +707,44 @@ module.exports = {
         radiusM: policy.radiusM,
       },
     };
+  },
+
+  /** سطور أصناف فاتورة لعرضها في صفحة الزيارة */
+  async getInvoiceLines(invoiceId, conn) {
+    const [rows] = await db(conn).query(
+      `SELECT ii.id, ii.item_id, i.name AS item_name, ii.qty, ii.sale_unit, ii.unit_price,
+              ii.discount, ii.line_total, ii.tax_rate, ii.tax_total, ii.is_bonus
+       FROM invoice_items ii JOIN items i ON i.id = ii.item_id
+       WHERE ii.invoice_id = ?
+       ORDER BY ii.id`,
+      [invoiceId]
+    );
+    return rows;
+  },
+
+  /** سطور أصناف مرتجع لعرضها في صفحة الزيارة */
+  async getReturnLines(returnId, conn) {
+    const [rows] = await db(conn).query(
+      `SELECT iri.id, iri.invoice_item_id, iri.item_id, i.name AS item_name, iri.qty, iri.unit_price, iri.line_total
+       FROM invoice_return_items iri JOIN items i ON i.id = iri.item_id
+       WHERE iri.invoice_return_id = ?
+       ORDER BY iri.id`,
+      [returnId]
+    );
+    return rows;
+  },
+
+  /** توزيعات التحصيل لعرضها وتعبئتها عند التعديل في صفحة الزيارة */
+  async getReceiptAllocations(receiptId, conn) {
+    const [rows] = await db(conn).query(
+      `SELECT ra.invoice_id, ra.amount, inv.invoice_no
+       FROM receipt_allocations ra
+       JOIN invoices inv ON inv.id = ra.invoice_id
+       WHERE ra.receipt_id = ?
+       ORDER BY ra.id`,
+      [receiptId]
+    );
+    return rows;
   },
 
   /** إعدادات التحقق الجغرافي الحالية (للـ API) */

@@ -19,7 +19,7 @@
         <td class="num"><%= r.invoice_no %></td>
         <td><%= r.customer_name %></td>
         <td><%= r.rep_name %></td>
-        <td class="num"><%= r.visit_no || '—' %></td>
+        <td class="num"><%= r.visit_no ? r.visit_no + ' - ' + format.formatDate(r.visit_date) : '—' %></td>
         <td><span class="badge-status <%= r.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= r.refund_type === 'cash' ? 'كاش' : 'خصم آجل' %></span></td>
         <td class="num fw-bold"><%= Number(r.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</td>
         <td class="num"><%= r.return_date %></td>

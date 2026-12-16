@@ -109,7 +109,7 @@
       <div class="fw-bold">قيمة المرتجع التقريبية: <span id="returnTotal" class="num">0</span> ج.م</div>
       <div>
         <button class="btn btn-brand px-4" id="submitBtn"><i class="fa-solid fa-check ms-1"></i> حفظ المرتجع</button>
-        <a href="/invoice-returns" class="btn btn-outline-secondary px-4">إلغاء</a>
+        <a href="<%= selectedVisitId ? '/visits/' + selectedVisitId : '/invoice-returns' %>" class="btn btn-outline-secondary px-4">إلغاء</a>
       </div>
     </div>
   </div>

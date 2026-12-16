@@ -1,4 +1,5 @@
 const visitModel = require('../models/visitModel');
+const invoiceModel = require('../models/invoiceModel');
 const authorizationModel = require('../models/authorizationModel');
 const collectionModel = require('../models/collectionModel');
 const invoiceReturnModel = require('../models/invoiceReturnModel');
@@ -142,5 +143,74 @@ exports.createReturn = async (req, res) => {
       clientUuid: req.body.client_uuid,
     });
     res.status(result.status === 'draft' ? 201 : 200).json(result);
+  } catch (err) { error(res, err); }
+};
+
+// 1.12.3/2.2: تعديل سطر فاتورة داخل زيارة مفتوحة (فواتير المسودة فقط)
+exports.modifyInvoiceLine = async (req, res) => {
+  try {
+    const allowedRepIds = authorizationModel.allowedRepIdsForAny(req.authorization, ['visit.create', 'visit.schedule']);
+    const result = await invoiceModel.modifyInvoiceLine({
+      invoiceId: Number(req.body.invoice_id),
+      lineId: Number(req.params.lineId),
+      qty: req.body.qty,
+      discount: req.body.discount,
+      repId: req.session.user.repId,
+      userId: req.session.user.id,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    error(res, err);
+  }
+};
+
+// 1.12.3/2.2: إلغاء سطر فاتورة داخل زيارة مفتوحة (فواتير المسودة فقط)
+exports.cancelInvoiceLine = async (req, res) => {
+  try {
+    const allowedRepIds = authorizationModel.allowedRepIdsForAny(req.authorization, ['visit.create', 'visit.schedule']);
+    const result = await invoiceModel.cancelInvoiceLine({
+      invoiceId: Number(req.body.invoice_id),
+      lineId: Number(req.params.lineId),
+      repId: req.session.user.repId,
+      userId: req.session.user.id,
+      reason: req.body.reason,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    error(res, err);
+  }
+};
+
+exports.updateCollection = async (req, res) => {
+  const repId = Number(req.session.user.repId || 0);
+  if (!repId) return res.status(403).json({ error: 'تعديل التحصيل متاح للمندوب فقط', code: 'FORBIDDEN' });
+  try {
+    const result = await collectionModel.updateInVisit({
+      visitId: Number(req.params.id),
+      collectionId: Number(req.params.collectionId),
+      repId,
+      userId: req.session.user.id,
+      amount: req.body.amount,
+      allocations: req.body.allocations.map((line) => ({ invoiceId: line.invoice_id, amount: line.amount })),
+      notes: req.body.notes,
+    });
+    res.json(result);
+  } catch (err) { error(res, err); }
+};
+
+exports.updateReturn = async (req, res) => {
+  const repId = Number(req.session.user.repId || 0);
+  if (!repId) return res.status(403).json({ error: 'تعديل المرتجع متاح للمندوب فقط', code: 'FORBIDDEN' });
+  try {
+    const result = await invoiceReturnModel.updateInVisit({
+      visitId: Number(req.params.id),
+      returnId: Number(req.params.returnId),
+      repId,
+      userId: req.session.user.id,
+      itemIds: req.body.items.map((line) => line.invoice_item_id),
+      qtys: req.body.items.map((line) => line.qty),
+      notes: req.body.notes,
+    });
+    res.json(result);
   } catch (err) { error(res, err); }
 };

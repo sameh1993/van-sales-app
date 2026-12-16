@@ -25,7 +25,9 @@
     "migrate:phase8a": "node database/migrations/2026-12-13_phase8a_batch_expiry.js",
     "smoke:batches": "node scripts/smoke-test-batches.js",
     "migrate:urgent-visits": "node database/migrations/2026-12-10_urgent_visits.js",
-    "migrate:login-attempts": "node database/migrations/2026-12-10_login_attempts.js"
+    "migrate:login-attempts": "node database/migrations/2026-12-10_login_attempts.js",
+    "restore-drill": "node scripts/db-restore-drill.js --source $npm_config_source --target $npm_config_target --confirm",
+    "smoke:field": "node scripts/smoke-test-field.js"
   },
   "dependencies": {
     "@quasar/extras": "^2.1.0",

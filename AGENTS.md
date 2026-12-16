@@ -4,7 +4,7 @@
 
 Van Sales / warehouse / accounting system for an Arabic-speaking Egyptian business.
 
-Read `PROJECT_CONTEXT.md` first. Sections 1.5–1.11 are the authoritative design (1.11 is the reference for roles and permissions), and `.specify/memory/constitution.md` governs layering, the UI split, and verification. They override any older section or current code that conflicts with them.
+Read `PROJECT_CONTEXT.md` first. Sections 1.5–1.12 are the authoritative design (1.12 is the latest and supersedes earlier sections on conflict; 1.11 is the reference for roles and permissions), and `.specify/memory/constitution.md` governs layering, the UI split, and verification. They override any older section or current code that conflicts with them.
 
 Preserve the existing stack and conventions:
 
@@ -14,7 +14,7 @@ Preserve the existing stack and conventions:
 - EJS templates + Bootstrap 5 RTL for the back-office (finance, warehouses, administration, reports)
 - Vue 3 + Quasar for the sales tier only (`frontend/`, built to `public/app/`, served at `/app`)
 - `bcryptjs`, `express-session`, `connect-flash`, `method-override`
-- MVC-style folders: `routes/`, `routes/api/`, `controllers/`, `models/`, `views/`, `middleware/`, `config/`
+- MVC-style folders: `routes/`, `routes/api/`, `controllers/`, `services/`, `models/`, `views/`, `middleware/`, `config/`
 - Arabic RTL UI
 
 Do not introduce React, Angular, Svelte, TypeScript, an ORM, or a second CSS framework. Bootstrap must not load inside `/app`, and Quasar must not load inside EJS pages. Vue is approved only for the sales tier.
@@ -67,7 +67,7 @@ node .opencode/skills/accounting/scripts/validate-journal.js entry.json
 ## Architecture
 
 - Routes declare HTTP method, path, middleware, and controller. Controllers validate, authorize, and render/return JSON.
-- Put multi-step posting logic in the Models layer. Do not bury it inside route handlers, and do not create a `services/` or `repositories/` layer. The existing `services/` folder is legacy debt and must not receive new logic.
+- Put multi-step posting/orchestration logic in `models/` or `services/` (never inside route handlers, and do not create a `repositories/` layer). All SQL statements MUST live in `models/` only; `services/` MUST contain zero raw SQL (enforced by `scripts/check-architecture.js`).
 - Every protected operation checks a permission code (RBAC), not a hardcoded role name. Data scope (`all` / `team` / `own`) is enforced inside the model query, never by hiding UI.
 - Use `pool.getConnection()` and explicit `beginTransaction` / `commit` / `rollback` for multi-table writes.
 - Use parameterized queries only.

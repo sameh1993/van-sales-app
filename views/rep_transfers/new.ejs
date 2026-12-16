@@ -1,0 +1,68 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:760px;">
+  <h5 class="mb-3"><i class="fa-solid fa-arrows-right-left ms-1"></i> تحويل بين مندوبين</h5>
+  <% const flashErr = typeof messages !== 'undefined' ? messages.error : []; %>
+  <% if (flashErr && flashErr.length) { %><div class="alert alert-danger py-2"><%= flashErr[0] %></div><% } %>
+  <form method="POST" action="/rep-transfers">
+    <input type="hidden" name="client_uuid" value="<%= clientUuid %>">
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label">من مندوب (مرسل البضاعة)</label>
+        <select name="from_rep_id" class="form-select" required>
+          <option value="">اختر مندوبًا</option>
+        </select>
+        <div class="form-text">سيتم التحويل من مخزن هذا المندوب.</div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">إلى مندوب (مستلم البضاعة)</label>
+        <select name="to_rep_id" class="form-select" required>
+          <option value="">اختر مندوبًا</option>
+        </select>
+        <div class="form-text">سيستلم البضاعة في مخزن هذا المندوب بعد التأكيد بالكود السري.</div>
+      </div>
+      <div class="col-12">
+        <label class="form-label">الأصناف والكميات</label>
+        <div class="table-responsive">
+          <table class="table table-x">
+            <thead><tr><th>الصنف</th><th>الكمية المتاحة</th><th>الكمية للتحويل</th></tr></thead>
+            <tbody id="itemsTable">
+              <% items.forEach(it => { %>
+              <tr>
+                <td><%= it.name %> (<%= it.sku %>)</td>
+                <td class="num"><span class="available-qty" data-item-id="<%= it.id %>">0</span></td>
+                <td><input name="item_ids" value="<%= it.id %>" type="hidden"><input name="qtys" class="form-control form-control-sm num qty-input" type="number" min="0" step="0.0001" value="0"></td>
+              </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+        <div class="form-text">أدخل كمية أكبر من صفر للأصناف التي تريد تحويلها.</div>
+      </div>
+      <div class="col-12">
+        <label class="form-label">ملاحظات (اختياري)</label>
+        <textarea name="notes" class="form-control" rows="2" placeholder="مثال: تحويل أصناف من مخزني لمخزن زميل"></textarea>
+      </div>
+    </div>
+    <div class="d-flex gap-2 mt-3">
+      <button type="submit" class="btn btn-brand"><i class="fa-solid fa-paper-plane ms-1"></i> إنشاء التحويل وإظهار الكود السري</button>
+      <a href="/rep-transfers" class="btn btn-outline-secondary">إلغاء</a>
+    </div>
+  </form>
+</div>
+<script>
+  // جلب كميات الأصناف المتاحة لكل مندوب (سيتم تنفيذه عند اختيار المندوب المرسل)
+  document.querySelector('select[name="from_rep_id"]').addEventListener('change', async function() {
+    const repId = this.value;
+    if (!repId) return;
+    try {
+      const res = await fetch('/api/reps/' + repId + '/stock');
+      const data = await res.json();
+      document.querySelectorAll('.available-qty').forEach(el => {
+        const itemId = el.dataset.itemId;
+        const item = data.stock.find(s => Number(s.item_id) === Number(itemId));
+        el.textContent = item ? item.qty : '0';
+      });
+    } catch (e) { console.error(e); }
+  });
+</script>
+<%- include('../layout/footer') %>

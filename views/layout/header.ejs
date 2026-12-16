@@ -62,9 +62,11 @@
     <% if (can('receipt_voucher.view') || can('return_voucher.view')) { %>
     <div class="section-label">المخزن</div>
     <a href="/issue-vouchers" class="<%= active==='issue_vouchers'?'active':'' %>"><i class="fa-solid fa-dolly"></i> أذون الصرف</a>
+    <a href="/issue-vouchers/in-transit" class="<%= active==='issue_vouchers'?'active':'' %>"><i class="fa-solid fa-truck-fast"></i> بضاعة في الطريق</a>
     <a href="/receipt-vouchers" class="<%= active==='receipt_vouchers'?'active':'' %>"><i class="fa-solid fa-truck-ramp-box"></i> أذون الإضافة</a>
     <a href="/return-vouchers" class="<%= active==='return_vouchers'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> المرتجعات</a>
     <a href="/transfers" class="<%= active==='transfers'?'active':'' %>"><i class="fa-solid fa-right-left"></i> تحويلات المخازن</a>
+    <a href="/rep-transfers" class="<%= active==='rep_transfers'?'active':'' %>"><i class="fa-solid fa-users-arrows-right-left"></i> تحويلات المناديب</a>
     <a href="/settlements" class="<%= active==='settlements'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> تسويات المناديب</a>
     <% } %>
 
@@ -89,6 +91,7 @@
     <a href="/users" class="<%= active==='users'?'active':'' %>"><i class="fa-solid fa-user-gear"></i> المستخدمين</a>
     <% if (can('roles.manage')) { %><a href="/roles" class="<%= active==='roles'?'active':'' %>"><i class="fa-solid fa-user-shield"></i> الأدوار والصلاحيات</a><% } %>
     <% if (can('settings.manage')) { %><a href="/settings" class="<%= active==='settings'?'active':'' %>"><i class="fa-solid fa-sliders"></i> إعدادات النظام</a><% } %>
+    <% if (can('settings.manage')) { %><a href="/settings/tax-rates" class="<%= active==='settings'?'active':'' %>"><i class="fa-solid fa-percent"></i> معدلات الضريبة</a><% } %>
     <% } %>
 
     <% if (can('price.manage') || can('promotion.manage')) { %>

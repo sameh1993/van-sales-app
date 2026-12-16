@@ -75,6 +75,7 @@ router.get('/:id', requireLogin, canAny('visit.create', 'visit.schedule'), async
     invoices: data.invoices,
     returns: data.returns,
     openInvoices: data.openInvoices,
+    totalOutstanding: data.openInvoices?.reduce((sum, inv) => sum + Number(inv.remaining_amount || 0), 0) || 0,
     role: user.role,
     canSchedule: res.locals.can('visit.schedule'),
   });

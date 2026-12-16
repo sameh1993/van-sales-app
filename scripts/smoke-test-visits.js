@@ -457,6 +457,102 @@ async function main() {
   check('visit detail 200 (admin)', (await admin.get('/visits/' + visitA.id)).status === 200);
 
   // ============================================================
+  // 13. فحص P1 (معيار أ: الرجوع للزيارة، معيار ب: التعديل والقفل بعد الإقفال)
+  // ============================================================
+  console.log('\n[12. فحص P1: التوجيه للزيارة والتعديل والقفل]');
+  // إصلاح تحصيل rollbackVisit وإقفاله أولًا
+  await db.query('UPDATE receipt_allocations SET amount=? WHERE receipt_id=?', [rollbackAmount, rollbackReceipt.id]);
+  await rep.post('/visits/' + rollbackVisit.id + '/close', {});
+
+  const p1VisitRes = await rep.post('/visits', { customer_id: CREDIT_CUSTOMER, visit_date: today, notes: 'اختبار P1' });
+  const p1VisitId = idFromRedirect(p1VisitRes);
+  check('فتح زيارة اختبار P1', Boolean(p1VisitId));
+
+  // إنشاء فاتورة آجل عبر EJS والتحقق من redirect إلى /visits/:id
+  const p1InvPost = await rep.post('/invoices', {
+    customer_id: CREDIT_CUSTOMER,
+    payment_type: 'credit',
+    visit_id: p1VisitId,
+    'item_id[]': [ITEM],
+    'qty[]': [2],
+  });
+  check('EJS حفظ الفاتورة يوجّه إلى /visits/:id (أ)', (p1InvPost.headers.get('location') || '').endsWith(`/visits/${p1VisitId}`));
+  const p1Inv = await one('SELECT * FROM invoices WHERE visit_id=? ORDER BY id DESC LIMIT 1', [p1VisitId]);
+
+  const csrfRes = await rep.get('/api/csrf');
+  const { csrfToken: csrf } = await csrfRes.json();
+  async function putJson(path, body) {
+    return rep.request(path, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify(body),
+    });
+  }
+
+  // تعديل الفاتورة المسودة عبر API
+  const editInvRes = await putJson(`/api/invoices/${p1Inv.id}`, {
+    customer_id: CREDIT_CUSTOMER,
+    visit_id: p1VisitId,
+    payment_type: 'credit',
+    items: [{ item_id: ITEM, qty: 3 }],
+  });
+  check('تعديل الفاتورة في زيارة مفتوحة (ب)', editInvRes.status === 200);
+  const p1InvAfter = await one('SELECT * FROM invoices WHERE id=?', [p1Inv.id]);
+  check('تحديث إجمالي الفاتورة بعد التعديل', Number(p1InvAfter.grand_total) > Number(p1Inv.grand_total));
+  check('تسجيل تعديل الفاتورة في audit_log', (await count("SELECT COUNT(*) c FROM audit_log WHERE entity_type='invoice' AND entity_id=? AND action='invoice_draft_updated'", [p1Inv.id])) >= 1);
+
+  // إنشاء تحصيل وتعديله
+  const p1ColPost = await rep.post(`/visits/${p1VisitId}/collections`, {
+    customer_id: CREDIT_CUSTOMER,
+    amount: p1InvAfter.grand_total,
+    alloc_invoice_id: [p1Inv.id],
+    alloc_amount: [p1InvAfter.grand_total],
+  });
+  check('EJS حفظ التحصيل يوجّه إلى /visits/:id (أ)', (p1ColPost.headers.get('location') || '').endsWith(`/visits/${p1VisitId}`));
+  const p1Col = await one('SELECT * FROM customer_receipts WHERE visit_id=? ORDER BY id DESC LIMIT 1', [p1VisitId]);
+
+  const halfAmt = money.round(money.div(p1InvAfter.grand_total, '2'), 2);
+  const editColRes = await putJson(`/api/visits/${p1VisitId}/collections/${p1Col.id}`, {
+    amount: halfAmt,
+    allocations: [{ invoice_id: p1Inv.id, amount: halfAmt }],
+    notes: 'تعديل تحصيل P1',
+  });
+  check('تعديل التحصيل في زيارة مفتوحة (ب)', editColRes.status === 200);
+  check('تسجيل تعديل التحصيل في audit_log', (await count("SELECT COUNT(*) c FROM audit_log WHERE entity_type='customer_receipt' AND entity_id=? AND action='collection_updated'", [p1Col.id])) >= 1);
+
+  // إنشاء مرتجع على فاتورة الفحص وتعديله
+  const p1InvLine = await one('SELECT id FROM invoice_items WHERE invoice_id=? LIMIT 1', [p1Inv.id]);
+  const p1RetPost = await rep.post('/invoice-returns', {
+    invoice_id: p1Inv.id,
+    visit_id: p1VisitId,
+    'invoice_item_id[]': [p1InvLine.id],
+    'qty[]': [1],
+    notes: 'مرتجع P1',
+  });
+  check('EJS حفظ المرتجع يوجّه إلى /visits/:id (أ)', (p1RetPost.headers.get('location') || '').endsWith(`/visits/${p1VisitId}`));
+  const p1Ret = await one('SELECT * FROM invoice_returns WHERE visit_id=? ORDER BY id DESC LIMIT 1', [p1VisitId]);
+
+  const editRetRes = await putJson(`/api/visits/${p1VisitId}/returns/${p1Ret.id}`, {
+    items: [{ invoice_item_id: p1InvLine.id, qty: 2 }],
+    notes: 'تعديل مرتجع P1',
+  });
+  check('تعديل المرتجع في زيارة مفتوحة (ب)', editRetRes.status === 200);
+  check('تسجيل تعديل المرتجع في audit_log', (await count("SELECT COUNT(*) c FROM audit_log WHERE entity_type='invoice_return' AND entity_id=? AND action='invoice_return_updated'", [p1Ret.id])) >= 1);
+
+  // إقفال الزيارة ثم التحقق من رفض التعديل (ب)
+  const p1CloseRes = await rep.postJson(`/api/visits/${p1VisitId}/close`, {});
+  check('إقفال زيارة P1 بنجاح', p1CloseRes.status === 200);
+  check('رفض تعديل الفاتورة بعد إقفال الزيارة (ب)', (await putJson(`/api/invoices/${p1Inv.id}`, {
+    customer_id: CREDIT_CUSTOMER, visit_id: p1VisitId, payment_type: 'credit', items: [{ item_id: ITEM, qty: 1 }],
+  })).status === 400);
+  check('رفض تعديل التحصيل بعد إقفال الزيارة (ب)', (await putJson(`/api/visits/${p1VisitId}/collections/${p1Col.id}`, {
+    amount: halfAmt, allocations: [{ invoice_id: p1Inv.id, amount: halfAmt }],
+  })).status === 400);
+  check('رفض تعديل المرتجع بعد إقفال الزيارة (ب)', (await putJson(`/api/visits/${p1VisitId}/returns/${p1Ret.id}`, {
+    items: [{ invoice_item_id: p1InvLine.id, qty: 1 }],
+  })).status === 400);
+
+  // ============================================================
   // النتيجة
   // ============================================================
   console.log('\n' + '='.repeat(52));

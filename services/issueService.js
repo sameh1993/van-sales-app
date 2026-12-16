@@ -1,6 +1,9 @@
 /**
- * منطق اعتماد إذن الصرف:
- * تحويل بضاعة من المخزن الرئيسي لمخزن المندوب + تحديث الرصيد اللحظي والـ Ledger.
+ * منطق إذن الصرف «في الطريق» (U4):
+ * - عند الصرف: يُخصم الرصيد من المخزن الرئيسي فقط، ويُوضع الإذن في حالة 'in_transit'.
+ * - البضاعة لا تضاف لمخزن المندوب حتى يقوم المندوب بقبولها (accept).
+ * - يمكن للمندوب رفض الإذن، مما يعيد البضاعة للمخزن المصدر ويضع الحالة 'rejected'.
+ * - الإشعارات تُرسل للمندوب عند وجود إذن في طريق нему.
  */
 const pool = require('../config/db');
 const IssueVoucherModel = require('../models/issueVoucherModel');
@@ -9,6 +12,7 @@ const itemModel = require('../models/itemModel');
 const stock = require('./stockService');
 const accountingModel = require('../models/accountingModel');
 const money = require('./money');
+const notificationModel = require('../models/notificationModel');
 
 /**
  * @param {number|string} voucherId
@@ -43,41 +47,58 @@ async function issue(voucherId, userId) {
         money.mul(it.qty, itemRow && !money.isZero(itemRow.avg_cost) ? itemRow.avg_cost : itemRow.purchase_price)
       );
 
+      // خصم من المخزن الرئيسي فقط (لا نضيف لمخزن المندوب حتى القبول)
       await stock.applyMove(conn, {
         warehouseId: voucher.warehouse_id, itemId: it.item_id, direction: 'out', qty: it.qty,
         type: 'issue', refTable: 'issue_vouchers', refId: voucher.id
       });
-      await stock.applyMove(conn, {
-        warehouseId: toWarehouseId, itemId: it.item_id, direction: 'in', qty: it.qty,
-        type: 'issue_in', refTable: 'issue_vouchers', refId: voucher.id
-      });
     }
 
-    await IssueVoucherModel.markIssued(voucher.id, { toWarehouseId, userId }, conn);
+    // وضع الإذن في حالة "في الطريق" بدلاً من "مصروف" مباشرة
+    await IssueVoucherModel.markInTransit(voucher.id, { toWarehouseId, userId }, conn);
+
+    // إرسال إشعار للمندوب بوجود إذن في طريقه للقبول/الرفض
+    const repUser = await getRepUserId(voucher.rep_id, conn);
+    if (repUser) {
+      await notificationModel.create({
+        userId: repUser,
+        type: 'issue_voucher_in_transit',
+        entityType: 'issue_voucher',
+        entityId: voucher.id,
+        title: `إذن صرف في الطريق: ${voucher.voucher_no}`,
+        body: `هناك إذن صرف جديد في طريقك للموافقة أو الرفض. عدد الأصناف: ${items.length}.`,
+      }, conn);
+    }
 
     if (money.gt(transferValue, '0')) {
       await accountingModel.postEntry(conn, {
         entryDate: new Date(),
-        description: `إذن صرف للمندوب ${voucher.voucher_no || voucher.id}`,
+        description: `إذن صرف للمندوب ${voucher.voucher_no || voucher.id} (في الطريق)`,
         sourceType: 'issue_voucher',
         sourceId: voucher.id,
         eventType: 'transfer',
         createdBy: userId,
         lines: [
-          { accountCode: '1105', debit: transferValue },
-          { accountCode: '1104', credit: transferValue },
+          { accountCode: '1105', debit: transferValue },   // بضاعة في الطريق (أصل متداول)
+          { accountCode: '1104', credit: transferValue },   // مخزون المخزن الرئيسي
         ],
       });
     }
 
     await conn.commit();
-    return voucher;
+    return { ...voucher, status: 'in_transit' };
   } catch (err) {
     await conn.rollback();
     throw err;
   } finally {
     conn.release();
   }
+}
+
+/** جلب معرف مستخدم المندوب لإرسال الإشعار */
+async function getRepUserId(repId, conn) {
+  const userModel = require('../models/userModel');
+  return userModel.findRepUserId(repId, conn);
 }
 
 module.exports = { issue };

@@ -3,6 +3,7 @@
  * ملاحظة: الترقيم لسه بالطريقة القديمة (آخر رقم + 1) زي السلوك الأصلي.
  */
 const { db } = require('./base');
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const LIST_SQL = `SELECT rv.*, w.name as warehouse_name, s.name as supplier_name
   FROM return_vouchers rv
@@ -24,13 +25,22 @@ async function lastVoucherNo(year, conn) {
 }
 
 async function insert(voucher, conn) {
-  const { voucherNo, warehouseId, returnType, disposition, supplierId, userId, notes } = voucher;
+  const { voucherNo, warehouseId, returnType, disposition, supplierId, userId, notes, clientUuid } = voucher;
+  if (clientUuid && !UUID_RE.test(String(clientUuid))) throw new Error('معرّف طلب الإذن غير صالح');
   const [result] = await db(conn).query(
-    `INSERT INTO return_vouchers (voucher_no, warehouse_id, return_type, disposition, supplier_id, voucher_date, created_by, notes)
-     VALUES (?,?,?,?,?,CURDATE(),?,?)`,
-    [voucherNo, warehouseId, returnType, disposition, supplierId, userId, notes || null]
+    `INSERT INTO return_vouchers (voucher_no, warehouse_id, return_type, disposition, supplier_id, client_uuid, voucher_date, created_by, notes)
+     VALUES (?,?,?,?,?,?,CURDATE(),?,?)`,
+    [voucherNo, warehouseId, returnType, disposition, supplierId, clientUuid || null, userId, notes || null]
   );
   return result.insertId;
+}
+
+async function findByClientUuid(clientUuid, conn) {
+  if (!clientUuid) return null;
+  const [rows] = await db(conn).query(
+    'SELECT id, voucher_no, status FROM return_vouchers WHERE client_uuid=? LIMIT 1', [clientUuid]
+  );
+  return rows[0] || null;
 }
 
 async function insertItem(line, conn) {
@@ -41,4 +51,4 @@ async function insertItem(line, conn) {
   );
 }
 
-module.exports = { list, lastVoucherNo, insert, insertItem };
+module.exports = { list, lastVoucherNo, insert, insertItem, findByClientUuid };

@@ -21,6 +21,7 @@ async function newForm(req, res) {
   res.render('invoices/new', {
     pageTitle: 'فاتورة بيع جديدة',
     active: 'invoices',
+    visitId: req.query.visit_id || null,
     ...form,
   });
 }
@@ -29,7 +30,7 @@ async function create(req, res) {
   const { customer_id, payment_type } = req.body;
 
   try {
-    const { invoiceNo, promoNote } = await invoiceModel.create({
+    const { invoiceNo, promoNote, visitId } = await invoiceModel.create({
       repId: req.session.user.repId,
       userId: req.session.user.id,
       customerId: customer_id,
@@ -40,11 +41,13 @@ async function create(req, res) {
     });
 
     req.flash('success', `تم حفظ الفاتورة ${invoiceNo} بنجاح${promoNote}`);
-    res.redirect('/invoices');
+    const targetVisitId = visitId || req.body.visit_id;
+    res.redirect(targetVisitId ? `/visits/${targetVisitId}` : '/invoices');
   } catch (err) {
     console.error(err);
     req.flash('error', safeMessage(err));
-    res.redirect('/invoices/new');
+    const back = req.body.visit_id ? `/invoices/new?visit_id=${encodeURIComponent(req.body.visit_id)}` : '/invoices/new';
+    res.redirect(back);
   }
 }
 

@@ -7,7 +7,9 @@
       <div class="text-muted small">
         العميل: <strong><%= visit.customer_name %></strong> ·
         المندوب: <strong><%= visit.rep_name %></strong> ·
-        <%= visit.visit_type === 'scheduled' ? 'الموعد' : 'تاريخ التنفيذ' %>: <span class="num"><%= visit.visit_type === 'scheduled' && visit.status === 'scheduled' ? visit.scheduled_for : visit.visit_date %></span>
+        <%= visit.visit_type === 'scheduled' ? 'الموعد' : 'تاريخ التنفيذ' %>: <span class="num"><%= format.formatDate(visit.visit_type === 'scheduled' && visit.status === 'scheduled' ? visit.scheduled_for : visit.visit_date) %></span>
+        ·
+        النوع: <span class="badge bg-info text-dark"><%= visit.visit_type === 'scheduled' ? 'مجدولة (خط توزيع)' : 'عادية' %></span>
       </div>
       <% if (visit.notes) { %><div class="text-muted small mt-1">ملاحظات: <%= visit.notes %></div><% } %>
     </div>
@@ -51,22 +53,43 @@
 
 <div class="card-x">
   <div class="d-flex justify-content-between align-items-center mb-2">
-    <h5 class="mb-0"><i class="fa-solid fa-file-invoice ms-1"></i> الفواتير</h5>
+    <h5 class="mb-0"><i class="fa-solid fa-file-invoice ms-1"></i> فواتير الزيارة</h5>
     <% if (visit.status === 'open' && role === 'rep') { %>
-    <a href="/invoices/new" class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-plus ms-1"></i> فاتورة جديدة</a>
+    <a href="/invoices/new?visit_id=<%= visit.id %>&customer_id=<%= visit.customer_id %>" class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-plus ms-1"></i> فاتورة جديدة</a>
     <% } %>
   </div>
   <div class="table-responsive">
   <table class="table table-x mb-0">
-    <thead><tr><th>رقم الفاتورة</th><th>نوع الدفع</th><th>الصافي</th><th>التاريخ</th><th></th></tr></thead>
+    <thead><tr><th>رقم الفاتورة</th><th>نوع الدفع</th><th>الإجمالي</th><th>التاريخ</th><th>الأصناف</th><th></th></tr></thead>
     <tbody>
-      <% if (invoices.length === 0) { %><tr><td colspan="5" class="text-center text-muted py-4">لا توجد فواتير في الزيارة</td></tr><% } %>
+      <% if (invoices.length === 0) { %><tr><td colspan="6" class="text-center text-muted py-4">لا توجد فواتير في الزيارة</td></tr><% } %>
       <% invoices.forEach(inv => { %>
       <tr>
         <td class="num"><%= inv.invoice_no %></td>
-        <td><span class="badge-status <%= inv.payment_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= inv.payment_type === 'cash' ? 'كاش' : 'آجل' %></span></td>
-        <td class="num fw-bold"><%= Number(inv.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</td>
-        <td class="num"><%= inv.invoice_date %></td>
+        <td><span class="badge-status <%= inv.payment_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= inv.payment_type === 'cash' ? 'نقدي' : 'آجل' %></span></td>
+        <td class="num fw-bold"><%= format.formatCurrency(inv.grand_total) %></td>
+        <td class="num"><%= format.formatDate(inv.invoice_date) %></td>
+        <td>
+          <% if (inv.lines && inv.lines.length) { %>
+          <table class="table table-sm mb-0">
+            <thead><tr><th class="text-start">الصنف</th><th>الكمية</th><th>السعر</th><th>الخصم</th><th>الضريبة</th><th>الإجمالي</th></tr></thead>
+            <tbody>
+              <% inv.lines.forEach(line => { %>
+              <tr>
+                <td class="text-start"><%= line.item_name %><%= line.is_bonus ? ' (مجاني)' : '' %></td>
+                <td class="num"><%= line.qty %></td>
+                <td class="num"><%= format.formatMoney(line.unit_price) %></td>
+                <td class="num"><%= format.formatMoney(line.discount) %></td>
+                <td class="num"><%= format.formatMoney(line.tax_total) %></td>
+                <td class="num fw-bold"><%= format.formatMoney(line.line_total) %></td>
+              </tr>
+              <% }) %>
+            </tbody>
+          </table>
+          <% } else { %>
+          <span class="text-muted small">لا توجد أصناف</span>
+          <% } %>
+        </td>
         <td>
           <% if (inv.status === 'active' && visit.status === 'open' && role === 'rep') { %>
           <a href="/invoice-returns/new?invoice_id=<%= inv.id %>&visit_id=<%= visit.id %>" class="btn btn-sm btn-brand-outline">
@@ -83,23 +106,42 @@
 
 <div class="card-x">
   <div class="d-flex justify-content-between align-items-center mb-2">
-    <h5 class="mb-0"><i class="fa-solid fa-rotate-left ms-1"></i> المرتجعات</h5>
+    <h5 class="mb-0"><i class="fa-solid fa-rotate-left ms-1"></i> مرتجعات الزيارة</h5>
     <% if (visit.status === 'open' && role === 'rep') { %>
     <a href="/invoice-returns/new?visit_id=<%= visit.id %>" class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-plus ms-1"></i> مرتجع جديد</a>
     <% } %>
   </div>
   <div class="table-responsive">
   <table class="table table-x mb-0">
-    <thead><tr><th>رقم المرتجع</th><th>الفاتورة الأصلية</th><th>نوع الاسترداد</th><th>القيمة</th><th>التاريخ</th><th></th></tr></thead>
+    <thead><tr><th>رقم المرتجع</th><th>الفاتورة الأصلية</th><th>نوع الاسترداد</th><th>القيمة</th><th>التاريخ</th><th>الأصناف</th><th></th></tr></thead>
     <tbody>
-      <% if (returns.length === 0) { %><tr><td colspan="6" class="text-center text-muted py-4">لا توجد مرتجعات في الزيارة</td></tr><% } %>
+      <% if (returns.length === 0) { %><tr><td colspan="7" class="text-center text-muted py-4">لا توجد مرتجعات في الزيارة</td></tr><% } %>
       <% returns.forEach(r => { %>
       <tr>
         <td class="num"><%= r.return_no %></td>
         <td class="num"><%= r.invoice_no %></td>
-        <td><span class="badge-status <%= r.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= r.refund_type === 'cash' ? 'كاش' : 'خصم آجل' %></span></td>
-        <td class="num fw-bold"><%= Number(r.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %> ج.م</td>
-        <td class="num"><%= r.return_date %></td>
+        <td><span class="badge-status <%= r.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= r.refund_type === 'cash' ? 'نقدي' : 'خصم آجل' %></span></td>
+        <td class="num fw-bold"><%= format.formatCurrency(r.grand_total) %></td>
+        <td class="num"><%= format.formatDate(r.return_date) %></td>
+        <td>
+          <% if (r.lines && r.lines.length) { %>
+          <table class="table table-sm mb-0">
+            <thead><tr><th class="text-start">الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+            <tbody>
+              <% r.lines.forEach(line => { %>
+              <tr>
+                <td class="text-start"><%= line.item_name %></td>
+                <td class="num"><%= line.qty %></td>
+                <td class="num"><%= format.formatMoney(line.unit_price) %></td>
+                <td class="num fw-bold"><%= format.formatMoney(line.line_total) %></td>
+              </tr>
+              <% }) %>
+            </tbody>
+          </table>
+          <% } else { %>
+          <span class="text-muted small">لا توجد أصناف</span>
+          <% } %>
+        </td>
         <td><a href="/invoice-returns/<%= r.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
       </tr>
       <% }) %>
@@ -111,23 +153,82 @@
 <% if (visit.status === 'open' && role === 'rep') { %>
 <div class="card-x">
   <h5><i class="fa-solid fa-money-bill-wave ms-1"></i> تحصيل على فواتير محددة</h5>
-  <% if (openInvoices && openInvoices.length) { %>
-  <form method="POST" action="/visits/<%= visit.id %>/collections">
-    <input type="hidden" name="customer_id" value="<%= visit.customer_id %>">
-    <div class="mb-2"><label class="form-label">المبلغ الإجمالي</label><input name="amount" class="form-control num" type="number" min="0.01" step="0.0001" required></div>
-    <div class="row g-2">
-      <% openInvoices.forEach((inv) => { %>
-      <div class="col-md-6"><div class="border rounded p-2">
-        <div class="small mb-1">فاتورة <strong><%= inv.invoice_no %></strong> · المتبقي <span class="num"><%= inv.remaining_amount %></span></div>
-        <input type="hidden" name="alloc_invoice_id" value="<%= inv.id %>">
-        <input name="alloc_amount" class="form-control form-control-sm num" type="number" min="0" max="<%= inv.remaining_amount %>" step="0.0001" value="0">
-      </div></div>
-      <% }) %>
+  <div class="row g-3 mb-3">
+    <div class="col-md-4">
+      <label class="form-label">مديونية العميل الإجمالية (قبل التحصيل)</label>
+      <input class="form-control num" type="number" step="0.0001" value="<%= Number(totalOutstanding || 0).toFixed(4) %>" readonly>
     </div>
-    <button class="btn btn-brand mt-3"><i class="fa-solid fa-check ms-1"></i> تسجيل التحصيل</button>
+    <div class="col-md-4">
+      <label class="form-label">المبلغ المحصل في هذه الزيارة</label>
+      <input class="form-control num" type="number" step="0.0001" value="0" id="collectedTotal" readonly>
+    </div>
+    <div class="col-md-4 d-flex align-items-end">
+      <label class="form-label mb-0">مديونية العميل بعد التحصيل</label>
+      <input class="form-control num" type="number" step="0.0001" value="<%= Number(totalOutstanding || 0).toFixed(4) %>" id="remainingTotal" readonly>
+    </div>
+  </div>
+  <% if (openInvoices && openInvoices.length) { %>
+  <form method="POST" action="/visits/<%= visit.id %>/collections" id="collectionForm">
+    <input type="hidden" name="customer_id" value="<%= visit.customer_id %>">
+    <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead>
+        <tr><th>الفاتورة</th><th>المتبقي قبل</th><th>المبلغ المحصل</th><th>المتبقي بعد</th><th></th></tr>
+      </thead>
+      <tbody>
+        <% openInvoices.forEach((inv) => { %>
+        <tr>
+          <td class="num"><%= inv.invoice_no %></td>
+          <td class="num fw-bold" id="before-<%= inv.id %>"><%= Number(inv.remaining_amount).toFixed(4) %></td>
+          <td style="max-width:160px">
+            <input type="hidden" name="alloc_invoice_id" value="<%= inv.id %>">
+            <input name="alloc_amount" class="form-control form-control-sm num alloc-amount" type="number" min="0" max="<%= inv.remaining_amount %>" step="0.0001" value="0" data-invoice-id="<%= inv.id %>" data-remaining="<%= inv.remaining_amount %>">
+          </td>
+          <td class="num fw-bold" id="after-<%= inv.id %>"><%= Number(inv.remaining_amount).toFixed(4) %></td>
+          <td></td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-brand"><i class="fa-solid fa-check ms-1"></i> تسجيل التحصيل</button>
+      <a href="/visits/<%= visit.id %>" class="btn btn-outline-secondary">إلغاء والرجوع</a>
+    </div>
   </form>
   <% } else { %><div class="text-muted">لا توجد فواتير آجلة مفتوحة لهذا العميل.</div><% } %>
 </div>
 <% } %>
+
+<script>
+  (() => {
+    const inputs = document.querySelectorAll('.alloc-amount');
+    const beforeCells = document.querySelectorAll('[id^="before-"]');
+    const afterCells = document.querySelectorAll('[id^="after-"]');
+    const collectedTotalEl = document.getElementById('collectedTotal');
+    const remainingTotalEl = document.getElementById('remainingTotal');
+
+    function calc() {
+      let collected = 0;
+      inputs.forEach(input => {
+        const val = Number(input.value) || 0;
+        const remaining = Number(input.dataset.remaining) || 0;
+        const invoiceId = input.dataset.invoiceId;
+        collected += val;
+        const beforeCell = document.getElementById('before-' + invoiceId);
+        const afterCell = document.getElementById('after-' + invoiceId);
+        if (beforeCell) beforeCell.textContent = remaining.toFixed(4);
+        if (afterCell) afterCell.textContent = (remaining - val).toFixed(4);
+      });
+      if (collectedTotalEl) collectedTotalEl.textContent = collected.toFixed(4);
+      if (remainingTotalEl) {
+        const initial = Number(remainingTotalEl.dataset.initial || remainingTotalEl.value);
+        remainingTotalEl.textContent = (initial - collected).toFixed(4);
+      }
+    }
+    inputs.forEach(input => input.addEventListener('input', calc));
+    calc();
+  })();
+</script>
 
 <%- include('../layout/footer') %>

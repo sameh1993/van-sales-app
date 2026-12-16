@@ -1,3 +1,5 @@
+> **⚠️ ملف قديم ومتجاوز (Legacy — ما قبل 1.12):** هذه الخطة سبقت تقسيم `specs/001-business-logic-requirements/phase-0..8` وخارطة [specs/ROADMAP_1_12.md](../ROADMAP_1_12.md) (`005`–`009`). لا يُعتمد ترقيمه مرجعًا للعمل الجديد.
+
 # المرحلة 8ج: طرق تحصيل متعددة
 
 اقرأ PROJECT_CONTEXT.md كامل (قسم 11 وقسم 13). متوافق مع `receipt_allocations` من المرحلة 4.

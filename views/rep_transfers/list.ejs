@@ -1,0 +1,27 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h5 class="mb-0"><i class="fa-solid fa-arrows-right-left ms-1"></i> تحويلات المناديب</h5>
+    <% if (can('rep_transfer.create')) { %>
+    <a href="/rep-transfers/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> تحويل جديد</a>
+    <% } %>
+  </div>
+  <table class="table table-x mb-0">
+    <thead><tr><th>رقم التحويل</th><th>من مندوب</th><th>إلى مندوب</th><th>الحالة</th><th>تاريخ الإنشاء</th><th></th></tr></thead>
+    <tbody>
+      <% if (rows.length === 0) { %><tr><td colspan="6" class="text-center text-muted py-4">لا توجد تحويلات بين المناديب</td></tr><% } %>
+      <% const st = {pending:'قيد الانتظار', confirmed:'تم التأكيد', rejected:'مرفوض', expired:'منتهي الصلاحية', locked:'مُقفل'}; %>
+      <% rows.forEach(t => { %>
+      <tr>
+        <td class="num fw-bold"><%= t.transfer_no %></td>
+        <td><%= t.from_rep_name %></td>
+        <td><%= t.to_rep_name %></td>
+        <td><span class="badge-status badge-<%= t.status %>"><%= st[t.status] || t.status %></span></td>
+        <td class="num"><%= t.created_at ? String(t.created_at).slice(0,16) : '—' %></td>
+        <td><a href="/rep-transfers/<%= t.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

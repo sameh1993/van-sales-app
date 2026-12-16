@@ -10,6 +10,8 @@ const { handleValidation } = require('../../middleware/validation');
 const {
   createApiInvoice,
   listApiInvoices,
+  invoiceIdParam,
+  cancelApiInvoice,
 } = require('../../scripts/validators/invoiceValidator');
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -196,6 +198,94 @@ router.post(
           visit_id: created.visitId || null,
         },
       });
+    } catch (err) {
+      return fail(res, err);
+    }
+  }),
+);
+
+// @desc   جلب بيانات فاتورة مسودة لتعديلها
+// @route  GET /api/invoices/:id
+// @access private [rep]
+router.get(
+  '/:id',
+  can('invoice.create'),
+  invoiceIdParam,
+  handleValidation(),
+  wrap(async (req, res) => {
+    const user = req.session.user;
+    try {
+      const invoice = await invoiceModel.findDraftForEdit({
+        id: req.params.id,
+        repId: user.repId,
+      });
+      return res.json({ invoice });
+    } catch (err) {
+      return fail(res, err);
+    }
+  }),
+);
+
+// @desc   تعديل فاتورة مسودة داخل زيارة مفتوحة
+// @route  PUT /api/invoices/:id
+// @access private [rep]
+router.put(
+  '/:id',
+  can('invoice.create'),
+  invoiceIdParam,
+  createApiInvoice,
+  handleValidation(),
+  wrap(async (req, res) => {
+    const user = req.session.user;
+    try {
+      const items = req.body.items || [];
+      const updated = await invoiceModel.updateDraft({
+        id: req.params.id,
+        repId: user.repId,
+        userId: user.id,
+        customerId: req.body.customer_id,
+        visitId: req.body.visit_id || null,
+        paymentType: req.body.payment_type,
+        itemIds: items.map((i) => i.item_id),
+        qtys: items.map((i) => i.qty),
+      });
+      return res.json({
+        invoice: {
+          id: Number(updated.invoiceId),
+          invoice_no: updated.invoiceNo,
+          payment_type: req.body.payment_type,
+          subtotal: updated.totals.subtotal,
+          discount_total: updated.totals.discount_total,
+          tax_total: updated.totals.tax_total,
+          grand_total: updated.totals.grand_total,
+          status: updated.status,
+          visit_id: updated.visitId || null,
+        },
+      });
+    } catch (err) {
+      return fail(res, err);
+    }
+  }),
+);
+
+// @desc   إلغاء (حذف) فاتورة مسودة داخل زيارة مفتوحة
+// @route  POST /api/invoices/:id/cancel
+// @access private [rep]
+router.post(
+  '/:id/cancel',
+  can('invoice.create'),
+  cancelApiInvoice,
+  handleValidation(),
+  wrap(async (req, res) => {
+    const user = req.session.user;
+    try {
+      const result = await invoiceModel.cancelDraft({
+        id: req.params.id,
+        repId: user.repId,
+        userId: user.id,
+        reason: req.body.reason,
+      });
+      return res.json(result);
     } catch (err) {
       return fail(res, err);
     }

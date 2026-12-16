@@ -1,0 +1,58 @@
+<%- include('../layout/header', { pageTitle, active }) %>
+<div class="container-fluid" dir="rtl">
+  <div class="card shadow-sm"><div class="card-body">
+    <h2 class="h5 mb-3">إدارة معدلات الضريبة</h2>
+    <p class="text-muted">يُحدد معدل الضريبة حسب رمز الضريبة وتاريخ السريان. الأسعار تُطبق تلقائيًا على الفواتير والمرتجعات حسب تاريخ الفاتورة. أدخل 0 للمنتجات غير الخاضعة للضريبة (اختياري).</p>
+
+    <% const flashErr = typeof messages !== 'undefined' ? messages.error : []; %>
+    <% const flashOk = typeof messages !== 'undefined' ? messages.success : []; %>
+    <% if (flashErr && flashErr.length) { %><div class="alert alert-danger py-2"><%= flashErr[0] %></div><% } %>
+    <% if (flashOk && flashOk.length) { %><div class="alert alert-success py-2"><%= flashOk[0] %></div><% } %>
+
+    <form method="POST" action="/settings/tax-rates">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="row g-3 mb-3">
+        <div class="col-md-3">
+          <label class="form-label">رمز الضريبة</label>
+          <input class="form-control" name="tax_code" value="STANDARD" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">المعدل (%)</label>
+          <input class="form-control" name="rate" type="number" step="0.0001" min="0" max="100" value="14" required>
+          <div class="form-text">0 = بدون ضريبة (اختياري)</div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">يسري من</label>
+          <input class="form-control" name="effective_from" type="date" value="<%= today %>" required>
+        </div>
+        <div class="col-md-3 d-flex align-items-end">
+          <button class="btn btn-primary w-100">إضافة/تحديث معدل</button>
+        </div>
+      </div>
+    </form>
+  </div></div>
+
+  <div class="card shadow-sm mt-3"><div class="card-body">
+    <h2 class="h5 mb-3">المعدلات الحالية</h2>
+    <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead><tr><th>الرمز</th><th>المعدل (%)</th><th>يسري من</th><th>الحالة</th><th>آخر تحديث</th></tr></thead>
+      <tbody>
+        <% if (!rates || rates.length === 0) { %>
+        <tr><td colspan="5" class="text-center text-muted py-4">لا توجد معدلات ضريبة مسجلة</td></tr>
+        <% } %>
+        <% rates.forEach(r => { %>
+        <tr>
+          <td class="num"><%= r.tax_code %></td>
+          <td class="num fw-bold"><%= Number(r.rate).toFixed(2) %></td>
+          <td class="num"><%= r.effective_from ? String(r.effective_from).slice(0,10) : '—' %></td>
+          <td><span class="badge-status badge-<%= r.is_active ? 'badge-approved' : 'badge-rejected' %>"><%= r.is_active ? 'فعال' : 'غير فعال' %></span></td>
+          <td class="num"><%= r.created_at ? String(r.created_at).slice(0,16) : '—' %></td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+    </div>
+  </div></div>
+</div>
+<%- include('../layout/footer') %>

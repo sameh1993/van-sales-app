@@ -57,3 +57,37 @@ exports.createReturn = [
   body('notes').optional({ checkFalsy: true }).isString().isLength({ max: 255 }).withMessage('الملاحظات لا تتجاوز 255 حرفًا').trim(),
   body('client_uuid').isUUID().withMessage('معرّف الطلب مطلوب وغير صحيح'),
 ];
+
+exports.modifyInvoiceLine = [
+  visitId,
+  param('lineId').isInt({ min: 1 }).withMessage('رقم سطر الفاتورة غير صحيح').toInt(),
+  body('invoice_id').isInt({ min: 1 }).withMessage('رقم الفاتورة غير صحيح').toInt(),
+  body('qty').optional({ checkFalsy: true }).isFloat({ gt: 0 }).withMessage('الكمية يجب أن تكون أكبر من صفر').toFloat(),
+  body('discount').optional({ checkFalsy: true }).isDecimal({ decimal_digits: '0,4' }).withMessage('الخصم غير صحيح'),
+];
+
+exports.cancelInvoiceLine = [
+  visitId,
+  param('lineId').isInt({ min: 1 }).withMessage('رقم سطر الفاتورة غير صحيح').toInt(),
+  body('invoice_id').isInt({ min: 1 }).withMessage('رقم الفاتورة غير صحيح').toInt(),
+  body('reason').isString().trim().notEmpty().withMessage('سبب الإلغاء مطلوب').isLength({ max: 255 }).withMessage('سبب الإلغاء طويل'),
+];
+
+exports.updateCollection = [
+  visitId,
+  param('collectionId').isInt({ min: 1 }).withMessage('رقم التحصيل غير صحيح').toInt(),
+  body('amount').isDecimal({ decimal_digits: '0,4' }).withMessage('مبلغ التحصيل غير صحيح'),
+  body('allocations').isArray({ min: 1, max: 50 }).withMessage('وزع التحصيل على فاتورة واحدة على الأقل'),
+  body('allocations.*.invoice_id').isInt({ min: 1 }).withMessage('رقم الفاتورة غير صحيح'),
+  body('allocations.*.amount').isDecimal({ decimal_digits: '0,4' }).withMessage('مبلغ التخصيص غير صحيح'),
+  body('notes').optional({ checkFalsy: true }).isString().isLength({ max: 255 }).withMessage('الملاحظات لا تتجاوز 255 حرفًا').trim(),
+];
+
+exports.updateReturn = [
+  visitId,
+  param('returnId').isInt({ min: 1 }).withMessage('رقم المرتجع غير صحيح').toInt(),
+  body('items').isArray({ min: 1, max: 50 }).withMessage('أضف صنفًا مرتجعًا واحدًا على الأقل'),
+  body('items.*.invoice_item_id').isInt({ min: 1 }).withMessage('سطر الفاتورة غير صحيح'),
+  body('items.*.qty').isFloat({ gt: 0 }).withMessage('كمية المرتجع يجب أن تكون أكبر من صفر'),
+  body('notes').optional({ checkFalsy: true }).isString().isLength({ max: 255 }).withMessage('الملاحظات لا تتجاوز 255 حرفًا').trim(),
+];

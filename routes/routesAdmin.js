@@ -15,8 +15,8 @@ router.post('/routes/:id/debt', requireLogin, can('collection.review'), asyncHan
 
 router.get('/distribution-routes', requireLogin, can('visit.schedule'), asyncHandler(controller.distributionIndex));
 router.get('/distribution-routes/new', requireLogin, can('visit.schedule'), asyncHandler(controller.distributionNewForm));
-router.post('/distribution-routes', requireLogin, can('visit.schedule'), asyncHandler(controller.distributionSave));
+router.post('/distribution-routes', requireLogin, can('visit.schedule'), asyncHandler(controller.distributionCreate));
 router.get('/distribution-routes/:id/edit', requireLogin, can('visit.schedule'), asyncHandler(controller.distributionEditForm));
-router.put('/distribution-routes/:id', requireLogin, can('visit.schedule'), asyncHandler(controller.distributionSave));
+router.put('/distribution-routes/:id', requireLogin, can('visit.schedule'), asyncHandler(controller.distributionUpdate));
 
 module.exports = router;

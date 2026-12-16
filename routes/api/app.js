@@ -77,4 +77,13 @@ router.use('/cash-remittances', require('./cashRemittances'));
 router.use('/supervisor', require('./supervisor'));
 router.use('/batches', require('./batches'));
 
+// مخزون مندوب لنموذج تحويل بين مندوبين (U5)
+router.get('/reps/:repId/stock', async (req, res, next) => {
+  try {
+    const repTransferModel = require('../../models/repTransferModel');
+    const stock = await repTransferModel.getRepStock(req.params.repId);
+    res.json(stock);
+  } catch (err) { next(err); }
+});
+
 module.exports = router;

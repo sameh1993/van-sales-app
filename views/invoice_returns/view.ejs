@@ -11,7 +11,7 @@
       <div class="text-muted small mt-1">
         الزيارة:
         <% if (doc.visit_id) { %>
-          <a href="/visits/<%= doc.visit_id %>" class="num"><%= doc.visit_no %></a>
+          <a href="/visits/<%= doc.visit_id %>" class="num"><%= doc.visit_no %> - <%= format.formatDate(doc.visit_date) %></a>
         <% } else { %>—<% } %>
         · التاريخ: <span class="num"><%= doc.return_date %></span>
       </div>

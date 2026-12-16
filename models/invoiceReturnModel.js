@@ -14,13 +14,14 @@ const documentSequenceModel = require('./documentSequenceModel');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const LIST_SQL = `SELECT ir.*, inv.invoice_no, c.name AS customer_name,
-    u.name AS rep_name, v.visit_no
+    u.name AS rep_name, v.visit_no, v.visit_date
   FROM invoice_returns ir
   JOIN invoices inv ON inv.id = ir.invoice_id
   JOIN customers c ON c.id = ir.customer_id
   JOIN reps r ON r.id = ir.rep_id
   JOIN users u ON u.id = r.user_id
-  LEFT JOIN visits v ON v.id = ir.visit_id`;
+  LEFT JOIN visits v ON v.id = ir.visit_id
+  `; // 1.12.5: جلب visit_date لعرضه مع كود الزيارة في شاشات المرتجع
 
 async function list({ repId = null, repIds = null } = {}, conn) {
   if (repId) {
@@ -191,6 +192,168 @@ module.exports = {
       }
       await conn.commit();
       return { returnNo, returnId, grandTotal, status: 'draft' };
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+  },
+
+  /** تعديل مرتجع مسودة أو مرحَّل داخل زيارة مفتوحة؛ المرحَّل يُعكس ثم يُعاد تسجيله في معاملة واحدة. */
+  async updateInVisit({ visitId, returnId, repId, userId, itemIds, qtys, notes }) {
+    const toArray = (value) => Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
+    const merged = new Map();
+    const ids = toArray(itemIds);
+    const quantities = toArray(qtys);
+    for (let i = 0; i < ids.length; i++) {
+      if (!ids[i]) continue;
+      const qty = money.round(quantities[i] || '0', 2);
+      if (!money.gt(qty, 0)) continue;
+      const key = Number(ids[i]);
+      merged.set(key, money.add(merged.get(key) || '0', qty));
+    }
+    if (!merged.size) throw new Error('أضف كمية لصنف مرتجع واحد على الأقل');
+
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+
+      const [[ret]] = await db(conn).query(
+        `SELECT id, return_no, invoice_id, visit_id, rep_id, customer_id, refund_type,
+                treasury_id, grand_total, tax_total, status, notes
+         FROM invoice_returns WHERE id = ? AND visit_id = ? FOR UPDATE`,
+        [returnId, visitId]
+      );
+      if (!ret) throw new Error('المرتجع غير موجود في هذه الزيارة');
+      if (repId !== undefined && Number(ret.rep_id) !== Number(repId)) throw new Error('هذا المرتجع ليس لك');
+      if (ret.status === 'cancelled') throw new Error('لا يمكن تعديل مرتجع ملغى');
+
+      const visit = await visitModel.findForUpdate(visitId, conn);
+      if (!visit || visit.status !== 'open') {
+        throw new Error('الزيارة مقفلة ولا يمكن تعديل المرتجع');
+      }
+
+      const invoice = await invoiceModel.findForReturn(ret.invoice_id, conn, true);
+      if (!invoice || invoice.status === 'cancelled') throw new Error('الفاتورة الأصلية غير صالحة');
+
+      const wasActive = ret.status === 'active';
+      if (wasActive) {
+        const [oldLines] = await db(conn).query(
+          'SELECT item_id, stock_qty FROM invoice_return_items WHERE invoice_return_id = ?',
+          [returnId]
+        );
+        for (const oldLine of oldLines) {
+          await stockModel.applyMove(conn, {
+            warehouseId: invoice.rep_warehouse_id,
+            itemId: oldLine.item_id,
+            direction: 'out',
+            qty: oldLine.stock_qty,
+            type: 'sale_return_cancel',
+            refTable: 'invoice_returns',
+            refId: Number(returnId),
+          });
+        }
+        if (ret.refund_type === 'credit' && money.gt(ret.grand_total, 0)) {
+          await customerModel.addBalance(ret.customer_id, ret.grand_total, conn);
+        } else if (ret.refund_type === 'cash' && money.gt(ret.grand_total, 0)) {
+          await treasuryModel.applyTransaction(conn, {
+            toTreasuryId: ret.treasury_id,
+            amount: ret.grand_total,
+            type: 'sale_return_cancel',
+            refTable: 'invoice_returns',
+            refId: Number(returnId),
+            description: `عكس تعديل مرتجع ${ret.return_no}`,
+            createdBy: userId,
+          });
+        }
+        const returned = money.sub(invoice.returned_amount || '0.0000', ret.grand_total);
+        const safeReturned = money.lt(returned, 0) ? '0.0000' : returned;
+        const remaining = money.sub(money.sub(invoice.grand_total, invoice.paid_amount || '0.0000'), safeReturned);
+        const safeRem = money.lt(remaining, 0) ? '0.0000' : remaining;
+        const payStatus = money.isZero(safeRem) ? 'paid' : (money.gt(invoice.paid_amount || 0, 0) ? 'partial' : 'unpaid');
+        await db(conn).query(
+          'UPDATE invoices SET returned_amount=?, remaining_amount=?, payment_status=? WHERE id=?',
+          [safeReturned, safeRem, payStatus, invoice.id]
+        );
+        const [entries] = await db(conn).query(
+          `SELECT id FROM journal_entries
+           WHERE source_type='invoice_return' AND source_id=? AND status='posted'
+           ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+          [returnId]
+        );
+        if (entries.length) {
+          await accountingModel.reverseEntry(conn, entries[0].id, { createdBy: userId, reason: 'تعديل مرتجع داخل زيارة مفتوحة' });
+        }
+      }
+
+      const [invLines] = await db(conn).query(
+        `SELECT ii.id, ii.item_id, ii.qty, ii.units_per_sale, ii.line_total, ii.tax_rate, ii.tax_total, i.name,
+                COALESCE((SELECT SUM(iri.qty) FROM invoice_return_items iri
+                  JOIN invoice_returns ir ON ir.id = iri.invoice_return_id
+                  WHERE iri.invoice_item_id = ii.id AND ir.status IN ('active','draft') AND ir.id <> ?), 0) AS returned_qty
+         FROM invoice_items ii JOIN items i ON i.id = ii.item_id
+         WHERE ii.invoice_id = ? FOR UPDATE`,
+        [returnId, ret.invoice_id]
+      );
+      const lineMap = new Map(invLines.map((l) => [Number(l.id), l]));
+
+      let grandNet = '0.0000';
+      let taxTotal = '0.0000';
+      const lines = [];
+      for (const [invoiceItemId, qty] of merged.entries()) {
+        const line = lineMap.get(invoiceItemId);
+        if (!line) throw new Error('صنف المرتجع غير موجود في الفاتورة');
+        const remaining = money.sub(line.qty, line.returned_qty);
+        if (money.gt(qty, remaining)) throw new Error(`الكمية المرتجعة لـ ${line.name} أكبر من المتاح (${remaining})`);
+        const unitNet = money.gt(line.qty, 0) ? money.div(line.line_total, line.qty) : '0.0000';
+        const lineNet = money.round(money.mulQty(unitNet, qty), 4);
+        const lineTax = money.gt(line.qty, 0)
+          ? money.round(money.mulQty(money.div(line.tax_total || '0.0000', line.qty), qty), 4)
+          : '0.0000';
+        const stockQty = money.mulQty(qty, line.units_per_sale || '1.0000');
+        grandNet = money.add(grandNet, lineNet);
+        taxTotal = money.add(taxTotal, lineTax);
+        lines.push({
+          invoiceItemId,
+          itemId: Number(line.item_id),
+          qty,
+          stockQty,
+          unitPrice: money.round(unitNet, 4),
+          lineTotal: lineNet,
+          taxRate: line.tax_rate || '0.0000',
+          taxTotal: lineTax,
+        });
+      }
+      const grandTotal = money.round(money.add(grandNet, taxTotal), 4);
+
+      await db(conn).query(
+        `UPDATE invoice_returns SET grand_total = ?, tax_total = ?, notes = ?, status = 'draft' WHERE id = ?`,
+        [grandTotal, taxTotal, notes || null, returnId]
+      );
+      await db(conn).query('DELETE FROM invoice_return_items WHERE invoice_return_id = ?', [returnId]);
+      for (const line of lines) {
+        await module.exports.insertItem({ returnId: Number(returnId), ...line }, conn);
+      }
+
+      if (wasActive) {
+        await module.exports.postDraftsForVisit(conn, { id: Number(visitId), rep_id: ret.rep_id, customer_id: ret.customer_id }, userId);
+      }
+
+      try {
+        const auditModel = require('./auditModel');
+        await auditModel.record(conn, {
+          actorUserId: userId,
+          action: 'invoice_return_updated',
+          entityType: 'invoice_return',
+          entityId: Number(returnId),
+          before: { grandTotal: String(ret.grand_total), notes: ret.notes || null },
+          after: { grandTotal, notes: notes || null, visitId: Number(visitId) },
+        });
+      } catch (_e) { /* لا يؤثر على المسار */ }
+
+      await conn.commit();
+      return { returnId: Number(returnId), returnNo: ret.return_no, grandTotal, status: ret.status };
     } catch (err) {
       await conn.rollback();
       throw err;

@@ -534,7 +534,7 @@ async function cancel({ id, userId, reason }) {
       await customerModel.subtractBalance(invoice.customer_id, invoice.grand_total, conn);
     }
     const [entries] = await db(conn).query(
-      `SELECT id FROM journal_entries WHERE source_type='invoice' AND source_id=? AND event_type='sale' FOR UPDATE`, [id]
+      `SELECT id FROM journal_entries WHERE source_type='invoice' AND source_id=? AND event_type='sale' AND status='posted' ORDER BY id DESC LIMIT 1 FOR UPDATE`, [id]
     );
     if (!entries.length) throw new Error('القيد الأصلي للفاتورة غير موجود');
     await accountingModel.reverseEntry(conn, entries[0].id, { createdBy: userId, reason: String(reason).trim() });
@@ -546,6 +546,560 @@ async function cancel({ id, userId, reason }) {
     return { cancelled: true };
   } catch (err) { await conn.rollback(); throw err; }
   finally { conn.release(); }
+}
+
+
+/** 1.12.3/2.2: تعديل سطر فاتورة مسودة داخل زيارة مفتوحة.
+ * يُحدّث الكمية والخصم وإعادة حساب إجمالي السطر والفاتورة.
+ * لا يُطبّق على الفواتير المرحلة (active) - يجب إلغاء الفاتورة بالكامل أولاً.
+ */
+async function modifyInvoiceLine({ invoiceId, lineId, qty, discount, repId, userId }, conn) {
+  if (!qty && discount === undefined && discount === null) {
+    throw new Error('يجب تحديد كمية أو خصم على الأقل للتعديل');
+  }
+
+  const connOwner = conn || await pool.getConnection();
+  const ownConn = !conn;
+  try {
+    if (!ownConn) await connOwner.beginTransaction();
+
+    // التحقق من أن الفاتورة مسودة ومرتبطة بزيارة مفتوحة
+    const [invoices] = await connOwner.query(
+      `SELECT inv.id, inv.status, inv.visit_id, inv.rep_id, v.status AS visit_status
+       FROM invoices inv
+       JOIN visits v ON v.id = inv.visit_id
+       WHERE inv.id = ? AND inv.status = 'draft' FOR UPDATE`,
+      [invoiceId]
+    );
+    if (!invoices.length) {
+      throw new Error('الفاتورة غير موجودة أو ليست في حالة مسودة أو لا ترتبط بزيارة مفتوحة');
+    }
+    const inv = invoices[0];
+    if (inv.visit_status !== 'open') {
+      throw new Error('لا يمكن تعديل سطر فاتورة لزيارة غير مفتوحة');
+    }
+
+    // التحقق من أن الفاتورة تابعة للمندوب الحالي
+    if (repId !== undefined && Number(inv.rep_id) !== Number(repId)) {
+      throw new Error('هذه الفاتورة ليست لك');
+    }
+
+    // التحقق من وجود السطر
+    const [lines] = await connOwner.query(
+      'SELECT id, item_id, qty, discount, line_total, unit_price FROM invoice_items WHERE id = ? AND invoice_id = ? FOR UPDATE',
+      [lineId, invoiceId]
+    );
+    if (!lines.length) {
+      throw new Error('سطر الفاتورة غير موجود');
+    }
+    const line = lines[0];
+
+    const newQty = qty !== undefined ? String(qty) : line.qty;
+    const newDiscount = discount !== undefined ? String(discount) : line.discount;
+
+    // إعادة حساب إجمالي السطر
+    const unitPrice = String(line.unit_price);
+    const gross = money.mul(unitPrice, newQty);
+    const lineTotal = money.sub(gross, newDiscount);
+
+    await connOwner.query(
+      'UPDATE invoice_items SET qty = ?, discount = ?, line_total = ? WHERE id = ?',
+      [newQty, newDiscount, lineTotal, lineId]
+    );
+
+    // إعادة حساب إجماليات الفاتورة
+    const [items] = await connOwner.query(
+      'SELECT line_total, tax_total, discount FROM invoice_items WHERE invoice_id = ?',
+      [invoiceId]
+    );
+    let newSubtotal = '0.0000';
+    let newDiscountTotal = '0.0000';
+    let newTaxTotal = '0.0000';
+    for (const it of items) {
+      // line_total في قاعدة البيانات هو بالفعل (الكمية × السعر - الخصم)، أي صافي السطر
+      newSubtotal = money.add(newSubtotal, it.line_total || '0');
+      newDiscountTotal = money.add(newDiscountTotal, it.discount || '0');
+      newTaxTotal = money.add(newTaxTotal, it.tax_total || '0');
+    }
+    const newGrandTotal = money.add(newSubtotal, newTaxTotal);
+
+    await connOwner.query(
+      `UPDATE invoices SET subtotal = ?, discount_total = ?, tax_total = ?, grand_total = ?
+       WHERE id = ?`,
+      [newSubtotal, newDiscountTotal, newTaxTotal, newGrandTotal, invoiceId]
+    );
+
+    if (ownConn) await connOwner.commit();
+    return { modified: true, invoiceId, lineId, newQty, newDiscount, newGrandTotal };
+  } catch (err) {
+    if (ownConn) await connOwner.rollback();
+    throw err;
+  } finally {
+    if (ownConn) connOwner.release();
+  }
+}
+
+/** 1.12.3/2.2: إلغاء سطر فاتورة مسودة داخل زيارة مفتوحة.
+ * يحذف السطر بشكل منطقي ويعيد حساب إجماليات الفاتورة.
+ * لا يُطبّق على الفواتير المرحلة (active) - يجب إلغاء الفاتورة بالكامل أولاً.
+ */
+async function cancelInvoiceLine({ invoiceId, lineId, repId, userId, reason }, conn) {
+  if (!reason || !String(reason).trim()) {
+    throw new Error('سبب الإلغاء مطلوب');
+  }
+
+  const connOwner = conn || await pool.getConnection();
+  const ownConn = !conn;
+  try {
+    if (!ownConn) await connOwner.beginTransaction();
+
+    // التحقق من أن الفاتورة مسودة ومرتبطة بزيارة مفتوحة
+    const [invoices] = await connOwner.query(
+      `SELECT inv.id, inv.status, inv.visit_id, inv.rep_id, v.status AS visit_status
+       FROM invoices inv
+       JOIN visits v ON v.id = inv.visit_id
+       WHERE inv.id = ? AND inv.status = 'draft' FOR UPDATE`,
+      [invoiceId]
+    );
+    if (!invoices.length) {
+      throw new Error('الفاتورة غير موجودة أو ليست في حالة مسودة أو لا ترتبط بزيارة مفتوحة');
+    }
+    const inv = invoices[0];
+    if (inv.visit_status !== 'open') {
+      throw new Error('لا يمكن إلغاء سطر فاتورة لزيارة غير مفتوحة');
+    }
+
+    // التحقق من أن الفاتورة تابعة للمندوب الحالي
+    if (repId !== undefined && Number(inv.rep_id) !== Number(repId)) {
+      throw new Error('هذه الفاتورة ليست لك');
+    }
+
+    // التحقق من وجود السطر
+    const [lines] = await connOwner.query(
+      'SELECT id FROM invoice_items WHERE id = ? AND invoice_id = ? FOR UPDATE',
+      [lineId, invoiceId]
+    );
+    if (!lines.length) {
+      throw new Error('سطر الفاتورة غير موجود');
+    }
+
+    // حذف السطر (إلغاء منطقي)
+    await connOwner.query(
+      'DELETE FROM invoice_items WHERE id = ? AND invoice_id = ?',
+      [lineId, invoiceId]
+    );
+
+    // إعادة حساب إجماليات الفاتورة
+    const [items] = await connOwner.query(
+      'SELECT line_total, tax_total, discount FROM invoice_items WHERE invoice_id = ?',
+      [invoiceId]
+    );
+    let newSubtotal = '0.0000';
+    let newDiscountTotal = '0.0000';
+    let newTaxTotal = '0.0000';
+    for (const it of items) {
+      // line_total في قاعدة البيانات هو بالفعل (الكمية × السعر - الخصم)، أي صافي السطر
+      newSubtotal = money.add(newSubtotal, it.line_total || '0');
+      newDiscountTotal = money.add(newDiscountTotal, it.discount || '0');
+      newTaxTotal = money.add(newTaxTotal, it.tax_total || '0');
+    }
+    const newGrandTotal = money.add(newSubtotal, newTaxTotal);
+
+    await connOwner.query(
+      `UPDATE invoices SET subtotal = ?, discount_total = ?, tax_total = ?, grand_total = ?
+       WHERE id = ?`,
+      [newSubtotal, newDiscountTotal, newTaxTotal, newGrandTotal, invoiceId]
+    );
+
+    // تسجيل في سجل التدقيق
+    try {
+      const auditModel = require('./auditModel');
+      await auditModel.record(connOwner, {
+        actorUserId: userId,
+        action: 'invoice_line_cancelled',
+        entityType: 'invoice_item',
+        entityId: Number(lineId),
+        after: { invoiceId, cancelledLineId: Number(lineId), reason: String(reason).trim() },
+      });
+    } catch (_e) { /* لا يؤثر على流程 */ }
+
+    if (ownConn) await connOwner.commit();
+    return { cancelled: true, invoiceId, lineId, newGrandTotal };
+  } catch (err) {
+    if (ownConn) await connOwner.rollback();
+    throw err;
+  } finally {
+    if (ownConn) connOwner.release();
+  }
+}
+
+/** جلب بيانات فاتورة مسودة لتعديلها من تطبيق المندوب داخل زيارة مفتوحة. */
+async function findDraftForEdit({ id, repId }) {
+  const [rows] = await db(null).query(
+    `SELECT inv.id, inv.invoice_no, inv.rep_id, inv.customer_id, inv.visit_id,
+            inv.payment_type, inv.status, inv.subtotal, inv.discount_total,
+            inv.tax_total, inv.grand_total, v.status AS visit_status
+     FROM invoices inv
+     LEFT JOIN visits v ON v.id = inv.visit_id
+     WHERE inv.id = ?`,
+    [id]
+  );
+  const inv = rows[0];
+  if (!inv) {
+    const err = new Error('الفاتورة غير موجودة');
+    err.status = 404; err.isOperational = true;
+    throw err;
+  }
+  if (repId !== undefined && Number(inv.rep_id) !== Number(repId)) {
+    const err = new Error('هذه الفاتورة ليست لك');
+    err.status = 403; err.isOperational = true;
+    throw err;
+  }
+  if (!['draft', 'active'].includes(inv.status)) {
+    const err = new Error('لا يمكن تعديل فاتورة ملغاة');
+    err.status = 400; err.isOperational = true;
+    throw err;
+  }
+  if (!inv.visit_id || inv.visit_status !== 'open') {
+    const err = new Error('لا يمكن تعديل فاتورة لزيارة غير مفتوحة');
+    err.status = 400; err.isOperational = true;
+    throw err;
+  }
+
+  const [items] = await db(null).query(
+    `SELECT item_id, qty
+     FROM invoice_items
+     WHERE invoice_id = ? AND is_bonus = 0
+     ORDER BY id`,
+    [id]
+  );
+
+  return {
+    id: Number(inv.id),
+    invoice_no: inv.invoice_no,
+    customer_id: Number(inv.customer_id),
+    visit_id: inv.visit_id ? Number(inv.visit_id) : null,
+    payment_type: inv.payment_type,
+    status: inv.status,
+    items: items.map((it) => ({
+      item_id: Number(it.item_id),
+      qty: Number(it.qty),
+    })),
+  };
+}
+
+/** تعديل فاتورة مسودة بالكامل داخل زيارة مفتوحة مع إعادة تسعيرها وحساب عروضها وضريبتها على السيرفر. */
+async function updateDraft({ id, repId, userId, customerId, visitId, paymentType, itemIds, qtys }) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [rows] = await db(conn).query(
+      `SELECT id, invoice_no, rep_id, customer_id, visit_id, status, payment_type, grand_total,
+              warehouse_id, treasury_id
+       FROM invoices WHERE id = ? FOR UPDATE`,
+      [id]
+    );
+    const existing = rows[0];
+    if (!existing) throw new Error('الفاتورة غير موجودة');
+    if (Number(existing.rep_id) !== Number(repId)) throw new Error('هذه الفاتورة ليست لك');
+    if (!['draft', 'active'].includes(existing.status)) throw new Error('لا يمكن تعديل فاتورة ملغاة');
+
+    const resolvedVisitId = Number(existing.visit_id || visitId);
+    if (!resolvedVisitId) throw new Error('الزيارة مطلوبة لتعديل الفاتورة');
+
+    const visit = await visitModel.findForUpdate(resolvedVisitId, conn);
+    if (!visit || Number(visit.rep_id) !== Number(repId)
+      || Number(visit.customer_id) !== Number(existing.customer_id) || visit.status !== 'open') {
+      throw new Error('الزيارة مقفلة أو لا تخص هذا العميل والمندوب');
+    }
+
+    const [[retCount]] = await db(conn).query(
+      `SELECT COUNT(*) AS count FROM invoice_returns WHERE invoice_id = ? AND status <> 'cancelled'`,
+      [id]
+    );
+    if (Number(retCount.count)) throw new Error('لا يمكن تعديل فاتورة عليها مرتجعات');
+
+    const [[recCount]] = await db(conn).query(
+      `SELECT COUNT(*) AS count FROM receipt_allocations ra
+       JOIN customer_receipts cr ON cr.id = ra.receipt_id
+       WHERE ra.invoice_id = ? AND cr.status <> 'cancelled'`,
+      [id]
+    );
+    if (Number(recCount.count)) throw new Error('لا يمكن تعديل فاتورة عليها تحصيلات');
+
+    const wasActive = existing.status === 'active';
+    if (wasActive) {
+      const [oldLines] = await db(conn).query('SELECT item_id, stock_qty FROM invoice_items WHERE invoice_id=?', [id]);
+      for (const oldLine of oldLines) {
+        await stockModel.applyMove(conn, {
+          warehouseId: existing.warehouse_id,
+          itemId: oldLine.item_id,
+          direction: 'in',
+          qty: oldLine.stock_qty,
+          type: 'sale_cancel',
+          refTable: 'invoices',
+          refId: id,
+        });
+      }
+      if (existing.payment_type === 'cash' && money.gt(existing.grand_total, '0')) {
+        await treasuryModel.applyTransaction(conn, {
+          toTreasuryId: existing.treasury_id,
+          amount: existing.grand_total,
+          type: 'sale_cancel',
+          refTable: 'invoices',
+          refId: id,
+          description: `عكس تعديل فاتورة ${existing.invoice_no}`,
+          createdBy: userId,
+        });
+      } else if (existing.payment_type === 'credit' && money.gt(existing.grand_total, '0')) {
+        await customerModel.subtractBalance(existing.customer_id, existing.grand_total, conn);
+      }
+      const [entries] = await db(conn).query(
+        `SELECT id FROM journal_entries
+         WHERE source_type='invoice' AND source_id=? AND event_type='sale' AND status='posted'
+         ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+        [id]
+      );
+      if (!entries.length) throw new Error('القيد الأصلي للفاتورة غير موجود');
+      await accountingModel.reverseEntry(conn, entries[0].id, { createdBy: userId, reason: 'تعديل فاتورة مرحّلة داخل زيارة مفتوحة' });
+    }
+
+    const lockedCustomerId = Number(existing.customer_id);
+    const prep = await prepareInvoice(conn, {
+      repId,
+      customerId: lockedCustomerId,
+      visitId: resolvedVisitId,
+      paymentType,
+      itemIds,
+      qtys,
+      lock: false,
+    });
+
+    const {
+      rep, today, lines, promo, bonusLines,
+      discountTotal, allocation, subtotal, taxTotal, grandTotal, required, itemMap,
+    } = prep;
+
+    if (paymentType === 'credit') {
+      const [[creditState]] = await db(conn).query(
+        'SELECT balance, credit_limit FROM customers WHERE id = ? FOR UPDATE',
+        [lockedCustomerId]
+      );
+      const [[reserved]] = await db(conn).query(
+        `SELECT COALESCE(SUM(grand_total), 0) AS amount FROM invoices
+         WHERE customer_id = ? AND payment_type = 'credit' AND status = 'draft' AND id <> ?`,
+        [lockedCustomerId, id]
+      );
+      if (creditState && creditState.credit_limit !== null) {
+        const projected = money.add(money.add(creditState.balance || '0.0000', reserved.amount || '0.0000'), grandTotal);
+        if (money.gt(projected, creditState.credit_limit)) {
+          throw new Error(`الفواتير غير المرحلة تتجاوز حد ائتمان العميل. الحد ${money.round(creditState.credit_limit, 2)} والمستحق المتوقع ${money.round(projected, 2)}`);
+        }
+      }
+    }
+
+    const unitCostMap = await invoiceCostModel.unitCosts(conn, today, itemMap, required.keys());
+
+    await db(conn).query(
+      `UPDATE invoices
+       SET treasury_id = ?, payment_type = ?,
+           subtotal = ?, promotion_id = ?, discount_total = ?, tax_total = ?, grand_total = ?,
+           paid_amount = ?, remaining_amount = ?, payment_status = ?
+       WHERE id = ?`,
+      [
+        paymentType === 'cash' ? rep.treasury_id : null,
+        paymentType,
+        subtotal,
+        promo ? promo.id : null,
+        discountTotal,
+        taxTotal,
+        grandTotal,
+        wasActive ? (paymentType === 'cash' ? grandTotal : '0.0000') : '0.0000',
+        wasActive ? (paymentType === 'cash' ? '0.0000' : grandTotal) : grandTotal,
+        wasActive ? (paymentType === 'cash' ? 'paid' : 'unpaid') : 'unpaid',
+        id,
+      ]
+    );
+
+    await db(conn).query('DELETE FROM invoice_items WHERE invoice_id = ?', [id]);
+
+    let cogsTotal = '0.0000';
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const lineDiscount = allocation[i];
+      const unitCost = unitCostMap.get(line.itemId) || '0.0000';
+      cogsTotal = money.add(cogsTotal, money.mulQty(unitCost, line.stockQty));
+      await insertItem(
+        {
+          invoiceId: id,
+          itemId: line.itemId,
+          qty: line.qty,
+          unitPrice: line.price,
+          saleUnit: line.saleUnit,
+          unitsPerSale: line.unitsPerSale,
+          stockQty: line.stockQty,
+          discount: lineDiscount,
+          lineTotal: money.sub(line.gross, lineDiscount),
+          taxCode: line.taxCode,
+          taxRate: line.taxRate,
+          taxTotal: line.taxTotal,
+          unitCost,
+          promotionId: promo ? promo.id : null,
+        },
+        conn
+      );
+    }
+
+    for (const bonus of bonusLines) {
+      const unitCost = unitCostMap.get(bonus.itemId) || '0.0000';
+      cogsTotal = money.add(cogsTotal, money.mulQty(unitCost, bonus.stockQty));
+      await insertBonusItem(
+        {
+          invoiceId: id,
+          itemId: bonus.itemId,
+          qty: bonus.qty,
+          saleUnit: bonus.saleUnit,
+          unitsPerSale: bonus.unitsPerSale,
+          stockQty: bonus.stockQty,
+          unitCost,
+          promotionId: promo ? promo.id : null,
+        },
+        conn
+      );
+    }
+
+    if (wasActive) {
+      const [customerRows] = await db(conn).query('SELECT id, name FROM customers WHERE id=?', [lockedCustomerId]);
+      await invoicePostingModel.applyInventoryAndPayment(conn, {
+        required,
+        rep,
+        paymentType,
+        customerId: lockedCustomerId,
+        grandTotal,
+        invoiceId: Number(id),
+        invoiceNo: existing.invoice_no,
+        userId,
+      });
+      await invoicePostingModel.postSaleJournal(conn, {
+        today,
+        customer: customerRows[0],
+        paymentType,
+        rep,
+        invoiceNo: existing.invoice_no,
+        invoiceId: Number(id),
+        userId,
+        customerId: lockedCustomerId,
+        subtotal,
+        discountTotal,
+        taxTotal,
+        grandTotal,
+        cogsTotal,
+      });
+    }
+
+    try {
+      const auditModel = require('./auditModel');
+      await auditModel.record(conn, {
+        actorUserId: userId,
+        action: wasActive ? 'invoice_posted_updated' : 'invoice_draft_updated',
+        entityType: 'invoice',
+        entityId: Number(id),
+        before: { grandTotal: String(existing.grand_total), paymentType: existing.payment_type },
+        after: { invoiceId: Number(id), grandTotal, paymentType },
+      });
+    } catch (_e) { /* لا يؤثر على المسار */ }
+
+    await conn.commit();
+    return {
+      invoiceId: Number(id),
+      invoiceNo: existing.invoice_no,
+      visitId: resolvedVisitId,
+      status: existing.status,
+      promoNote: promo ? ` · تم تطبيق عرض: ${pricingModel.describePromotion(promo)}` : '',
+      totals: {
+        subtotal: money.round(subtotal, 4),
+        discount_total: money.round(discountTotal, 4),
+        tax_total: money.round(taxTotal, 4),
+        grand_total: money.round(grandTotal, 4),
+      },
+    };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/** إلغاء فاتورة مسودة داخل زيارة مفتوحة دون حذفها فعلياً من قاعدة البيانات. */
+async function cancelDraft({ id, repId, userId, reason }) {
+  const cleanReason = String(reason || '').trim() || 'حذف الفاتورة من الزيارة';
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [rows] = await db(conn).query(
+      `SELECT id, invoice_no, status, visit_id, rep_id
+       FROM invoices WHERE id = ? FOR UPDATE`,
+      [id]
+    );
+    const inv = rows[0];
+    if (!inv) throw new Error('الفاتورة غير موجودة');
+    if (repId !== undefined && Number(inv.rep_id) !== Number(repId)) throw new Error('هذه الفاتورة ليست لك');
+    if (inv.status === 'cancelled') {
+      await conn.commit();
+      return { cancelled: false, alreadyCancelled: true, id: Number(id), status: 'cancelled' };
+    }
+    if (inv.status !== 'draft') throw new Error('لا يمكن حذف فاتورة مرحّلة');
+
+    if (inv.visit_id) {
+      const visit = await visitModel.findForUpdate(inv.visit_id, conn);
+      if (!visit || visit.status !== 'open') {
+        throw new Error('لا يمكن حذف فاتورة لزيارة غير مفتوحة');
+      }
+    }
+
+    const [[retCount]] = await db(conn).query(
+      `SELECT COUNT(*) AS count FROM invoice_returns WHERE invoice_id = ? AND status <> 'cancelled'`,
+      [id]
+    );
+    if (Number(retCount.count)) throw new Error('لا يمكن حذف فاتورة عليها مرتجعات');
+
+    const [[recCount]] = await db(conn).query(
+      `SELECT COUNT(*) AS count FROM receipt_allocations ra
+       JOIN customer_receipts cr ON cr.id = ra.receipt_id
+       WHERE ra.invoice_id = ? AND cr.status <> 'cancelled'`,
+      [id]
+    );
+    if (Number(recCount.count)) throw new Error('لا يمكن حذف فاتورة عليها تحصيلات');
+
+    await db(conn).query(
+      `UPDATE invoices
+       SET status = 'cancelled', cancelled_at = NOW(), cancelled_by = ?, cancellation_reason = ?
+       WHERE id = ? AND status = 'draft'`,
+      [userId, cleanReason.slice(0, 255), id]
+    );
+
+    try {
+      const auditModel = require('./auditModel');
+      await auditModel.record(conn, {
+        actorUserId: userId,
+        action: 'invoice_draft_cancelled',
+        entityType: 'invoice',
+        entityId: Number(id),
+        after: { invoiceId: Number(id), invoiceNo: inv.invoice_no, reason: cleanReason.slice(0, 255) },
+      });
+    } catch (_e) { /* لا يؤثر على المسار */ }
+
+    await conn.commit();
+    return { cancelled: true, id: Number(id), status: 'cancelled' };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
 
 module.exports = {
@@ -569,4 +1123,9 @@ module.exports = {
   create,
   postDraftsForVisit,
   cancel,
+  modifyInvoiceLine,
+  cancelInvoiceLine,
+  findDraftForEdit,
+  updateDraft,
+  cancelDraft,
 };

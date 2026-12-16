@@ -1,3 +1,5 @@
+> **⚠️ ملف قديم ومتجاوز (Legacy — ما قبل 1.12):** هذه الخطة سبقت تقسيم `specs/001-business-logic-requirements/phase-0..8` وخارطة [specs/ROADMAP_1_12.md](../ROADMAP_1_12.md) (`005`–`009`). لا يُعتمد ترقيمه مرجعًا للعمل الجديد.
+
 # المرحلة 5: الزيارة كوحدة ترحيل
 
 اقرأ PROJECT_CONTEXT.md كامل. المرجع الملزم: قسم 1.7 وقسم 1.9 (القرار الجديد). المراحل 2 و3 و4 مفترض اكتملت. راجع أيضًا `specs/001-business-logic-requirements/phase-3/README.md`.

@@ -2,7 +2,7 @@
  * قواعد التحقق لفواتير البيع (API + SSR).
  * لا تتحقق من السعر أو الخصم أو العرض — السيرفر يحسبها (FR-004).
  */
-const { body, query } = require('express-validator');
+const { body, param, query } = require('express-validator');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -158,4 +158,19 @@ exports.listApiCustomerDebts = [
     .trim()
     .isLength({ max: 100 })
     .withMessage('اسم العميل طويل جدًا'),
+];
+
+exports.invoiceIdParam = [
+  param('id').isInt({ min: 1 }).withMessage('رقم الفاتورة غير صحيح').toInt(),
+];
+
+exports.cancelApiInvoice = [
+  param('id').isInt({ min: 1 }).withMessage('رقم الفاتورة غير صحيح').toInt(),
+  body('reason')
+    .optional({ checkFalsy: true })
+    .isString()
+    .withMessage('سبب الإلغاء غير صحيح')
+    .trim()
+    .isLength({ max: 255 })
+    .withMessage('سبب الإلغاء لا يتجاوز 255 حرفًا'),
 ];

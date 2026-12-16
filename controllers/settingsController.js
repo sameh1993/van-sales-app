@@ -1,4 +1,5 @@
 const settingsModel = require('../models/settingsModel');
+const taxModel = require('../models/taxModel');
 
 exports.index = async (req, res, next) => {
   try {
@@ -17,6 +18,31 @@ exports.index = async (req, res, next) => {
       today: settingsModel.toDateString(),
     });
   } catch (err) { next(err); }
+};
+
+exports.taxRates = async (req, res, next) => {
+  try {
+    const rates = await taxModel.list(null);
+    res.render('settings/tax-rates', {
+      pageTitle: 'إدارة معدلات الضريبة', active: 'settings',
+      rates,
+      today: settingsModel.toDateString(),
+    });
+  } catch (err) { next(err); }
+};
+
+exports.setTaxRate = async (req, res, next) => {
+  try {
+    const { tax_code, rate, effective_from } = req.body;
+    await taxModel.setRate({
+      taxCode: tax_code,
+      rate,
+      effectiveFrom: effective_from,
+      updatedBy: req.session.user.id,
+    });
+    req.flash('success', 'تم تحديث معدل الضريبة');
+  } catch (err) { req.flash('error', err.message || 'تعذر تحديث معدل الضريبة'); }
+  res.redirect('/settings/tax-rates');
 };
 
 exports.updateOffline = async (req, res) => {

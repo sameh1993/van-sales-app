@@ -1,29 +1,52 @@
 ﻿<%- include('../layout/header') %>
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <form method="GET" action="/distribution-routes" class="d-flex gap-2 align-items-center">
-    <label class="small text-muted">خط السير</label>
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-start gap-2 mb-3">
+  <form method="GET" action="/distribution-routes" class="d-flex flex-column flex-sm-row gap-2 align-items-sm-center">
+    <label class="small text-muted mb-0">خط السير</label>
     <select name="route_id" class="form-select form-select-sm" style="min-width:220px" onchange="this.form.submit()">
       <option value="">كل الخطوط</option>
-      <% routes.forEach(r => { %><option value="<%= r.id %>" <%= String(selectedRouteId)===String(r.id)?'selected':'' %>><%= r.name %> (<%= r.code %>)</option><% }) %>
+      <% (routes || []).forEach(function(r) { %>
+        <option value="<%= r.id %>" <%= String(selectedRouteId) === String(r.id) ? 'selected' : '' %>><%= r.name %> (<%= r.code %>)</option>
+      <% }) %>
     </select>
   </form>
-  <a href="/distribution-routes/new<%= selectedRouteId ? ('?route_id=' + selectedRouteId) : '' %>" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> خط توزيع جديد</a>
+  <a href="/distribution-routes/new<%= selectedRouteId ? ('?route_id=' + encodeURIComponent(selectedRouteId)) : '' %>" class="btn btn-brand px-3 align-self-start">
+    <i class="fa-solid fa-plus ms-1"></i> إضافة خط توزيع
+  </a>
 </div>
-<div class="card-x"><div class="table-responsive">
-<table class="table table-x mb-0">
-  <thead><tr><th>#</th><th>الكود</th><th>الاسم</th><th>خط السير</th><th>اليوم</th><th>العملاء</th><th></th></tr></thead>
-  <tbody>
-    <% if (!rows.length) { %><tr><td colspan="7" class="text-center text-muted py-4">لا توجد خطوط توزيع بعد</td></tr><% } %>
-    <% rows.forEach(r => { %>
-      <tr>
-        <td class="num"><%= r.id %></td><td class="num"><%= r.code %></td><td><%= r.name %></td>
-        <td><%= r.route_name %> <span class="text-muted small">(<%= r.rep_name || 'بدون مندوب' %>)</span></td>
-        <td><%= dayNames[Number(r.weekday)] || r.weekday %></td>
-        <td class="num"><%= Number(r.customer_count||0) %></td>
-        <td><a class="btn btn-sm btn-outline-secondary" href="/distribution-routes/<%= r.id %>/edit">تعديل</a></td>
-      </tr>
-    <% }) %>
-  </tbody>
-</table>
-</div></div>
+
+<div class="card-x">
+  <div class="table-responsive">
+    <table class="table table-x mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>الكود</th>
+          <th>الاسم</th>
+          <th>خط السير</th>
+          <th>اليوم</th>
+          <th>العملاء</th>
+          <th>إجراءات</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!rows || !rows.length) { %>
+          <tr><td colspan="7" class="text-center text-muted py-4">لا توجد خطوط توزيع بعد</td></tr>
+        <% } %>
+        <% (rows || []).forEach(function(r) { %>
+          <tr>
+            <td class="num"><%= r.id %></td>
+            <td class="num"><%= r.code %></td>
+            <td><%= r.name %></td>
+            <td><%= r.route_name %> <span class="text-muted small">(<%= r.rep_name || 'بدون مندوب' %>)</span></td>
+            <td><%= (dayNames && dayNames[Number(r.weekday)]) ? dayNames[Number(r.weekday)] : r.weekday %></td>
+            <td class="num"><%= Number(r.customer_count || 0) %></td>
+            <td>
+              <a class="btn btn-sm btn-outline-secondary" href="/distribution-routes/<%= r.id %>/edit">تعديل</a>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
 <%- include('../layout/footer') %>

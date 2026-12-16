@@ -12,7 +12,7 @@ async function getRate(taxCode, date, conn) {
 
 async function getItemRate(item, date, conn) {
   const row = await getRate(item.tax_code || 'STANDARD', date, conn);
-  if (!row) throw new Error(`معدل الضريبة غير مُعرّف للصنف ${item.name || item.id} بتاريخ ${String(date).slice(0, 10)}`);
+  if (!row) return { tax_code: item.tax_code || 'STANDARD', rate: '0.0000' }; // optional: بدون ضريبة
   return row;
 }
 
@@ -20,6 +20,7 @@ async function setRate({ taxCode, rate, effectiveFrom, updatedBy = null }, conn)
   if (!taxCode) throw new Error('رمز الضريبة مطلوب');
   const normalized = money.round(rate, 4);
   if (money.lt(normalized, '0') || money.gt(normalized, '100')) throw new Error('معدل الضريبة يجب أن يكون بين 0 و100');
+  // rate = 0 bedeutet keine Steuer (optional / steuerbefreit)
   await db(conn).query(
     `INSERT INTO tax_rates (tax_code, rate, effective_from, updated_by)
      VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE rate=VALUES(rate), updated_by=VALUES(updated_by), is_active=1`,

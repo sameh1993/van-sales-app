@@ -48,7 +48,7 @@ async function newForm(req, res) {
 
 async function create(req, res) {
   try {
-    const { returnNo, returnId } = await invoiceReturnService.create({
+    const result = await invoiceReturnService.create({
       repId: req.session.user.repId,
       userId: req.session.user.id,
       invoiceId: req.body.invoice_id,
@@ -58,15 +58,17 @@ async function create(req, res) {
       notes: req.body.notes,
     });
 
-    req.flash('success', `تم تسجيل المرتجع ${returnNo} وإرجاع البضاعة لمخزنك`);
-    res.redirect('/invoice-returns/' + returnId);
+    req.flash('success', `تم تسجيل المرتجع ${result.returnNo} وإرجاع البضاعة لمخزنك`);
+    const targetVisitId = req.body.visit_id || result.visitId;
+    res.redirect(targetVisitId ? `/visits/${targetVisitId}` : '/invoice-returns/' + result.returnId);
   } catch (err) {
     console.error(err);
     req.flash('error', safeMessage(err));
-    const back = req.body.invoice_id
-      ? '/invoice-returns/new?invoice_id=' + req.body.invoice_id
-      : '/invoice-returns/new';
-    res.redirect(back);
+    const params = new URLSearchParams();
+    if (req.body.invoice_id) params.set('invoice_id', req.body.invoice_id);
+    if (req.body.visit_id) params.set('visit_id', req.body.visit_id);
+    const qs = params.toString();
+    res.redirect('/invoice-returns/new' + (qs ? `?${qs}` : ''));
   }
 }
 

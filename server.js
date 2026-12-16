@@ -9,6 +9,8 @@ const MySQLSessionStore = require('./config/mysqlSessionStore');
 const csrf = require('./middleware/csrf');
 const helmet = require('helmet');
 const warehouseSnapshotModel = require('./models/warehouseSnapshotModel');
+const format = require('./lib/format');
+const labels = require('./lib/labels');
 
 const app = express();
 
@@ -55,6 +57,9 @@ app.use(flash());
 // Ø¥ØªØ§Ø­Ø© Ø±Ø³Ø§Ø¦Ù„ Ø§Ù„ÙÙ„Ø§Ø´ Ù„ÙƒÙ„ Ø§Ù„Ù€ views ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹
 app.use((req, res, next) => {
   res.locals.messages = { error: req.flash('error'), success: req.flash('success') };
+  res.locals.format = format;
+  res.locals.LBL = labels.label;
+  res.locals.LBL_CAT = labels.category;
   next();
 });
 
@@ -70,6 +75,7 @@ app.use('/roles', require('./routes/roles'));
 app.use('/forecasts', require('./routes/forecasts'));
 app.use('/issue-vouchers', require('./routes/issueVouchers'));
 app.use('/transfers', require('./routes/transfers'));
+app.use('/rep-transfers', require('./routes/repTransfers'));
 app.use('/receipt-vouchers', require('./routes/receiptVouchers'));
 app.use('/return-vouchers', require('./routes/returnVouchers'));
 app.use('/invoices', require('./routes/invoices'));

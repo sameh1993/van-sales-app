@@ -4,6 +4,7 @@
  */
 const { db } = require('./base');
 const pool = require('../config/db');
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const supplierModel = require('./supplierModel');
 const stockModel = require('./stockModel');
 const itemModel = require('./itemModel');
@@ -31,13 +32,22 @@ async function lastVoucherNo(year, conn) {
 }
 
 async function insert(voucher, conn) {
-  const { voucherNo, warehouseId, supplierId, supplierInvoiceNo, paymentType, userId } = voucher;
+  const { voucherNo, warehouseId, supplierId, supplierInvoiceNo, paymentType, userId, clientUuid } = voucher;
+  if (clientUuid && !UUID_RE.test(String(clientUuid))) throw new Error('معرّف طلب الإذن غير صالح');
   const [result] = await db(conn).query(
-    `INSERT INTO receipt_vouchers (voucher_no, warehouse_id, supplier_id, supplier_invoice_no, payment_type, voucher_date, created_by)
-     VALUES (?,?,?,?,?,CURDATE(),?)`,
-    [voucherNo, warehouseId, supplierId, supplierInvoiceNo || null, paymentType, userId]
+    `INSERT INTO receipt_vouchers (voucher_no, warehouse_id, supplier_id, supplier_invoice_no, payment_type, client_uuid, voucher_date, created_by)
+     VALUES (?,?,?,?,?,?,CURDATE(),?)`,
+    [voucherNo, warehouseId, supplierId, supplierInvoiceNo || null, paymentType, clientUuid || null, userId]
   );
   return result.insertId;
+}
+
+async function findByClientUuid(clientUuid, conn) {
+  if (!clientUuid) return null;
+  const [rows] = await db(conn).query(
+    'SELECT id, voucher_no, status FROM receipt_vouchers WHERE client_uuid=? LIMIT 1', [clientUuid]
+  );
+  return rows[0] || null;
 }
 
 async function insertItem(line, conn) {
@@ -167,4 +177,4 @@ function linesFromBody(body) {
   return lines;
 }
 
-module.exports = { list, lastVoucherNo, insert, insertItem, create, linesFromBody };
+module.exports = { list, lastVoucherNo, insert, insertItem, create, linesFromBody, findByClientUuid };

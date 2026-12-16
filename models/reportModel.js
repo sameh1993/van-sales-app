@@ -81,7 +81,7 @@ async function repFieldDashboard(repId, conn) {
 
   const [stockRows, stockCountRows, cashResult, salesResult, invoiceResult] = await Promise.all([
     db(conn).query(
-      `SELECT i.name, i.unit, wcs.qty
+      `SELECT i.id, i.name, i.unit, wcs.qty, i.sale_price
          FROM warehouse_current_stock wcs
          JOIN items i ON i.id = wcs.item_id AND i.is_active = 1
         WHERE wcs.warehouse_id = ? AND wcs.qty > 0
@@ -139,9 +139,11 @@ async function repFieldDashboard(repId, conn) {
     treasuryId: assets.treasury_id ? Number(assets.treasury_id) : null,
     stockItemCount: Number(stockCountRows[0][0].item_count),
     stockItems: stockRows[0].slice(0, 8).map((row) => ({
+      id: Number(row.id),
       name: row.name,
       unit: row.unit,
       qty: String(row.qty),
+      unitPrice: String(row.sale_price ?? '0'),
     })),
     treasuryBalance: String(cashResult[0][0]?.balance ?? '0.0000'),
     treasuryCashBalance: String(assets.treasury_cash_balance ?? '0.0000'),

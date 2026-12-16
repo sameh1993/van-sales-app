@@ -314,4 +314,143 @@ async function collectOfficeDebt({ routeId, userId, items, notes, clientUuid }) 
   }
 }
 
-module.exports = { openInvoices, findByClientUuid, create, postDraftsForVisit, collectOfficeDebt };
+/** تعديل تحصيل مسودة أو مرحَّل داخل زيارة مفتوحة؛ المرحَّل يُعكس ثم يُعاد تسجيله في نفس المعاملة. */
+async function updateInVisit({ visitId, collectionId, repId, userId, amount, allocations, notes }) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [[rec]] = await db(conn).query(
+      `SELECT id, receipt_no, visit_id, rep_id, customer_id, treasury_id, amount, status, notes
+       FROM customer_receipts WHERE id = ? AND visit_id = ? FOR UPDATE`,
+      [collectionId, visitId]
+    );
+    if (!rec) throw new Error('التحصيل غير موجود في هذه الزيارة');
+    if (repId !== undefined && Number(rec.rep_id) !== Number(repId)) throw new Error('هذا التحصيل ليس لك');
+    if (rec.status === 'cancelled') throw new Error('لا يمكن تعديل تحصيل ملغى');
+
+    const [[visit]] = await db(conn).query(
+      'SELECT id, status FROM visits WHERE id = ? FOR UPDATE',
+      [visitId]
+    );
+    if (!visit || visit.status !== 'open') {
+      throw new Error('الزيارة مقفلة ولا يمكن تعديل التحصيل');
+    }
+
+    if (!money.gt(amount, 0)) throw new Error('قيمة التحصيل يجب أن تكون أكبر من صفر');
+
+    const wasPosted = rec.status === 'posted';
+    if (wasPosted) {
+      const [oldAllocs] = await db(conn).query(
+        'SELECT invoice_id, amount FROM receipt_allocations WHERE receipt_id = ?',
+        [collectionId]
+      );
+      for (const oldAlloc of oldAllocs) {
+        const [[inv]] = await db(conn).query(
+          'SELECT id, grand_total, paid_amount, returned_amount FROM invoices WHERE id = ? FOR UPDATE',
+          [oldAlloc.invoice_id]
+        );
+        if (inv) {
+          const paid = money.sub(inv.paid_amount || '0.0000', oldAlloc.amount);
+          const safePaid = money.lt(paid, 0) ? '0.0000' : paid;
+          const remaining = money.sub(money.sub(inv.grand_total, safePaid), inv.returned_amount || '0.0000');
+          const safeRem = money.lt(remaining, 0) ? '0.0000' : remaining;
+          const payStatus = money.isZero(safeRem) ? 'paid' : (money.gt(safePaid, 0) ? 'partial' : 'unpaid');
+          await db(conn).query(
+            'UPDATE invoices SET paid_amount=?, remaining_amount=?, payment_status=? WHERE id=?',
+            [safePaid, safeRem, payStatus, inv.id]
+          );
+        }
+      }
+      if (money.gt(rec.amount, 0)) {
+        await customerModel.addBalance(rec.customer_id, rec.amount, conn);
+        await treasuryModel.applyTransaction(conn, {
+          fromTreasuryId: rec.treasury_id,
+          amount: rec.amount,
+          type: 'receipt_cancel',
+          refTable: 'customer_receipts',
+          refId: Number(collectionId),
+          description: `عكس تعديل تحصيل ${rec.receipt_no}`,
+          createdBy: userId,
+        });
+      }
+      const [entries] = await db(conn).query(
+        `SELECT id FROM journal_entries
+         WHERE source_type='receipt' AND source_id=? AND status='posted'
+         ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+        [collectionId]
+      );
+      if (entries.length) {
+        await accountingModel.reverseEntry(conn, entries[0].id, { createdBy: userId, reason: 'تعديل تحصيل داخل زيارة مفتوحة' });
+      }
+    }
+
+    const allocationMap = new Map();
+    for (const line of (Array.isArray(allocations) ? allocations : [])) {
+      if (!line.invoiceId || !money.gt(line.amount, 0)) throw new Error('توزيع التحصيل غير صالح');
+      const key = String(line.invoiceId);
+      allocationMap.set(key, money.add(allocationMap.get(key) || '0.0000', line.amount));
+    }
+    const lines = [...allocationMap.entries()].map(([invoiceId, lineAmount]) => ({ invoiceId: Number(invoiceId), amount: lineAmount }));
+    let allocated = '0.0000';
+    for (const line of lines) {
+      const [[invoice]] = await db(conn).query(
+        `SELECT id, customer_id, rep_id, remaining_amount, payment_type, status, visit_id
+         FROM invoices WHERE id = ? AND (status = 'active' OR (status = 'draft' AND visit_id = ?)) FOR UPDATE`,
+        [line.invoiceId, visitId]
+      );
+      if (!invoice || Number(invoice.customer_id) !== Number(rec.customer_id) || Number(invoice.rep_id) !== Number(rec.rep_id)) {
+        throw new Error('فاتورة التحصيل غير متاحة');
+      }
+      if (invoice.payment_type !== 'credit') throw new Error('لا يمكن توزيع تحصيل على فاتورة كاش');
+      const [[pending]] = await db(conn).query(
+        `SELECT COALESCE(SUM(ra.amount), 0) AS amount
+         FROM receipt_allocations ra JOIN customer_receipts cr ON cr.id = ra.receipt_id
+         WHERE ra.invoice_id = ? AND cr.status = 'draft' AND cr.id <> ?`,
+        [line.invoiceId, collectionId]
+      );
+      const available = money.sub(invoice.remaining_amount, pending.amount);
+      if (!money.gt(line.amount, 0) || money.gt(line.amount, available)) throw new Error('قيمة توزيع التحصيل أكبر من المتبقي المتاح');
+      allocated = money.add(allocated, line.amount);
+    }
+    if (!money.isZero(money.sub(amount, allocated))) throw new Error('يجب توزيع كامل مبلغ التحصيل على فواتير محددة');
+
+    await db(conn).query(
+      `UPDATE customer_receipts SET amount = ?, notes = ?, status = 'draft' WHERE id = ?`,
+      [amount, notes || null, collectionId]
+    );
+    await db(conn).query('DELETE FROM receipt_allocations WHERE receipt_id = ?', [collectionId]);
+    for (const line of lines) {
+      await db(conn).query(
+        'INSERT INTO receipt_allocations (receipt_id, invoice_id, amount) VALUES (?, ?, ?)',
+        [collectionId, line.invoiceId, line.amount]
+      );
+    }
+
+    if (wasPosted) {
+      await postDraftsForVisit(conn, { id: null, receiptId: Number(collectionId), rep_id: rec.rep_id, customer_id: rec.customer_id }, userId);
+    }
+
+    try {
+      const auditModel = require('./auditModel');
+      await auditModel.record(conn, {
+        actorUserId: userId,
+        action: 'collection_updated',
+        entityType: 'customer_receipt',
+        entityId: Number(collectionId),
+        before: { amount: String(rec.amount), notes: rec.notes || null },
+        after: { amount: money.round(amount, 4), notes: notes || null, visitId: Number(visitId) },
+      });
+    } catch (_e) { /* لا يؤثر على المسار */ }
+
+    await conn.commit();
+    return { id: Number(collectionId), receiptNo: rec.receipt_no, amount: money.round(amount, 4), status: rec.status };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+module.exports = { openInvoices, findByClientUuid, create, postDraftsForVisit, collectOfficeDebt, updateInVisit };

@@ -87,9 +87,12 @@
     <div style="font-size:12px;font-weight:700;opacity:.85;">إجمالي الفاتورة (قبل العروض)</div>
     <div class="amount"><span id="grandTotal" class="num">0</span> ج.م</div>
   </div>
-  <button type="submit" id="submitBtn" <%= custody.length===0 ? 'disabled' : '' %>>
-    <i class="fa-solid fa-check ms-1"></i> حفظ الفاتورة
-  </button>
+  <div class="d-flex align-items-center gap-2">
+    <a href="<%= (typeof visitId !== 'undefined' && visitId) ? '/visits/' + visitId : '/invoices' %>" class="btn btn-outline-light">إلغاء</a>
+    <button type="submit" id="submitBtn" <%= custody.length===0 ? 'disabled' : '' %>>
+      <i class="fa-solid fa-check ms-1"></i> حفظ الفاتورة
+    </button>
+  </div>
 </div>
 </form>
 

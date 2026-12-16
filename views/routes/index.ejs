@@ -1,25 +1,55 @@
-﻿<%- include('../layout/header') %>
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <div class="text-muted small">كود خط السير = كود خزنة/مخزن المندوب (لا يتغير بعد وجود حركات).</div>
-  <a href="/routes/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> خط سير جديد</a>
+<%- include('../layout/header') %>
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
+  <div class="text-muted small">كل خط سير = كود المنطقة = كود مخزن/خزنة المندوب (لا يُعدّل بعد وجود حركات).</div>
+  <a href="/routes/new" class="btn btn-brand px-3 align-self-start align-self-md-auto">
+    <i class="fa-solid fa-plus ms-1"></i> إضافة خط سير
+  </a>
 </div>
-<div class="card-x"><div class="table-responsive">
-<table class="table table-x mb-0">
-  <thead><tr><th>#</th><th>الكود</th><th>الاسم</th><th>المندوب الحالي</th><th>المخزن/الخزنة</th><th>العملاء</th><th></th></tr></thead>
-  <tbody>
-    <% if (!routes.length) { %><tr><td colspan="7" class="text-center text-muted py-4">لا توجد خطوط سير بعد</td></tr><% } %>
-    <% routes.forEach(r => { %>
-      <tr>
-        <td class="num"><%= r.id %></td>
-        <td class="num"><%= r.code %></td>
-        <td><%= r.name %></td>
-        <td><%- r.rep_name ? r.rep_name : '<span class="text-muted">غير معين</span>' %></td>
-        <td class="small text-muted"><%= r.warehouse_code || '-' %> / <%= r.treasury_code || '-' %></td>
-        <td class="num"><%= Number(r.customer_count || 0) %></td>
-        <td><a class="btn btn-sm btn-outline-secondary" href="/routes/<%= r.id %>/edit">تعديل</a></td>
-      </tr>
-    <% }) %>
-  </tbody>
-</table>
-</div></div>
+
+<div class="card-x">
+  <div class="table-responsive">
+    <table class="table table-x mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>الكود</th>
+          <th>الاسم</th>
+          <th>المندوب الحالي</th>
+          <th>المخزن / الخزنة</th>
+          <th>العملاء</th>
+          <th>إجراءات</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!routes.length) { %>
+          <tr><td colspan="7" class="text-center text-muted py-4">لا توجد خطوط سير بعد</td></tr>
+        <% } %>
+        <% routes.forEach(function(r) { %>
+          <tr>
+            <td class="num"><%= r.id %></td>
+            <td class="num"><%= r.code %></td>
+            <td><%= r.name %></td>
+            <td>
+              <% if (r.rep_name) { %>
+                <%= r.rep_name %>
+              <% } else { %>
+                <span class="text-muted">غير مُعيّن</span>
+              <% } %>
+            </td>
+            <td class="small text-muted"><%= r.warehouse_code || '-' %> / <%= r.treasury_code || '-' %></td>
+            <td class="num"><%= Number(r.customer_count || 0) %></td>
+            <td>
+              <div class="d-flex flex-wrap gap-1">
+                <a class="btn btn-sm btn-outline-secondary" href="/routes/<%= r.id %>/edit">تعديل</a>
+                <% if (typeof can === 'function' && can('collection.review')) { %>
+                  <a class="btn btn-sm btn-outline-primary" href="/routes/<%= r.id %>/debt">مديونية مندوب سابق</a>
+                <% } %>
+              </div>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
 <%- include('../layout/footer') %>

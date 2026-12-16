@@ -110,6 +110,22 @@ CREATE TABLE IF NOT EXISTS audit_log (
     FOREIGN KEY (actor_user_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS notifications (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id         INT UNSIGNED NOT NULL,
+    type            VARCHAR(40) NOT NULL COMMENT 'نوع الإشعار (مثل issue_voucher_in_transit)',
+    entity_type     VARCHAR(60) NOT NULL COMMENT 'نوع الكيان (مثل issue_voucher)',
+    entity_id       BIGINT UNSIGNED NOT NULL COMMENT 'معرف الكيان',
+    title           VARCHAR(255) NOT NULL COMMENT 'عنوان الإشعار بالعربية',
+    body            TEXT NULL COMMENT 'نص الإشعار التفصيلي بالعربية',
+    is_read         TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'هل تم قراءة الإشعار',
+    read_at         DATETIME NULL COMMENT 'تاريخ القراءة',
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_notif_user_read (user_id, is_read),
+    INDEX idx_notif_entity (entity_type, entity_id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS sessions (
     sid         VARCHAR(128) NOT NULL PRIMARY KEY,
     sess        JSON NOT NULL,
@@ -448,11 +464,18 @@ CREATE TABLE IF NOT EXISTS issue_vouchers (
     to_warehouse_id INT UNSIGNED NULL COMMENT 'مخزن المندوب الهدف (يتحدد تلقائياً من reps.warehouse_id)',
     rep_id          INT UNSIGNED NOT NULL,
     forecast_id     INT UNSIGNED NULL COMMENT 'لو اتولد من فوركاست',
-    status          ENUM('draft','issued','settled') NOT NULL DEFAULT 'draft',
+    status          ENUM('draft','issued','in_transit','settled','rejected') NOT NULL DEFAULT 'draft',
     issued_by       INT UNSIGNED NULL COMMENT 'أمين المخزن',
     issued_at       DATETIME NULL,
+    settled_by      INT UNSIGNED NULL COMMENT 'المندوب الذي قبل البضاعة',
+    settled_at      DATETIME NULL COMMENT 'تاريخ القبول',
+    rejected_by     INT UNSIGNED NULL COMMENT 'المندوب الذي رفض البضاعة',
+    rejected_at     DATETIME NULL COMMENT 'تاريخ الرفض',
+    rejection_reason VARCHAR(255) NULL COMMENT 'سبب الرفض',
     voucher_date    DATE NOT NULL,
+    client_uuid     CHAR(36) NULL COMMENT 'مفتاح منع تكرار طلب الإذن',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_issue_vouchers_client_uuid (client_uuid),
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
     FOREIGN KEY (to_warehouse_id) REFERENCES warehouses(id),
     FOREIGN KEY (rep_id) REFERENCES reps(id),
@@ -478,8 +501,10 @@ CREATE TABLE IF NOT EXISTS receipt_vouchers (
     supplier_invoice_no VARCHAR(50),
     payment_type    ENUM('cash','credit') NOT NULL DEFAULT 'credit',
     voucher_date    DATE NOT NULL,
+    client_uuid     CHAR(36) NULL COMMENT 'مفتاح منع تكرار طلب الإذن',
     created_by      INT UNSIGNED NOT NULL,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_receipt_vouchers_client_uuid (client_uuid),
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
     FOREIGN KEY (supplier_id) REFERENCES suppliers(id),
     FOREIGN KEY (created_by) REFERENCES users(id)
@@ -507,9 +532,11 @@ CREATE TABLE IF NOT EXISTS return_vouchers (
         COMMENT 'اكسبير/جودة = written_off، عيب إنتاج = returned_to_supplier',
     supplier_id     INT UNSIGNED NULL COMMENT 'مطلوب فقط لو disposition = returned_to_supplier',
     voucher_date    DATE NOT NULL,
+    client_uuid     CHAR(36) NULL COMMENT 'مفتاح منع تكرار طلب الإذن',
     created_by      INT UNSIGNED NOT NULL COMMENT 'أمين المخزن وقت الجرد',
     notes           VARCHAR(255),
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_return_vouchers_client_uuid (client_uuid),
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
     FOREIGN KEY (supplier_id) REFERENCES suppliers(id),
     FOREIGN KEY (created_by) REFERENCES users(id)
@@ -533,8 +560,10 @@ CREATE TABLE IF NOT EXISTS transfer_vouchers (
     to_warehouse_id   INT UNSIGNED NOT NULL,
     status          ENUM('pending','completed') NOT NULL DEFAULT 'pending',
     voucher_date    DATE NOT NULL,
+    client_uuid     CHAR(36) NULL COMMENT 'مفتاح منع تكرار طلب التحويل',
     created_by      INT UNSIGNED NOT NULL,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_transfer_vouchers_client_uuid (client_uuid),
     FOREIGN KEY (from_warehouse_id) REFERENCES warehouses(id),
     FOREIGN KEY (to_warehouse_id) REFERENCES warehouses(id),
     FOREIGN KEY (created_by) REFERENCES users(id)
@@ -575,6 +604,51 @@ CREATE TABLE IF NOT EXISTS cash_remittances (
     FOREIGN KEY (received_by) REFERENCES users(id),
     FOREIGN KEY (confirmed_by) REFERENCES users(id),
     FOREIGN KEY (created_by) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+-- ============================================================
+-- 5.6 تحويل بين مندوبين بكود سري (U5)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS rep_transfers (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    transfer_no     VARCHAR(30) NOT NULL UNIQUE COMMENT 'رقم التحويل',
+    from_rep_id     INT UNSIGNED NOT NULL COMMENT 'المندوب المحيل',
+    to_rep_id       INT UNSIGNED NOT NULL COMMENT 'المندوب المحول إليه',
+    secret_code_hash VARCHAR(255) NOT NULL COMMENT 'كود السري مجزأ (bcrypt)',
+    secret_code_plain VARCHAR(6) NULL COMMENT 'الكود النصي يُعرض مرة واحدة فقط عند الإنشاء',
+    status          ENUM('pending','confirmed','rejected','expired','locked') NOT NULL DEFAULT 'pending' COMMENT 'حالة التحويل',
+    failed_attempts INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'عدد محاولات الكود الخاطئة',
+    locked_until    DATETIME NULL COMMENT 'الإيقاف المؤقت بعد 5 محاولات خاطئة',
+    expires_at      DATETIME NOT NULL COMMENT 'انتهاء صلاحية التحويل لو لم يُؤكد',
+    confirmed_by    INT UNSIGNED NULL COMMENT 'المستخدم الذي أكد التحويل',
+    confirmed_at    DATETIME NULL COMMENT 'تاريخ التأكيد',
+    rejected_by     INT UNSIGNED NULL COMMENT 'المستخدم الذي رفض',
+    rejected_at     DATETIME NULL COMMENT 'تاريخ الرفض',
+    rejection_reason VARCHAR(255) NULL COMMENT 'سبب الرفض',
+    notes           VARCHAR(255),
+    created_by      INT UNSIGNED NOT NULL COMMENT 'المستخدم الذي أنشأ التحويل',
+    client_uuid     CHAR(36) NULL COMMENT 'مفتاح منع تكرار طلب التحويل',
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_rep_transfers_client_uuid (client_uuid),
+    INDEX idx_rep_transfers_from (from_rep_id, status),
+    INDEX idx_rep_transfers_to (to_rep_id, status),
+    INDEX idx_rep_transfers_status (status),
+    FOREIGN KEY (from_rep_id) REFERENCES reps(id),
+    FOREIGN KEY (to_rep_id) REFERENCES reps(id),
+    FOREIGN KEY (created_by) REFERENCES users(id),
+    FOREIGN KEY (confirmed_by) REFERENCES users(id),
+    FOREIGN KEY (rejected_by) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS rep_transfer_items (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    rep_transfer_id BIGINT UNSIGNED NOT NULL,
+    item_id         INT UNSIGNED NOT NULL,
+    qty             DECIMAL(12,2) NOT NULL COMMENT 'الكمية المحجوزة للنقل',
+    FOREIGN KEY (rep_transfer_id) REFERENCES rep_transfers(id) ON DELETE CASCADE,
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    INDEX idx_rep_transfer_items_item (rep_transfer_id, item_id)
 ) ENGINE=InnoDB;
 
 -- ============================================================

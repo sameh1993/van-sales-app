@@ -4,6 +4,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const issueVouchers = asyncHandler.wrapController(require('../controllers/issueVouchersController'));
 const { requireLogin, can } = require('../middleware/auth');
 
+// إدارة الأذون (أمين المخزن / محاسب)
 router.get('/', requireLogin, can('issue_voucher.view'), issueVouchers.index);
 router.get('/:id', requireLogin, can('issue_voucher.view'), issueVouchers.view);
 router.post(
@@ -11,6 +12,28 @@ router.post(
   requireLogin,
   can('issue_voucher.approve'),
   issueVouchers.issue
+);
+
+// قبول/رفض إذن الصرف «في الطريق» (للمندوب فقط)
+router.post(
+  '/:id/accept',
+  requireLogin,
+  can('issue_voucher.accept'),
+  issueVouchers.accept
+);
+router.post(
+  '/:id/reject',
+  requireLogin,
+  can('issue_voucher.reject'),
+  issueVouchers.reject
+);
+
+// تقرير بضاعة في الطريق (للإدارة/المحاسب)
+router.get(
+  '/in-transit',
+  requireLogin,
+  can('issue_voucher.view'),
+  issueVouchers.inTransit
 );
 
 module.exports = router;

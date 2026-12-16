@@ -1,0 +1,38 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <h5><i class="fa-solid fa-truck-fast ms-1"></i> بضاعة في الطريق</h5>
+  <div class="text-muted small mb-3">
+    إذون صرف خرجت من المخزن الرئيسي ولم يقم المندوب بقبولها بعد (حالة: «في الطريق»).
+  </div>
+  <table class="table table-x mb-0">
+    <thead><tr><th>رقم الإذن</th><th>المندوب</th><th>المخزن المصدر</th><th>مخزن المندوب</th><th>تاريخ الصرف</th><th>الأصناف</th><th>الإجراءات</th></tr></thead>
+    <tbody>
+      <% if (rows.length===0) { %><tr><td colspan="7" class="text-center text-muted py-4">لا توجد بضاعة في الطريق حالياً</td></tr><% } %>
+      <% rows.forEach(v => { %>
+      <tr>
+        <td class="num fw-bold"><%= v.voucher_no %></td>
+        <td><%= v.rep_name %></td>
+        <td><%= v.warehouse_name %></td>
+        <td><%= v.to_warehouse_name || '—' %></td>
+        <td class="num"><%= v.issued_at ? String(v.issued_at).slice(0,16) : '—' %></td>
+        <td class="num">
+          <a href="/issue-vouchers/<%= v.id %>" class="btn btn-sm btn-outline-secondary">عرض الأصناف</a>
+        </td>
+        <td>
+          <% if (v.rep_id === (req.session.user.repId || 0) && res.locals.can('issue_voucher.accept')) { %>
+          <form method="POST" action="/issue-vouchers/<%= v.id %>/accept" onsubmit="return confirm('تأكيد قبول البضاعة؟')" class="d-inline me-1">
+            <button class="btn btn-sm btn-success"><i class="fa-solid fa-check"></i></button>
+          </form>
+          <form method="POST" action="/issue-vouchers/<%= v.id %>/reject" onsubmit="return confirm('تأكيد رفض البضاعة؟')" class="d-inline">
+            <button class="btn btn-sm btn-danger"><i class="fa-solid fa-ban"></i></button>
+          </form>
+          <% } else { %>
+          <span class="text-muted small">—</span>
+          <% } %>
+        </td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('../layout/footer') %>

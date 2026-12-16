@@ -2,6 +2,7 @@
  * أذون الصرف (تحويل بضاعة من المخزن الرئيسي لمخزن المندوب).
  */
 const { db } = require('./base');
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const LIST_SQL = `SELECT iv.*, u.name as rep_name, w.name as warehouse_name, tw.name as to_warehouse_name
   FROM issue_vouchers iv
@@ -49,14 +50,90 @@ async function markIssued(id, { toWarehouseId, userId }, conn) {
   );
 }
 
+/** وضع الإذن في حالة "في الطريق" — البضاعة خرجت من الرئيسي ولم تصل لمخزن المندوب بعد */
+async function markInTransit(id, { toWarehouseId, userId }, conn) {
+  await db(conn).query(
+    `UPDATE issue_vouchers
+     SET status='in_transit', to_warehouse_id=?, issued_by=?, issued_at=NOW()
+     WHERE id=?`,
+    [toWarehouseId, userId, id]
+  );
+}
+
+/** قبول البضاعة في الطريق: نقل من المخزن المصدر (مؤقتاً) إلى مخزن المندوب واستكمال الإذن */
+async function acceptInTransit(id, { userId }, conn) {
+  const voucher = await findForUpdate(id, conn);
+  if (!voucher) throw new Error('إذن الصرف غير موجود');
+  if (voucher.status !== 'in_transit') throw new Error('الإذن ليس في حالة "في الطريق"');
+
+  const voucherItems = await items(id, conn);
+  if (!voucherItems.length) throw new Error('الإذن مافيهوش أصناف');
+
+  const toWarehouseId = voucher.to_warehouse_id;
+  if (!toWarehouseId) throw new Error('مخزن المندوب غير محدد');
+
+  // خصم من المخزن المصدر (إرجاع مؤقت) وإضافة إلى مخزن المندوب
+  const stockModel = require('./stockModel');
+  for (const it of voucherItems) {
+    await stockModel.addQty(voucher.warehouse_id, it.item_id, it.qty, conn); // إرجاع للمصدر
+    await stockModel.addQtyUpsert(toWarehouseId, it.item_id, it.qty, conn); // إضافة لمخزن المندوب
+    await stockModel.insertMovement({
+      warehouseId: toWarehouseId, itemId: it.item_id, direction: 'in', qty: it.qty,
+      type: 'issue_in', refTable: 'issue_vouchers', refId: voucher.id
+    }, conn);
+  }
+
+  await db(conn).query(
+    `UPDATE issue_vouchers SET status='settled', settled_by=?, settled_at=NOW() WHERE id=?`,
+    [userId, id]
+  );
+  return voucher;
+}
+
+/** رفض البضاعة في الطريق: إعادة البضاعة للمخزن المصدر وإلغاء الإذن */
+async function rejectInTransit(id, { userId, reason }, conn) {
+  const voucher = await findForUpdate(id, conn);
+  if (!voucher) throw new Error('إذن الصرف غير موجود');
+  if (voucher.status !== 'in_transit') throw new Error('الإذن ليس في حالة "في الطريق"');
+
+  const items = await items(id, conn);
+  if (!items.length) throw new Error('الإذن مافيهوش أصناف');
+
+  // إعادة البضاعة للمخزن المصدر (الكمية كانت خصمت من الرئيسي عند الصرف)
+  const stockModel = require('./stockModel');
+  for (const it of items) {
+    await stockModel.addQty(voucher.warehouse_id, it.item_id, it.qty, conn); // إرجاع للمصدر
+    await stockModel.insertMovement({
+      warehouseId: voucher.warehouse_id, itemId: it.item_id, direction: 'in', qty: it.qty,
+      type: 'issue_return', refTable: 'issue_vouchers', refId: voucher.id
+    }, conn);
+  }
+
+  await db(conn).query(
+    `UPDATE issue_vouchers SET status='rejected', rejected_by=?, rejected_at=NOW(), rejection_reason=? WHERE id=?`,
+    [userId, reason || null, id]
+  );
+  return voucher;
+}
+
 /** إنشاء إذن صرف draft (عند اعتماد الفوركاست) */
-async function insertDraft({ voucherNo, warehouseId, toWarehouseId, repId, forecastId }, conn) {
+async function insertDraft({ voucherNo, warehouseId, toWarehouseId, repId, forecastId, clientUuid }, conn) {
+  if (clientUuid && !UUID_RE.test(String(clientUuid))) throw new Error('معرّف طلب الإذن غير صالح');
   const [result] = await db(conn).query(
-    `INSERT INTO issue_vouchers (voucher_no, warehouse_id, to_warehouse_id, rep_id, forecast_id, status, voucher_date)
-     VALUES (?,?,?,?,?,'draft', CURDATE())`,
-    [voucherNo, warehouseId, toWarehouseId, repId, forecastId]
+    `INSERT INTO issue_vouchers (voucher_no, warehouse_id, to_warehouse_id, rep_id, forecast_id, client_uuid, status, voucher_date)
+     VALUES (?,?,?,?,?,?,'draft', CURDATE())`,
+    [voucherNo, warehouseId, toWarehouseId, repId, forecastId, clientUuid || null]
   );
   return result.insertId;
+}
+
+/** البحث عن إذن 목록ي بمعرّف الطلب (idempotency) */
+async function findByClientUuid(clientUuid, conn) {
+  if (!clientUuid) return null;
+  const [rows] = await db(conn).query(
+    'SELECT id, voucher_no, rep_id, status FROM issue_vouchers WHERE client_uuid=? LIMIT 1', [clientUuid]
+  );
+  return rows[0] || null;
 }
 
 async function insertItem({ voucherId, itemId, qty }, conn) {
@@ -72,6 +149,10 @@ module.exports = {
   items,
   findForUpdate,
   markIssued,
+  markInTransit,
+  acceptInTransit,
+  rejectInTransit,
   insertDraft,
   insertItem,
+  findByClientUuid,
 };

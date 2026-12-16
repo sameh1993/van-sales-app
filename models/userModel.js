@@ -227,6 +227,11 @@ async function changePassword({ id, password, actorId }) {
   finally { conn.release(); }
 }
 
+async function findRepUserId(repId, conn) {
+  const [[row]] = await db(conn).query('SELECT user_id FROM reps WHERE id=?', [repId]);
+  return row ? Number(row.user_id) : null;
+}
+
 module.exports = {
   findActiveByUsername,
   findRepAssetsByUserId,
@@ -242,6 +247,7 @@ module.exports = {
   createWithRoles,
   updateWithRoles,
   changePassword,
+  findRepUserId,
   listUserAssignments: rolesModel.listUserAssignments,
   listAssignableRoles: rolesModel.listAssignableRoles,
 };

@@ -2,8 +2,15 @@
   <div class="q-pb-xl">
     <div class="row items-center justify-between q-mb-md q-gutter-sm">
       <div>
-        <q-btn flat dense icon="arrow_forward" label="فواتير اليوم" no-caps :to="{ name: 'invoices' }" />
-        <div class="text-h5 text-weight-bold q-mt-xs">فاتورة بيع جديدة</div>
+        <q-btn
+          flat
+          dense
+          icon="arrow_forward"
+          :label="(state.visit_id || route.query.visit_id) ? 'العودة للزيارة' : 'فواتير اليوم'"
+          no-caps
+          :to="(state.visit_id || route.query.visit_id) ? { name: 'visit-detail', params: { id: state.visit_id || route.query.visit_id } } : { name: 'invoices' }"
+        />
+        <div class="text-h5 text-weight-bold q-mt-xs">{{ isEditMode ? 'تعديل فاتورة بيع' : 'فاتورة بيع جديدة' }}</div>
         <div class="text-caption text-grey-7">
           السعر والعرض والخصم تُحسب تلقائياً على السيرفر من شريحة العميل.
         </div>
@@ -39,6 +46,7 @@
                 label="العميل *"
                 outlined
                 dense
+                :disable="isEditMode"
                 :error="v$.customer_id.$error"
                 :error-message="v$.customer_id.$errors[0]?.$message"
                 @filter="filterCustomers"
@@ -57,6 +65,7 @@
                 label="الزيارة المفتوحة *"
                 outlined
                 dense
+                :disable="isEditMode"
                 :error="v$.visit_id.$error"
                 :error-message="v$.visit_id.$errors[0]?.$message"
                 @update:model-value="schedulePreview"
@@ -269,18 +278,27 @@
           </div>
         </div>
 
-        <q-btn
-          color="primary"
-          icon="check"
-          label="حفظ الفاتورة"
-          no-caps
-          unelevated
-          size="md"
-          class="text-weight-bold q-px-lg"
-          :loading="saving"
-          :disable="!canSubmit"
-          @click="submit"
-        />
+        <div class="row q-gutter-sm">
+          <q-btn
+            flat
+            color="dark"
+            label="إلغاء"
+            no-caps
+            :to="(state.visit_id || route.query.visit_id) ? { name: 'visit-detail', params: { id: state.visit_id || route.query.visit_id } } : { name: 'invoices' }"
+          />
+          <q-btn
+            color="primary"
+            icon="check"
+            :label="isEditMode ? 'حفظ التعديلات' : 'حفظ الفاتورة'"
+            no-caps
+            unelevated
+            size="md"
+            class="text-weight-bold q-px-lg"
+            :loading="saving"
+            :disable="!canSubmit"
+            @click="submit"
+          />
+        </div>
       </div>
     </template>
   </div>
@@ -298,6 +316,7 @@ import { cacheInvoiceMeta, enqueueInvoice, syncQueue } from '@/api/offlineStore'
 const $q = useQuasar();
 const router = useRouter();
 const route = useRoute();
+const isEditMode = computed(() => route.meta.mode === 'edit' && Boolean(route.params.id));
 const clientUuid = ref(crypto.randomUUID());
 const offlineEnabled = ref(false);
 
@@ -540,6 +559,17 @@ async function submit() {
       items: selectedItems.value,
       client_uuid: clientUuid.value,
     };
+    if (isEditMode.value) {
+      if (!navigator.onLine) throw new Error('تعديل الفاتورة يتطلب اتصالاً بالشبكة');
+      const { data } = await http.put(`/invoices/${route.params.id}`, payload);
+      $q.notify({
+        type: 'positive',
+        message: `تم تعديل الفاتورة ${data.invoice.invoice_no} بنجاح`,
+      });
+      router.push({ name: 'visit-detail', params: { id: state.visit_id } });
+      return;
+    }
+
     if (!navigator.onLine) {
       if (!offlineEnabled.value) throw new Error('العمل دون اتصال غير مفعّل من الإدارة');
       await enqueueInvoice(payload);
@@ -553,7 +583,7 @@ async function submit() {
       type: 'positive',
       message: `تم حفظ الفاتورة ${data.invoice.invoice_no} كمسودة — تُرحّل عند إقفال الزيارة`,
     });
-    router.push({ name: 'invoices' });
+    router.push(state.visit_id ? { name: 'visit-detail', params: { id: state.visit_id } } : { name: 'invoices' });
   } catch (err) {
     const msg = apiError(err, 'تعذر حفظ الفاتورة');
     formError.value = msg;
@@ -576,6 +606,31 @@ onMounted(async () => {
     prices.value = data.prices || {};
     defaultPriceListId.value = data.defaultPriceListId || null;
     openVisits.value = data.openVisits || [];
+
+    if (isEditMode.value) {
+      const { data: invRes } = await http.get(`/invoices/${route.params.id}`);
+      const inv = invRes.invoice;
+      const requestedVisit = openVisits.value.find(
+        (visit) => Number(visit.id) === Number(inv.visit_id),
+      );
+      if (!requestedVisit) {
+        $q.notify({
+          type: 'warning',
+          message: 'لا يمكن تعديل فاتورة لزيارة غير مفتوحة',
+        });
+        await router.replace(inv.visit_id ? { name: 'visit-detail', params: { id: inv.visit_id } } : { name: 'visits' });
+        return;
+      }
+      state.visit_id = Number(inv.visit_id);
+      state.customer_id = Number(inv.customer_id);
+      state.payment_type = inv.payment_type;
+      for (const item of inv.items || []) {
+        qty[item.item_id] = Number(item.qty);
+      }
+      await runPreview();
+      return;
+    }
+
     // الزيارة هي مدخل الفاتورة الوحيد: نتحقق أن الزيارة المطلوبة ما زالت مفتوحة
     const requestedVisitId = Number(route.query.visit_id);
     const requestedVisit = openVisits.value.find(

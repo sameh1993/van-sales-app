@@ -1,34 +1,37 @@
-﻿<%- include('../layout/header') %>
-<div class="card-x" style="max-width:760px;">
-  <h5 class="mb-3"><%= route ? 'تعديل خط السير' : 'خط سير جديد' %></h5>
-  <% if (error) { %><div class="alert alert-danger py-2"><%= error %></div><% } %>
-  <form method="POST" action="<%= route ? ('/routes/' + route.id + '?_method=PUT') : '/routes' %>">
-    <div class="row g-3">
-      <div class="col-md-4">
-        <label class="form-label">الكود (مشترك)</label>
-        <input name="code" class="form-control" value="<%= route ? route.code : '' %>" <%= route ? 'readonly' : 'required' %> placeholder="مثال: R-001">
-        <div class="form-text">نفس كود خزنة ومخزن المندوب. لا يتغير بعد وجود حركات.</div>
-      </div>
-      <div class="col-md-8">
-        <label class="form-label">اسم خط السير</label>
-        <input name="name" class="form-control" value="<%= route ? (route.name || '') : '' %>" required>
-      </div>
-      <div class="col-md-8">
-        <label class="form-label">المندوب الحالي</label>
-        <select name="rep_id" class="form-select">
-          <option value="">— بدون مندوب —</option>
-          <% reps.forEach(rep => { %>
-            <option value="<%= rep.id %>" <%= String(route && route.rep_id) === String(rep.id) ? 'selected' : '' %>>
-              <%= rep.name %> <%= rep.route_code ? ('(حاليًا: ' + rep.route_code + ')') : '' %>
-            </option>
-          <% }) %>
-        </select>
-        <div class="form-text">تغيير المندوب ينقل اسم الخط للمندوب الجديد فقط؛ فواتير المندوب القديم ومديونيته تظل منسوبة له.</div>
-      </div>
+<%- include('../layout/header') %>
+<div class="card-x p-3" style="max-width:760px;">
+  <% if (typeof error !== 'undefined' && error) { %>
+    <div class="alert alert-danger py-2 mb-3"><%= error %></div>
+  <% } %>
+
+  <form method="POST" action="<%= item && item.id ? ('/routes/' + item.id + '?_method=PUT') : '/routes' %>" class="row g-3">
+    <div class="col-12 col-md-4">
+      <label class="form-label">الكود (نفس كود المخزن/الخزنة)</label>
+      <input class="form-control" name="code" value="<%= item ? (item.code || '') : '' %>" required <%= (item && item.id && codeLocked) ? 'readonly' : '' %> placeholder="مثال: R001">
+      <% if (item && item.id && codeLocked) { %>
+        <div class="form-text text-warning">لا يمكن تعديل الكود بعد وجود حركات على المخزن/الخزنة.</div>
+      <% } %>
     </div>
-    <div class="mt-3 d-flex gap-2">
-      <button class="btn btn-brand px-4">حفظ</button>
-      <a href="/routes" class="btn btn-outline-secondary">رجوع</a>
+
+    <div class="col-12 col-md-8">
+      <label class="form-label">اسم خط السير</label>
+      <input class="form-control" name="name" value="<%= item ? (item.name || '') : '' %>" required placeholder="اسم المنطقة / خط السير">
+    </div>
+
+    <div class="col-12 col-md-6">
+      <label class="form-label">المندوب الحالي</label>
+      <select class="form-select" name="rep_id">
+        <option value="">— بدون مندوب —</option>
+        <% (reps || []).forEach(function(rep) { %>
+          <option value="<%= rep.id %>" <%= String(item && item.rep_id) === String(rep.id) ? 'selected' : '' %>><%= rep.name %></option>
+        <% }) %>
+      </select>
+      <div class="form-text">عند تغيير المندوب تنتقل له مخزن/خزنة نفس الخط، وتبقى المديونيات القديمة باسم المندوب السابق.</div>
+    </div>
+
+    <div class="col-12 d-flex flex-wrap gap-2 mt-2">
+      <button type="submit" class="btn btn-brand px-4">حفظ</button>
+      <a class="btn btn-outline-secondary" href="/routes">رجوع</a>
     </div>
   </form>
 </div>

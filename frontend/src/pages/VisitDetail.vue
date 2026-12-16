@@ -25,25 +25,126 @@
       <div class="row q-gutter-sm q-mb-md">
         <q-btn v-if="canStart" color="primary" icon="play_arrow" label="بدء الزيارة" no-caps :loading="busy" @click="startVisit" />
         <q-btn v-if="canWork" color="primary" icon="point_of_sale" label="فاتورة بيع" no-caps :to="{ name: 'invoice-new', query: { visit_id: data.visit.id, customer_id: data.visit.customer_id } }" />
-        <q-btn v-if="canWork" outline color="positive" icon="payments" label="تسجيل تحصيل" no-caps @click="collectionDialog = true" />
-        <q-btn v-if="canWork" outline color="orange-9" icon="assignment_return" label="تسجيل مرتجع" no-caps @click="returnDialog = true" />
+        <q-btn v-if="canWork" outline color="positive" icon="payments" label="تسجيل تحصيل" no-caps @click="openNewCollection" />
+        <q-btn v-if="canWork" outline color="orange-9" icon="assignment_return" label="تسجيل مرتجع" no-caps @click="openNewReturn" />
         <q-btn v-if="canSchedule && data.visit.status === 'scheduled'" outline color="secondary" icon="edit_calendar" label="تعديل الموعد" no-caps @click="openReschedule" />
         <q-btn v-if="canCancel" flat color="negative" icon="event_busy" label="إلغاء الزيارة" no-caps @click="cancelVisit" />
         <q-btn v-if="canWork" color="positive" icon="task_alt" label="إقفال وترحيل الزيارة" no-caps :loading="busy" @click="closeVisit" />
       </div>
 
       <q-card flat bordered class="q-mb-md"><q-card-section class="text-subtitle1 text-weight-bold">الفواتير</q-card-section><q-separator />
-        <q-list v-if="data.invoices.length" separator><q-item v-for="inv in data.invoices" :key="inv.id"><q-item-section><q-item-label>{{ inv.invoice_no }}</q-item-label><q-item-label caption>{{ inv.payment_type === 'cash' ? 'كاش' : 'آجل' }} · {{ inv.payment_status || inv.status }}</q-item-label></q-item-section><q-item-section side>{{ money(inv.grand_total) }} ج.م</q-item-section><q-item-section side><q-badge :label="docStatus(inv.status)" /></q-item-section></q-item></q-list><q-card-section v-else class="text-grey-7">لا توجد فواتير مسجلة في الزيارة.</q-card-section>
+        <q-list v-if="data.invoices.length" separator>
+          <q-item v-for="inv in data.invoices" :key="inv.id">
+            <q-item-section>
+              <q-item-label>{{ inv.invoice_no }}</q-item-label>
+              <!-- <q-item-label caption>{{ inv.payment_type === 'cash' ? 'كاش' : 'آجل' }} · {{ inv.payment_status || inv.status }}</q-item-label> -->
+              <!-- 1.12.3/2.2: عرض أسطر الفاتورة للتعديل/الإلغاء للفواتير المسودة في الزيارة المفتوحة -->
+              <!-- <div v-if="inv.status === 'draft' && data.visit.status === 'open' && inv.lines && inv.lines.length" class="q-pl-md q-pt-sm"> -->
+                <!-- <div class="text-caption text-grey-6 q-mb-xs">أصناف الفاتورة</div> -->
+                <!-- <q-separator class="q-my-xs" />
+                <q-list dense>
+                  <q-item v-for="line in inv.lines" :key="line.id" class="q-py-none">
+                    <q-item-section>
+                      <q-item-label lines="1">{{ line.item_name }}</q-item-label>
+                      <q-item-label caption>
+                        الكمية: {{ Number(line.qty).toFixed(2) }} {{ line.sale_unit }} ·
+                        سعر الوحدة: {{ money(line.unit_price) }} ·
+                        الخصم: {{ money(line.discount || 0) }} ·
+                        الإجمالي: <span class="num">{{ money(line.line_total) }}</span>
+                        <span v-if="Number(line.is_bonus) === 1" class="text-orange"> (هدية)</span>
+                      </q-item-label>
+                    </q-item-section>
+                    <q-item-section side>
+                      <q-btn v-if="canWork" dense size="sm" color="primary" icon="edit" @click="openModifyLineDialog(inv.id, line)" />
+                      <q-btn v-if="canWork" dense size="sm" color="negative" icon="delete" @click="openCancelLineDialog(inv.id, line)" />
+                    </q-item-section>
+                  </q-item>
+                </q-list> -->
+              <!-- </div> -->
+            </q-item-section>
+            <q-item-section side>
+              <span class="num"> قيمه الفاتوره : {{ money(inv.grand_total) }} ج.م</span>
+              <q-badge :label="docStatus(inv.status)" />
+              <div v-if="canWork && ['draft', 'active'].includes(inv.status)" class="row q-gutter-xs q-mt-xs">
+                <q-btn
+                  dense
+                  outline
+                  size="sm"
+                  color="primary"
+                  icon="edit"
+                  label="تعديل"
+                  no-caps
+                  :to="{ name: 'invoice-edit', params: { id: inv.id }, query: { visit_id: data.visit.id } }"
+                />
+                <q-btn
+                  v-if="inv.status === 'draft'"
+                  dense
+                  outline
+                  size="sm"
+                  color="negative"
+                  icon="delete"
+                  no-caps
+                  :loading="busy"
+                  @click="confirmCancelInvoice(inv)"
+                />
+              </div>
+            </q-item-section>
+          </q-item>
+        </q-list><q-card-section v-else class="text-grey-7">لا توجد فواتير مسجلة في الزيارة.</q-card-section>
       </q-card>
       <q-card flat bordered class="q-mb-md"><q-card-section class="text-subtitle1 text-weight-bold">المرتجعات</q-card-section><q-separator />
-        <q-list v-if="data.returns.length" separator><q-item v-for="ret in data.returns" :key="ret.id"><q-item-section><q-item-label>{{ ret.return_no }} · {{ ret.invoice_no }}</q-item-label><q-item-label caption>{{ docStatus(ret.status) }}</q-item-label></q-item-section><q-item-section side>{{ money(ret.grand_total) }} ج.م</q-item-section></q-item></q-list><q-card-section v-else class="text-grey-7">لا توجد مرتجعات مسجلة.</q-card-section>
+        <q-list v-if="data.returns.length" separator>
+          <q-item v-for="ret in data.returns" :key="ret.id">
+            <q-item-section>
+              <q-item-label>{{ ret.return_no }} · {{ ret.invoice_no }}</q-item-label>
+              <q-item-label caption>{{ docStatus(ret.status) }}</q-item-label>
+            </q-item-section>
+            <q-item-section side>
+              <span class="num">{{ money(ret.grand_total) }} ج.م</span>
+              <q-btn
+                v-if="canWork && ret.status !== 'cancelled'"
+                dense
+                outline
+                size="sm"
+                color="primary"
+                icon="edit"
+                label="تعديل"
+                no-caps
+                class="q-mt-xs"
+                @click="openEditReturn(ret)"
+              />
+            </q-item-section>
+          </q-item>
+        </q-list><q-card-section v-else class="text-grey-7">لا توجد مرتجعات مسجلة.</q-card-section>
       </q-card>
       <q-card flat bordered><q-card-section class="text-subtitle1 text-weight-bold">التحصيلات</q-card-section><q-separator />
-        <q-list v-if="data.receipts.length" separator><q-item v-for="r in data.receipts" :key="r.id"><q-item-section><q-item-label>{{ r.receipt_no }}</q-item-label><q-item-label caption>{{ docStatus(r.status) }} · موزع: {{ money(r.allocated_amount) }}</q-item-label></q-item-section><q-item-section side>{{ money(r.amount) }} ج.م</q-item-section></q-item></q-list><q-card-section v-else class="text-grey-7">لا توجد تحصيلات مسجلة.</q-card-section>
+        <q-list v-if="data.receipts.length" separator>
+          <q-item v-for="r in data.receipts" :key="r.id">
+            <q-item-section>
+              <q-item-label>{{ r.receipt_no }}</q-item-label>
+              <q-item-label caption>{{ docStatus(r.status) }} · موزع: {{ money(r.allocated_amount) }}</q-item-label>
+            </q-item-section>
+            <q-item-section side>
+              <span class="num">{{ money(r.amount) }} ج.م</span>
+              <q-btn
+                v-if="canWork && r.status !== 'cancelled'"
+                dense
+                outline
+                size="sm"
+                color="primary"
+                icon="edit"
+                label="تعديل"
+                no-caps
+                class="q-mt-xs"
+                @click="openEditCollection(r)"
+              />
+            </q-item-section>
+          </q-item>
+        </q-list><q-card-section v-else class="text-grey-7">لا توجد تحصيلات مسجلة.</q-card-section>
       </q-card>
     </template>
 
-    <q-dialog v-model="collectionDialog" persistent><q-card style="width:540px;max-width:95vw"><q-card-section class="text-h6">تسجيل تحصيل</q-card-section><q-card-section class="q-gutter-md">
+    <q-dialog v-model="collectionDialog" persistent><q-card style="width:540px;max-width:95vw"><q-card-section class="text-h6">{{ editingCollectionId ? 'تعديل تحصيل' : 'تسجيل تحصيل' }}</q-card-section><q-card-section class="q-gutter-md">
       <q-select v-model="receipt.invoiceIds" :options="openInvoiceOptions" emit-value map-options multiple use-chips label="تخصيص على الفواتير" outlined />
       <q-input v-model="receipt.amount" type="number" min="0.01" step="0.01" label="المبلغ الإجمالي" outlined />
       <div v-for="invoiceId in receipt.invoiceIds" :key="invoiceId" class="row items-center q-gutter-sm">
@@ -54,8 +155,8 @@
       <q-banner v-if="dialogError" dense class="bg-red-1 text-negative">{{ dialogError }}</q-banner>
     </q-card-section><q-card-actions align="left"><q-btn flat label="رجوع" v-close-popup/><q-btn color="primary" label="حفظ التحصيل" :loading="busy" @click="saveCollection" /></q-card-actions></q-card></q-dialog>
 
-    <q-dialog v-model="returnDialog" persistent><q-card style="width:540px;max-width:95vw"><q-card-section class="text-h6">تسجيل مرتجع</q-card-section><q-card-section class="q-gutter-md">
-      <q-select v-model="returnForm.invoiceId" :options="returnInvoiceOptions" emit-value map-options label="الفاتورة الأصلية" outlined @update:model-value="returnForm.lineId = null" />
+    <q-dialog v-model="returnDialog" persistent><q-card style="width:540px;max-width:95vw"><q-card-section class="text-h6">{{ editingReturnId ? 'تعديل مرتجع' : 'تسجيل مرتجع' }}</q-card-section><q-card-section class="q-gutter-md">
+      <q-select v-model="returnForm.invoiceId" :options="returnInvoiceOptions" emit-value map-options label="الفاتورة الأصلية" outlined :disable="Boolean(editingReturnId)" @update:model-value="returnForm.lineId = null" />
       <q-select v-model="returnForm.lineId" :options="returnLineOptions" emit-value map-options label="الصنف" outlined />
       <q-input v-model="returnForm.qty" type="number" min="0.01" step="0.01" label="الكمية المرتجعة" outlined />
       <q-input v-model="returnForm.notes" label="ملاحظات" outlined maxlength="255" />
@@ -63,6 +164,21 @@
     </q-card-section><q-card-actions align="left"><q-btn flat label="رجوع" v-close-popup/><q-btn color="orange-9" label="حفظ المرتجع" :loading="busy" @click="saveReturn" /></q-card-actions></q-card></q-dialog>
 
     <q-dialog v-model="rescheduleDialog" persistent><q-card style="width:500px;max-width:95vw"><q-card-section class="text-h6">تعديل موعد الزيارة</q-card-section><q-card-section><q-input v-model="newScheduledFor" type="datetime-local" label="الموعد الجديد" outlined /><q-banner v-if="dialogError" dense class="bg-red-1 text-negative q-mt-md">{{ dialogError }}</q-banner></q-card-section><q-card-actions align="left"><q-btn flat label="رجوع" v-close-popup/><q-btn color="primary" label="حفظ" :loading="busy" @click="saveReschedule" /></q-card-actions></q-card></q-dialog>
+
+    <!-- 1.12.3/2.2: Dialog تعديل سطر الفاتورة -->
+    <q-dialog v-model="modifyLineDialog" persistent><q-card style="width:540px;max-width:95vw"><q-card-section class="text-h6">تعديل سطر الفاتورة</q-card-section><q-card-section class="q-gutter-md">
+      <q-input v-model="modifyLineForm.itemName" label="الصنف" readonly outlined dense />
+      <q-input v-model="modifyLineForm.qty" type="number" min="0.01" step="0.01" label="الكمية" outlined dense />
+      <q-input v-model="modifyLineForm.discount" type="number" min="0" step="0.01" label="الخصم" outlined dense />
+      <q-banner v-if="dialogError" dense class="bg-red-1 text-negative">{{ dialogError }}</q-banner>
+    </q-card-section><q-card-actions align="left"><q-btn flat label="إلغاء" v-close-popup/><q-btn color="primary" label="حفظ التعديل" :loading="busy" @click="saveModifyLine" /></q-card-actions></q-card></q-dialog>
+
+    <!-- 1.12.3/2.2: Dialog إلغاء سطر الفاتورة -->
+    <q-dialog v-model="cancelLineDialog" persistent><q-card style="width:540px;max-width:95vw"><q-card-section class="text-h6">إلغاء سطر الفاتورة</q-card-section><q-card-section class="q-gutter-md">
+      <q-input v-model="cancelLineForm.itemName" label="الصنف" readonly outlined dense />
+      <q-input v-model="cancelLineForm.reason" type="textarea" label="سبب الإلغاء" outlined dense maxlength="255" />
+      <q-banner v-if="dialogError" dense class="bg-red-1 text-negative">{{ dialogError }}</q-banner>
+    </q-card-section><q-card-actions align="left"><q-btn flat label="إلغاء" v-close-popup/><q-btn color="negative" label="تأكيد الإلغاء" :loading="busy" @click="saveCancelLine" /></q-card-actions></q-card></q-dialog>
   </div>
 </template>
 
@@ -78,20 +194,67 @@ const props = defineProps({ id: { type: String, required: true } });
 const route = useRoute(); const router = useRouter(); const $q = useQuasar(); const auth = useAuthStore();
 const data = ref(null); const loading = ref(true); const busy = ref(false); const error = ref(''); const actionError = ref(''); const dialogError = ref('');
 const collectionDialog = ref(false); const returnDialog = ref(false); const rescheduleDialog = ref(false);
+const editingCollectionId = ref(null); const editingReturnId = ref(null);
+const modifyLineDialog = ref(false); const cancelLineDialog = ref(false);
 const receipt = ref({ invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: crypto.randomUUID() });
 const returnForm = ref({ invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: crypto.randomUUID() });
 const newScheduledFor = ref('');
+const modifyLineForm = ref({ invoiceId: null, lineId: null, itemName: '', qty: '', discount: '' });
+const cancelLineForm = ref({ invoiceId: null, lineId: null, itemName: '', reason: '' });
 const id = computed(() => Number(props.id || route.params.id));
 const canSchedule = computed(() => auth.canManageTeamVisitsInApp);
 const canWork = computed(() => auth.canCreateInvoice && data.value?.visit.status === 'open');
+const canModifyLine = computed(() => canWork.value && data.value?.visit.status === 'open');
 const canStart = computed(() => auth.canCreateInvoice && data.value?.visit.status === 'scheduled');
 const canCancel = computed(() => (auth.canScheduleVisits || auth.canCreateInvoice) && ['scheduled','open'].includes(data.value?.visit.status) && !data.value?.invoices.some((x) => x.status !== 'cancelled') && !data.value?.returns.some((x) => x.status !== 'cancelled') && !data.value?.receipts?.length);
 const statusLabel = computed(() => ({ scheduled: 'مجدولة', open: 'جارية', completed: 'مكتملة', cancelled: 'ملغاة' })[data.value?.visit.status] || '');
 const statusColor = computed(() => ({ scheduled: 'orange-8', open: 'teal', completed: 'positive', cancelled: 'grey-7' })[data.value?.visit.status] || 'grey');
 const dateLabel = computed(() => { const v = data.value?.visit; return String(v?.scheduled_for || v?.visit_date || '').replace('T',' ').slice(0,16); });
-const openInvoiceOptions = computed(() => (data.value?.openInvoices || []).map((x) => ({ label: `${x.invoice_no} · متبقي ${money(x.remaining_amount)} ج.م`, value: x.id })));
-const returnInvoiceOptions = computed(() => [...new Map((data.value?.returnableLines || []).filter((x) => Number(x.remaining_qty) > 0).map((x) => [x.invoice_id, { label: x.invoice_no, value: x.invoice_id }])).values()]);
-const returnLineOptions = computed(() => (data.value?.returnableLines || []).filter((x) => Number(x.invoice_id) === Number(returnForm.value.invoiceId) && Number(x.remaining_qty) > 0).map((x) => ({ label: `${x.name} · متاح ${x.remaining_qty} ${x.sale_unit}`, value: x.invoice_item_id })));
+const openInvoiceOptions = computed(() => {
+  const map = new Map();
+  for (const x of (data.value?.openInvoices || [])) {
+    map.set(Number(x.id), { label: `${x.invoice_no} · متبقي ${money(x.remaining_amount)} ج.م`, value: x.id });
+  }
+  if (editingCollectionId.value) {
+    const rec = (data.value?.receipts || []).find((r) => Number(r.id) === Number(editingCollectionId.value));
+    for (const a of (rec?.allocations || [])) {
+      if (!map.has(Number(a.invoice_id))) {
+        map.set(Number(a.invoice_id), { label: a.invoice_no, value: a.invoice_id });
+      }
+    }
+  }
+  return [...map.values()];
+});
+const returnInvoiceOptions = computed(() => {
+  const map = new Map();
+  for (const x of (data.value?.returnableLines || [])) {
+    if (Number(x.remaining_qty) > 0) map.set(Number(x.invoice_id), { label: x.invoice_no, value: x.invoice_id });
+  }
+  if (editingReturnId.value) {
+    const ret = (data.value?.returns || []).find((r) => Number(r.id) === Number(editingReturnId.value));
+    if (ret && !map.has(Number(ret.invoice_id))) {
+      map.set(Number(ret.invoice_id), { label: ret.invoice_no, value: ret.invoice_id });
+    }
+  }
+  return [...map.values()];
+});
+const returnLineOptions = computed(() => {
+  const map = new Map();
+  for (const x of (data.value?.returnableLines || [])) {
+    if (Number(x.invoice_id) === Number(returnForm.value.invoiceId) && Number(x.remaining_qty) > 0) {
+      map.set(Number(x.invoice_item_id), { label: `${x.name} · متاح ${x.remaining_qty} ${x.sale_unit}`, value: x.invoice_item_id });
+    }
+  }
+  if (editingReturnId.value) {
+    const ret = (data.value?.returns || []).find((r) => Number(r.id) === Number(editingReturnId.value));
+    for (const l of (ret?.lines || [])) {
+      if (!map.has(Number(l.invoice_item_id))) {
+        map.set(Number(l.invoice_item_id), { label: `${l.item_name} · الكمية الحالية ${l.qty}`, value: l.invoice_item_id });
+      }
+    }
+  }
+  return [...map.values()];
+});
 function money(v) { return new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v || 0)); }
 function docStatus(s) { return ({ draft: 'مسودة بانتظار الإقفال', active: 'مرحّل', posted: 'مرحّل', cancelled: 'ملغي' })[s] || s; }
 function invoiceLabel(invoiceId) { return openInvoiceOptions.value.find((x) => Number(x.value) === Number(invoiceId))?.label || ''; }
@@ -111,9 +274,175 @@ async function startVisit() {
 }
 async function closeVisit() { $q.dialog({ title: 'إقفال الزيارة', message: 'سيتم ترحيل الفواتير والمرتجعات والتحصيلات المسجلة معًا. هل تريد المتابعة؟', cancel: true, ok: { label: 'إقفال وترحيل', color: 'positive' }, persistent: true }).onOk(async () => { busy.value = true; try { await http.post(`/visits/${id.value}/close`); await load(); $q.notify({ type: 'positive', message: 'تم إقفال الزيارة وترحيلها' }); } catch (e) { error.value = apiError(e, 'تعذر إقفال الزيارة'); } finally { busy.value = false; } }); }
 async function cancelVisit() { $q.dialog({ title: 'إلغاء الزيارة', message: 'تأكيد إلغاء الزيارة؟', cancel: true, ok: { label: 'إلغاء الزيارة', color: 'negative' } }).onOk(async () => { busy.value = true; try { await http.post(`/visits/${id.value}/cancel`); await load(); } catch (e) { error.value = apiError(e, 'تعذر إلغاء الزيارة'); } finally { busy.value = false; } }); }
-async function saveCollection() { if (!receipt.value.invoiceIds.length) return (dialogError.value = 'اختر فاتورة واحدة على الأقل'); const allocations = receipt.value.invoiceIds.map((invoiceId) => ({ invoice_id: invoiceId, amount: receipt.value.allocations[invoiceId] || '0' })); if (await mutate('collections', { customer_id: data.value.visit.customer_id, amount: receipt.value.amount, notes: receipt.value.notes, allocations, client_uuid: receipt.value.clientUuid })) receipt.value = { invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: crypto.randomUUID() }; }
-async function saveReturn() { if (!returnForm.value.invoiceId || !returnForm.value.lineId) return (dialogError.value = 'اختر الفاتورة والصنف'); if (await mutate('returns', { invoice_id: returnForm.value.invoiceId, items: [{ invoice_item_id: returnForm.value.lineId, qty: returnForm.value.qty }], notes: returnForm.value.notes, client_uuid: returnForm.value.clientUuid })) returnForm.value = { invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: crypto.randomUUID() }; }
+function openNewCollection() {
+  editingCollectionId.value = null;
+  dialogError.value = '';
+  receipt.value = { invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: crypto.randomUUID() };
+  collectionDialog.value = true;
+}
+function openEditCollection(r) {
+  editingCollectionId.value = Number(r.id);
+  dialogError.value = '';
+  const allocs = {};
+  const invIds = [];
+  for (const a of (r.allocations || [])) {
+    invIds.push(Number(a.invoice_id));
+    allocs[Number(a.invoice_id)] = String(a.amount);
+  }
+  receipt.value = { invoiceIds: invIds, allocations: allocs, amount: String(r.amount), notes: r.notes || '', clientUuid: crypto.randomUUID() };
+  collectionDialog.value = true;
+}
+function openNewReturn() {
+  editingReturnId.value = null;
+  dialogError.value = '';
+  returnForm.value = { invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: crypto.randomUUID() };
+  returnDialog.value = true;
+}
+function openEditReturn(ret) {
+  editingReturnId.value = Number(ret.id);
+  dialogError.value = '';
+  const firstLine = (ret.lines || [])[0] || {};
+  returnForm.value = {
+    invoiceId: Number(ret.invoice_id),
+    lineId: firstLine.invoice_item_id ? Number(firstLine.invoice_item_id) : null,
+    qty: firstLine.qty ? String(firstLine.qty) : '',
+    notes: ret.notes || '',
+    clientUuid: crypto.randomUUID(),
+  };
+  returnDialog.value = true;
+}
+async function saveCollection() {
+  if (!receipt.value.invoiceIds.length) return (dialogError.value = 'اختر فاتورة واحدة على الأقل');
+  const allocations = receipt.value.invoiceIds.map((invoiceId) => ({ invoice_id: invoiceId, amount: receipt.value.allocations[invoiceId] || '0' }));
+  if (editingCollectionId.value) {
+    busy.value = true; dialogError.value = '';
+    try {
+      await http.put(`/visits/${id.value}/collections/${editingCollectionId.value}`, {
+        amount: receipt.value.amount, notes: receipt.value.notes, allocations,
+      });
+      await load();
+      collectionDialog.value = false;
+      editingCollectionId.value = null;
+      $q.notify({ type: 'positive', message: 'تم تعديل التحصيل بنجاح' });
+    } catch (e) { dialogError.value = apiError(e, 'تعذر تعديل التحصيل'); }
+    finally { busy.value = false; }
+    return;
+  }
+  if (await mutate('collections', { customer_id: data.value.visit.customer_id, amount: receipt.value.amount, notes: receipt.value.notes, allocations, client_uuid: receipt.value.clientUuid })) receipt.value = { invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: crypto.randomUUID() };
+}
+async function saveReturn() {
+  if (!returnForm.value.invoiceId || !returnForm.value.lineId) return (dialogError.value = 'اختر الفاتورة والصنف');
+  if (editingReturnId.value) {
+    busy.value = true; dialogError.value = '';
+    try {
+      await http.put(`/visits/${id.value}/returns/${editingReturnId.value}`, {
+        items: [{ invoice_item_id: returnForm.value.lineId, qty: returnForm.value.qty }],
+        notes: returnForm.value.notes,
+      });
+      await load();
+      returnDialog.value = false;
+      editingReturnId.value = null;
+      $q.notify({ type: 'positive', message: 'تم تعديل المرتجع بنجاح' });
+    } catch (e) { dialogError.value = apiError(e, 'تعذر تعديل المرتجع'); }
+    finally { busy.value = false; }
+    return;
+  }
+  if (await mutate('returns', { invoice_id: returnForm.value.invoiceId, items: [{ invoice_item_id: returnForm.value.lineId, qty: returnForm.value.qty }], notes: returnForm.value.notes, client_uuid: returnForm.value.clientUuid })) returnForm.value = { invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: crypto.randomUUID() };
+}
 function openReschedule() { dialogError.value = ''; newScheduledFor.value = String(data.value?.visit?.scheduled_for || '').replace(' ', 'T').slice(0, 16); rescheduleDialog.value = true; }
 async function saveReschedule() { busy.value = true; dialogError.value = ''; try { await http.put(`/visits/${id.value}/schedule`, { scheduled_for: newScheduledFor.value }); rescheduleDialog.value = false; await load(); } catch (e) { dialogError.value = apiError(e, 'تعذر تعديل الموعد'); } finally { busy.value = false; } }
+
+// 1.12.3/2.2: فتح Dialog تعديل سطر الفاتورة
+function openModifyLineDialog(invoiceId, line) {
+  modifyLineForm.value = {
+    invoiceId: invoiceId,
+    lineId: line.id,
+    itemName: line.item_name,
+    qty: String(line.qty),
+    discount: String(line.discount || '0'),
+  };
+  modifyLineDialog.value = true;
+}
+
+// 1.12.3/2.2: حفظ تعديل سطر الفاتورة
+async function saveModifyLine() {
+  busy.value = true; dialogError.value = '';
+  try {
+    const payload = {};
+    if (modifyLineForm.value.qty !== '') payload.qty = modifyLineForm.value.qty;
+    if (modifyLineForm.value.discount !== '') payload.discount = modifyLineForm.value.discount;
+    await http.post(`/visits/${id.value}/invoice-lines/${modifyLineForm.value.lineId}/modify`, {
+      invoice_id: modifyLineForm.value.invoiceId,
+      ...payload,
+    });
+    modifyLineDialog.value = false;
+    await load();
+    $q.notify({ type: 'positive', message: 'تم تعديل سطر الفاتورة' });
+  } catch (e) {
+    dialogError.value = apiError(e, 'تعذر تعديل سطر الفاتورة');
+  } finally {
+    busy.value = false;
+  }
+}
+
+// 1.12.3/2.2: فتح Dialog إلغاء سطر الفاتورة
+function openCancelLineDialog(invoiceId, line) {
+  cancelLineForm.value = {
+    invoiceId: invoiceId,
+    lineId: line.id,
+    itemName: line.item_name,
+    reason: '',
+  };
+  cancelLineDialog.value = true;
+}
+
+// 1.12.3/2.2: تأكيد إلغاء سطر الفاتورة
+async function saveCancelLine() {
+  busy.value = true; dialogError.value = '';
+  try {
+    await http.post(`/visits/${id.value}/invoice-lines/${cancelLineForm.value.lineId}/cancel`, {
+      invoice_id: cancelLineForm.value.invoiceId,
+      reason: cancelLineForm.value.reason,
+    });
+    cancelLineDialog.value = false;
+    await load();
+    $q.notify({ type: 'positive', message: 'تم إلغاء سطر الفاتورة' });
+  } catch (e) {
+    dialogError.value = apiError(e, 'تعذر إلغاء سطر الفاتورة');
+  } finally {
+    busy.value = false;
+  }
+}
+
+function confirmCancelInvoice(inv) {
+  $q.dialog({
+    title: 'حذف الفاتورة',
+    message: `هل تريد حذف (إلغاء) الفاتورة ${inv.invoice_no}؟`,
+    prompt: {
+      model: '',
+      type: 'text',
+      label: 'سبب الحذف (اختياري)',
+      maxlength: 255,
+    },
+    cancel: { label: 'رجوع', flat: true },
+    ok: { label: 'تأكيد الحذف', color: 'negative' },
+    persistent: true,
+  }).onOk(async (reason) => {
+    busy.value = true;
+    actionError.value = '';
+    try {
+      await http.post(`/invoices/${inv.id}/cancel`, {
+        reason: String(reason || '').trim() || 'حذف الفاتورة من الزيارة',
+      });
+      await load();
+      $q.notify({ type: 'positive', message: `تم حذف الفاتورة ${inv.invoice_no}` });
+    } catch (e) {
+      actionError.value = apiError(e, 'تعذر حذف الفاتورة');
+    } finally {
+      busy.value = false;
+    }
+  });
+}
+
 onMounted(load);
 </script>
