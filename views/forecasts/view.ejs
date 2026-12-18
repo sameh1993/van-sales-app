@@ -58,7 +58,9 @@
     والفرق بين إجمالي الطلب والمنصرف بيترحّل تلقائيًا للفوركاست الجديد.
   </div>
   <form method="POST" action="/forecasts/<%= forecast.id %>/approve">
-    <table class="table table-x">
+    <div class="overflow-x-auto">
+      
+<table class="table table-x">
       <thead><tr><th>الصنف</th><th>المقترح</th><th>مترحّل من السابق</th><th>إجمالي الطلب</th><th>المتاح بالمخزن</th><th style="width:180px">الكمية المنصرفة</th></tr></thead>
       <tbody>
         <% rows.forEach(({ it, carriedIn, total }) => {
@@ -75,7 +77,7 @@
         </tr>
         <% }) %>
       </tbody>
-    </table>
+    </table>      </div>
     <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> اعتماد وتحويل لإذن صرف</button>
     <button formaction="/forecasts/<%= forecast.id %>/reject" class="btn btn-outline-danger px-4">رفض</button>
   </form>
