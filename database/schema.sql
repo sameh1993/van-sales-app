@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash   VARCHAR(255) NOT NULL,
     role            ENUM('admin','warehouse_manager','warehouse_keeper','sales_manager','accountant','finance_manager','rep') NOT NULL,
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    supplier_payment_approval_limit DECIMAL(18,4) NULL DEFAULT NULL COMMENT 'حد اعتماد سداد المورد (NULL/0 = لا يمكنه الاعتماد)',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
@@ -58,6 +59,7 @@ CREATE TABLE IF NOT EXISTS permissions (
     module          VARCHAR(50) NOT NULL,
     description     VARCHAR(255) NOT NULL,
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    supplier_payment_approval_limit DECIMAL(18,4) NULL DEFAULT NULL COMMENT 'حد اعتماد سداد المورد (NULL/0 = لا يمكنه الاعتماد)',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_permissions_module (module, code)
 ) ENGINE=InnoDB;
@@ -150,6 +152,7 @@ CREATE TABLE IF NOT EXISTS reps (
     supervisor_id   INT UNSIGNED NULL COMMENT 'معرّف مستخدم المشرف المسؤول',
     region          VARCHAR(150),
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    supplier_payment_approval_limit DECIMAL(18,4) NULL DEFAULT NULL COMMENT 'حد اعتماد سداد المورد (NULL/0 = لا يمكنه الاعتماد)',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
@@ -180,6 +183,7 @@ CREATE TABLE IF NOT EXISTS treasuries (
     rep_id          INT UNSIGNED NULL UNIQUE COMMENT 'لو خزنة مندوب',
     balance         DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'الرصيد اللحظي',
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    supplier_payment_approval_limit DECIMAL(18,4) NULL DEFAULT NULL COMMENT 'حد اعتماد سداد المورد (NULL/0 = لا يمكنه الاعتماد)',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (rep_id) REFERENCES reps(id)
 ) ENGINE=InnoDB;
@@ -222,10 +226,17 @@ CREATE TABLE IF NOT EXISTS treasury_daily_closings (
     total_collected DECIMAL(18,4) NOT NULL DEFAULT 0,
     total_paid_out  DECIMAL(18,4) NOT NULL DEFAULT 0,
     closing_balance DECIMAL(18,4) NOT NULL DEFAULT 0,
+    actual_cash_amount DECIMAL(18,4) NULL COMMENT 'النقد الفعلي المعدود',
+    variance_amount DECIMAL(18,4) NULL COMMENT 'فرق الجرد actual-expected',
+    variance_journal_entry_id BIGINT UNSIGNED NULL COMMENT 'قيد فرق الإقفال',
+    settlement_id INT UNSIGNED NULL COMMENT 'مرجع تسوية المندوب',
     status          ENUM('closed','reopened') NOT NULL DEFAULT 'closed',
     closed_by       INT UNSIGNED NOT NULL,
+    approved_by     INT UNSIGNED NULL,
+    approved_at     DATETIME NULL,
     closed_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     notes           VARCHAR(255),
+    counting_notes  VARCHAR(255) NULL,
     UNIQUE KEY uq_treasury_date (treasury_id, closing_date),
     FOREIGN KEY (treasury_id) REFERENCES treasuries(id),
     FOREIGN KEY (closed_by) REFERENCES users(id)
@@ -247,6 +258,7 @@ CREATE TABLE IF NOT EXISTS items (
     avg_cost        DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'متوسط التكلفة المتحرك على مستوى الشركة (FR-026)',
     tax_code        VARCHAR(30) NOT NULL DEFAULT 'STANDARD',
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    supplier_payment_approval_limit DECIMAL(18,4) NULL DEFAULT NULL COMMENT 'حد اعتماد سداد المورد (NULL/0 = لا يمكنه الاعتماد)',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
@@ -320,6 +332,7 @@ CREATE TABLE IF NOT EXISTS routes (
     name            VARCHAR(150) NOT NULL,
     rep_id          INT UNSIGNED NULL UNIQUE COMMENT '????? ???? ??? ?? ???',
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    supplier_payment_approval_limit DECIMAL(18,4) NULL DEFAULT NULL COMMENT 'حد اعتماد سداد المورد (NULL/0 = لا يمكنه الاعتماد)',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (rep_id) REFERENCES reps(id)
@@ -343,13 +356,12 @@ CREATE TABLE IF NOT EXISTS route_assignments (
 CREATE TABLE IF NOT EXISTS distribution_routes (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     route_id        INT UNSIGNED NOT NULL,
-    code            VARCHAR(30) NOT NULL,
     name            VARCHAR(150) NOT NULL,
     weekday         TINYINT UNSIGNED NOT NULL COMMENT '0=Sunday..6=Saturday',
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    supplier_payment_approval_limit DECIMAL(18,4) NULL DEFAULT NULL COMMENT 'حد اعتماد سداد المورد (NULL/0 = لا يمكنه الاعتماد)',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_distribution_route_code (route_id, code),
     FOREIGN KEY (route_id) REFERENCES routes(id),
     INDEX idx_distribution_route_day (route_id, weekday, is_active)
 ) ENGINE=InnoDB;
@@ -379,6 +391,7 @@ CREATE TABLE IF NOT EXISTS customers (
     route_id        INT UNSIGNED NULL COMMENT '?? ????? (1.12.9) - ?????? ????? ??? ????',
     price_list_id   INT UNSIGNED NULL COMMENT '????? ??? ?????? (??? 1.6)',
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    supplier_payment_approval_limit DECIMAL(18,4) NULL DEFAULT NULL COMMENT 'حد اعتماد سداد المورد (NULL/0 = لا يمكنه الاعتماد)',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (default_rep_id) REFERENCES reps(id),
     FOREIGN KEY (route_id) REFERENCES routes(id),
@@ -802,7 +815,8 @@ CREATE TABLE IF NOT EXISTS invoice_return_items (
     FOREIGN KEY (invoice_return_id) REFERENCES invoice_returns(id) ON DELETE CASCADE,
     FOREIGN KEY (invoice_item_id) REFERENCES invoice_items(id),
     FOREIGN KEY (item_id) REFERENCES items(id),
-    INDEX idx_return_item (invoice_item_id)
+    INDEX idx_return_item (invoice_item_id),
+    UNIQUE KEY uq_return_item (invoice_return_id, invoice_item_id)
 ) ENGINE=InnoDB;
 
 -- ============================================================
@@ -942,6 +956,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     normal_balance  ENUM('debit','credit') NOT NULL,
     is_postable     TINYINT(1) NOT NULL DEFAULT 0,
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    supplier_payment_approval_limit DECIMAL(18,4) NULL DEFAULT NULL COMMENT 'حد اعتماد سداد المورد (NULL/0 = لا يمكنه الاعتماد)',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (parent_id) REFERENCES accounts(id)
 ) ENGINE=InnoDB;
@@ -1039,6 +1054,192 @@ CREATE TABLE IF NOT EXISTS tax_rates (
     FOREIGN KEY (updated_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
+
+-- ============================================================
+-- 010-accounting-gaps-closure (additive)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS opening_balance_batches (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    batch_no        VARCHAR(30) NOT NULL UNIQUE,
+    opening_date    DATE NOT NULL,
+    status          ENUM('draft','posted','cancelled') NOT NULL DEFAULT 'draft',
+    total_debit     DECIMAL(18,4) NOT NULL DEFAULT 0,
+    total_credit    DECIMAL(18,4) NOT NULL DEFAULT 0,
+    notes           VARCHAR(255) NULL,
+    journal_entry_id BIGINT UNSIGNED NULL,
+    posted_by       INT UNSIGNED NULL,
+    posted_at       DATETIME NULL,
+    created_by      INT UNSIGNED NOT NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_ob_status (status),
+    INDEX idx_ob_journal (journal_entry_id),
+    CONSTRAINT fk_ob_created_by FOREIGN KEY (created_by) REFERENCES users(id),
+    CONSTRAINT fk_ob_posted_by FOREIGN KEY (posted_by) REFERENCES users(id),
+    CONSTRAINT fk_ob_journal FOREIGN KEY (journal_entry_id) REFERENCES journal_entries(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS opening_balance_lines (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    batch_id        BIGINT UNSIGNED NOT NULL,
+    account_id      INT UNSIGNED NOT NULL,
+    party_type      ENUM('customer','supplier','rep_treasury') NULL,
+    party_id        INT UNSIGNED NULL,
+    debit           DECIMAL(18,4) NOT NULL DEFAULT 0,
+    credit          DECIMAL(18,4) NOT NULL DEFAULT 0,
+    line_note       VARCHAR(255) NULL,
+    UNIQUE KEY uq_ob_line_party (batch_id, account_id, party_type, party_id),
+    INDEX idx_ob_line_batch (batch_id),
+    INDEX idx_ob_line_account (account_id),
+    CONSTRAINT fk_ob_line_batch FOREIGN KEY (batch_id) REFERENCES opening_balance_batches(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ob_line_account FOREIGN KEY (account_id) REFERENCES accounts(id),
+    CONSTRAINT chk_ob_line_amount CHECK ((debit = 0 OR credit = 0) AND (debit + credit) > 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS cash_receipts (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    receipt_no      VARCHAR(30) NOT NULL UNIQUE,
+    receipt_date    DATE NOT NULL,
+    treasury_id     INT UNSIGNED NOT NULL,
+    kind            ENUM('customer_collection','customer_advance','other_income') NOT NULL,
+    customer_id     INT UNSIGNED NULL,
+    amount          DECIMAL(18,4) NOT NULL,
+    payment_method  ENUM('cash') NOT NULL DEFAULT 'cash',
+    reference_no    VARCHAR(60) NULL,
+    notes           VARCHAR(255) NULL,
+    status          ENUM('posted','cancelled') NOT NULL DEFAULT 'posted',
+    journal_entry_id BIGINT UNSIGNED NULL,
+    client_uuid     CHAR(36) NULL,
+    created_by      INT UNSIGNED NOT NULL,
+    cancelled_by    INT UNSIGNED NULL,
+    cancelled_at    DATETIME NULL,
+    cancel_reason   VARCHAR(255) NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_cash_receipts_client_uuid (client_uuid),
+    INDEX idx_cash_receipts_date (receipt_date),
+    INDEX idx_cash_receipts_treasury (treasury_id, receipt_date),
+    INDEX idx_cash_receipts_customer (customer_id, receipt_date),
+    CONSTRAINT fk_cash_receipts_treasury FOREIGN KEY (treasury_id) REFERENCES treasuries(id),
+    CONSTRAINT fk_cash_receipts_customer FOREIGN KEY (customer_id) REFERENCES customers(id),
+    CONSTRAINT fk_cash_receipts_journal FOREIGN KEY (journal_entry_id) REFERENCES journal_entries(id),
+    CONSTRAINT fk_cash_receipts_created_by FOREIGN KEY (created_by) REFERENCES users(id),
+    CONSTRAINT chk_cash_receipts_amount CHECK (amount > 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS cash_expenses (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    expense_no      VARCHAR(30) NOT NULL UNIQUE,
+    expense_date    DATE NOT NULL,
+    treasury_id     INT UNSIGNED NOT NULL,
+    expense_category VARCHAR(100) NOT NULL,
+    beneficiary     VARCHAR(150) NULL,
+    amount          DECIMAL(18,4) NOT NULL,
+    vat_rate        DECIMAL(7,4) NULL,
+    vat_amount      DECIMAL(18,4) NOT NULL DEFAULT 0,
+    net_amount      DECIMAL(18,4) NOT NULL,
+    notes           VARCHAR(255) NULL,
+    status          ENUM('posted','cancelled') NOT NULL DEFAULT 'posted',
+    journal_entry_id BIGINT UNSIGNED NULL,
+    client_uuid     CHAR(36) NULL,
+    created_by      INT UNSIGNED NOT NULL,
+    cancelled_by    INT UNSIGNED NULL,
+    cancelled_at    DATETIME NULL,
+    cancel_reason   VARCHAR(255) NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_cash_expenses_client_uuid (client_uuid),
+    INDEX idx_cash_expenses_date (expense_date),
+    INDEX idx_cash_expenses_treasury (treasury_id, expense_date),
+    CONSTRAINT fk_cash_expenses_treasury FOREIGN KEY (treasury_id) REFERENCES treasuries(id),
+    CONSTRAINT fk_cash_expenses_journal FOREIGN KEY (journal_entry_id) REFERENCES journal_entries(id),
+    CONSTRAINT fk_cash_expenses_created_by FOREIGN KEY (created_by) REFERENCES users(id),
+    CONSTRAINT chk_cash_expenses_amount CHECK (amount > 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS supplier_payment_requests (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    request_no      VARCHAR(30) NOT NULL UNIQUE,
+    supplier_id     INT UNSIGNED NOT NULL,
+    treasury_id     INT UNSIGNED NOT NULL,
+    amount          DECIMAL(18,4) NOT NULL,
+    request_date    DATE NOT NULL,
+    reason          VARCHAR(255) NULL,
+    notes           VARCHAR(255) NULL,
+    status          ENUM('draft','pending_approval','approved','rejected','executed','cancelled') NOT NULL DEFAULT 'pending_approval',
+    requested_by    INT UNSIGNED NOT NULL,
+    approved_by     INT UNSIGNED NULL,
+    approved_at     DATETIME NULL,
+    rejected_by     INT UNSIGNED NULL,
+    rejected_at     DATETIME NULL,
+    rejection_reason VARCHAR(255) NULL,
+    executed_by     INT UNSIGNED NULL,
+    executed_at     DATETIME NULL,
+    treasury_transaction_id BIGINT UNSIGNED NULL,
+    journal_entry_id BIGINT UNSIGNED NULL,
+    client_uuid     CHAR(36) NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_spr_client_uuid (client_uuid),
+    INDEX idx_spr_status_date (status, request_date),
+    INDEX idx_spr_supplier (supplier_id),
+    CONSTRAINT fk_spr_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id),
+    CONSTRAINT fk_spr_treasury FOREIGN KEY (treasury_id) REFERENCES treasuries(id),
+    CONSTRAINT fk_spr_requested_by FOREIGN KEY (requested_by) REFERENCES users(id),
+    CONSTRAINT fk_spr_approved_by FOREIGN KEY (approved_by) REFERENCES users(id),
+    CONSTRAINT fk_spr_journal FOREIGN KEY (journal_entry_id) REFERENCES journal_entries(id),
+    CONSTRAINT chk_spr_amount CHECK (amount > 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS treasury_transfers (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    transfer_no     VARCHAR(30) NOT NULL UNIQUE,
+    from_treasury_id INT UNSIGNED NOT NULL,
+    to_treasury_id  INT UNSIGNED NOT NULL,
+    amount          DECIMAL(18,4) NOT NULL,
+    transfer_date   DATE NOT NULL,
+    status          ENUM('pending','confirmed','rejected','cancelled') NOT NULL DEFAULT 'pending',
+    notes           VARCHAR(255) NULL,
+    requested_by    INT UNSIGNED NOT NULL,
+    confirmed_by    INT UNSIGNED NULL,
+    confirmed_at    DATETIME NULL,
+    rejected_by     INT UNSIGNED NULL,
+    rejected_at     DATETIME NULL,
+    rejection_reason VARCHAR(255) NULL,
+    out_transaction_id BIGINT UNSIGNED NULL,
+    in_transaction_id BIGINT UNSIGNED NULL,
+    journal_entry_id BIGINT UNSIGNED NULL,
+    client_uuid     CHAR(36) NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_tt_client_uuid (client_uuid),
+    INDEX idx_tt_status_date (status, transfer_date),
+    INDEX idx_tt_from (from_treasury_id),
+    INDEX idx_tt_to (to_treasury_id),
+    CONSTRAINT fk_tt_from FOREIGN KEY (from_treasury_id) REFERENCES treasuries(id),
+    CONSTRAINT fk_tt_to FOREIGN KEY (to_treasury_id) REFERENCES treasuries(id),
+    CONSTRAINT fk_tt_requested_by FOREIGN KEY (requested_by) REFERENCES users(id),
+    CONSTRAINT chk_tt_amount CHECK (amount > 0),
+    CONSTRAINT chk_tt_distinct CHECK (from_treasury_id <> to_treasury_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS manual_journal_docs (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    doc_no          VARCHAR(30) NOT NULL UNIQUE,
+    entry_date      DATE NOT NULL,
+    description     VARCHAR(255) NOT NULL,
+    status          ENUM('posted','cancelled') NOT NULL DEFAULT 'posted',
+    journal_entry_id BIGINT UNSIGNED NULL,
+    created_by      INT UNSIGNED NOT NULL,
+    cancelled_by    INT UNSIGNED NULL,
+    cancelled_at    DATETIME NULL,
+    cancel_reason   VARCHAR(255) NULL,
+    client_uuid     CHAR(36) NULL,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_mjd_client_uuid (client_uuid),
+    INDEX idx_mjd_date (entry_date),
+    CONSTRAINT fk_mjd_journal FOREIGN KEY (journal_entry_id) REFERENCES journal_entries(id),
+    CONSTRAINT fk_mjd_created_by FOREIGN KEY (created_by) REFERENCES users(id)
+) ENGINE=InnoDB;
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ============================================================

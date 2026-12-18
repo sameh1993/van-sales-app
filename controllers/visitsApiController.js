@@ -181,6 +181,24 @@ exports.cancelInvoiceLine = async (req, res) => {
   }
 };
 
+
+// 1.12.3/2.2: تعديل سطر المرتجع داخل زيارة ouverte (فواتير المسودة فقط)
+exports.modifyReturnLine = async (req, res) => {
+  try {
+    const allowedRepIds = authorizationModel.allowedRepIdsForAny(req.authorization, ['visit.create','visit.schedule']);
+    const result = await invoiceReturnModel.modifyReturnLine({
+      returnId: Number(req.params.returnId),
+      lineId: Number(req.params.lineId),
+      newQty: Number(req.body.newQty),
+      repId: req.session.user.repId,
+      userId: req.session.user.id,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    error(res, err);
+  }
+};
+
 exports.updateCollection = async (req, res) => {
   const repId = Number(req.session.user.repId || 0);
   if (!repId) return res.status(403).json({ error: 'تعديل التحصيل متاح للمندوب فقط', code: 'FORBIDDEN' });

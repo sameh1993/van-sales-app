@@ -8,10 +8,17 @@
  */
 const { db } = require('./base');
 const pool = require('../config/db');
+const auditModel = require('./auditModel');
 
 const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
-function normalizeCode(code) { return String(code || '').trim().toUpperCase().slice(0, 20); }
+function normalizeCode(code) {
+  const c = String(code || '').trim().toUpperCase().slice(0, 20);
+  if (c && !/^[A-Z0-9_-]+$/.test(c)) {
+    throw new Error('كود خط السير غير صالح. يُسمح فقط بالحروف والأرقام الإنجليزية والشرطة السفلية (_) والشرطة 중간 (-)، بدون مسافات.');
+  }
+  return c;
+}
 function normalizeName(name, max = 150) { return String(name || '').trim().slice(0, max); }
 function parseWeekday(v) {
   const n = Number(v);
@@ -376,6 +383,18 @@ async function update(input) {
       if (route.warehouse_id) route.warehouse_code = requestedCode;
       if (route.treasury_id) route.treasury_code = requestedCode;
       routeCode = requestedCode;
+
+      // تسجيل تغيير كود خط السير في سجل التدقيق قبل وجود أي حركة
+      try {
+        await auditModel.record(conn, {
+          actorUserId: actorId,
+          action: 'route_code_changed',
+          entityType: 'route',
+          entityId: route.id,
+          before: { code: routeCode },
+          after: { code: requestedCode },
+        });
+      } catch (_e) { /* لا يؤثر على المسار */ }
     }
 
     if (nextRepId === oldRepId) {
@@ -641,4 +660,5 @@ module.exports = {
   listDistributionRoutes, getDistributionRoute, listDistributionRouteCustomers,
   saveDistributionRoute, listRepOptions, listAssignments, outstandingInvoicesForReps,
   scopeWhere, normalizeCode, hasMovements: hasMovementsForRoute,
+  validateRouteCode: normalizeCode,
 };

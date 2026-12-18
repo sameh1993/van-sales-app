@@ -14,12 +14,12 @@ const labels = require('./lib/labels');
 
 const app = express();
 
-// Ø­Ù…Ø§ÙŠØ© HTTP Ø§Ù„Ù‚ÙŠØ§Ø³ÙŠØ©Ø› Ù†Ø¹Ø·Ù„ CSP Ø§Ù„Ø§ÙØªØ±Ø§Ø¶ÙŠ Ù…Ø¤Ù‚ØªÙ‹Ø§ Ù„Ø£Ù† ØµÙØ­Ø§Øª EJS Ø§Ù„Ø­Ø§Ù„ÙŠØ©
-// ØªØ³ØªØ®Ø¯Ù… Bootstrap/Font Awesome/Google Fonts Ù…Ù† CDNØŒ Ù…Ø¹ Ø¥Ø¨Ù‚Ø§Ø¡ Ø¨Ù‚ÙŠØ© Ø§Ù„Ø±Ø¤ÙˆØ³ Ø§Ù„Ø£Ù…Ù†ÙŠØ©.
+// حماية HTTP القياسية؛ نعطل CSP الافتراضي مؤقتًا لأن صفحات EJS الحالية
+// تستخدم Bootstrap/Font Awesome/Google Fonts من CDN، مع إبقاء بقية الرؤوس الأمنية.
 app.use(helmet({ contentSecurityPolicy: false }));
 
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
-  throw new Error('SESSION_SECRET Ù‚ÙˆÙŠ Ø¨Ø·ÙˆÙ„ 32 Ø­Ø±ÙÙ‹Ø§ Ø¹Ù„Ù‰ Ø§Ù„Ø£Ù‚Ù„ Ù…Ø·Ù„ÙˆØ¨ Ù…Ù† Ù…Ù„Ù .env');
+  throw new Error('SESSION_SECRET قوي بطول 32 حرفًا على الأقل مطلوب من ملف .env');
 }
 
 app.set('view engine', 'ejs');
@@ -45,7 +45,7 @@ app.use(session({
 
 app.use(csrf);
 
-// Ø±Ø¤ÙˆØ³ Ø£Ù…Ø§Ù† Ø£Ø³Ø§Ø³ÙŠØ© Ø¨Ø¯ÙˆÙ† Ø¥Ø¶Ø§ÙØ© Ø¥Ø·Ø§Ø± Ø¬Ø¯ÙŠØ¯.
+// رؤوس أمان أساسية بدون إضافة إطار جديد.
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -54,7 +54,7 @@ app.use((req, res, next) => {
 });
 app.use(flash());
 
-// Ø¥ØªØ§Ø­Ø© Ø±Ø³Ø§Ø¦Ù„ Ø§Ù„ÙÙ„Ø§Ø´ Ù„ÙƒÙ„ Ø§Ù„Ù€ views ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹
+// إتاحة رسائل الفلاش لكل الـ views تلقائيًا
 app.use((req, res, next) => {
   res.locals.messages = { error: req.flash('error'), success: req.flash('success') };
   res.locals.format = format;
@@ -86,6 +86,12 @@ app.use('/settings', require('./routes/settings'));
 app.use('/invoice-returns', require('./routes/invoiceReturns'));
 app.use('/settlements', require('./routes/settlements'));
 app.use('/cash-remittances', require('./routes/cashRemittances'));
+app.use('/supplier-payments', require('./routes/supplier-payments'));
+app.use('/treasury-transfers', require('./routes/treasury-transfers'));
+app.use('/treasury-closings', require('./routes/treasury-closings'));
+app.use('/reports', require('./routes/reports'));
+app.use('/opening-balances', require('./routes/opening-balances'));
+app.use('/cash-receipts', require('./routes/cash-receipts'));
 app.use('/treasuries', require('./routes/treasuries'));
 const pricingRoutes = require('./routes/pricing');
 app.use('/price-lists', pricingRoutes.priceLists);
@@ -94,18 +100,18 @@ app.use('/reports', require('./routes/reports'));
 app.use('/team-followup', require('./routes/supervisor'));
 app.use(require('./routes/routesAdmin'));
 
-// Ù†Ù‚Ø·Ø© ØªØ¬Ù…ÙŠØ¹ Ù…Ø³ØªÙ‚Ù„Ø© Ù„ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ù…Ø¨ÙŠØ¹Ø§Øª (Vue/API) Ø¨Ø¹Ø¯ Ù…Ø³Ø§Ø±Ø§Øª Ø§Ù„Ù†Ø¸Ø§Ù….
+// نقطة تجميع مستقلة لتطبيق المبيعات (Vue/API) بعد مسارات النظام.
 app.use(require('./routes/app'));
 
-app.use((req, res) => res.status(404).send('Ø§Ù„ØµÙØ­Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©'));
+app.use((req, res) => res.status(404).send('الصفحة غير موجودة'));
 
-// Ù…Ø¹Ø§Ù„Ø¬ Ø£Ø®Ø·Ø§Ø¡ Ù…Ø±ÙƒØ²ÙŠ: JSON Ù„Ù„Ù€ APIØŒ Ø±Ø³Ø§Ù„Ø© Ø¨Ø³ÙŠØ·Ø© Ù„Ù„ØµÙØ­Ø§Øª
+// معالج أخطاء مركزي: JSON للـ API، رسالة بسيطة للصفحات
 app.use((err, req, res, next) => {
   console.error(err);
   const status = Number.isInteger(err.status) && err.status >= 400 && err.status <= 599 ? err.status : 500;
   const isSafe = err.isOperational === true && status < 500;
   const code = isSafe ? (err.code || 'REQUEST_FAILED') : 'INTERNAL_ERROR';
-  const message = isSafe ? err.message : 'Ø­Ø¯Ø« Ø®Ø·Ø£ ÙÙŠ Ø§Ù„Ø³ÙŠØ±ÙØ±';
+  const message = isSafe ? err.message : 'حدث خطأ في السيرفر';
   if (req.path.startsWith('/api/')) {
     return res.status(status).json({ error: message, code });
   }
@@ -113,17 +119,16 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`âœ“ Ø§Ù„Ø³ÙŠØ±ÙØ± Ø´ØºØ§Ù„ Ø¹Ù„Ù‰ http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`✓ السيرفر شغال على http://localhost:${PORT}`));
 
-// Ù„Ù‚Ø·Ø© ÙŠÙˆÙ…ÙŠØ© Ù‚Ø§Ø¨Ù„Ø© Ù„Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„ØªØ´ØºÙŠÙ„Ø› Ù„Ø§ Ù†Ø¹ØªÙ…Ø¯ Ø¹Ù„Ù‰ Ù…ÙƒØªØ¨Ø© cron Ø¥Ø¶Ø§ÙÙŠØ©.
+// لقطة يومية قابلة لإعادة التشغيل؛ لا نعتمد على مكتبة cron إضافية.
 function scheduleWarehouseSnapshot() {
   const now = new Date();
   const next = new Date(now);
   next.setHours(24, 0, 5, 0);
   setTimeout(async () => {
-    try { await warehouseSnapshotModel.takeDailyNow(); } catch (err) { console.error('ÙØ´Ù„ snapshot Ø§Ù„Ù…Ø®Ø§Ø²Ù†:', err.message); }
+    try { await warehouseSnapshotModel.takeDailyNow(); } catch (err) { console.error('فشل snapshot المخازن:', err.message); }
     scheduleWarehouseSnapshot();
   }, Math.max(1000, next.getTime() - now.getTime()));
 }
 scheduleWarehouseSnapshot();
-

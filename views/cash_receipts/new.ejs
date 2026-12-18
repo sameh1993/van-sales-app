@@ -1,0 +1,101 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:760px;">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1"><i class="fa-solid fa-receipt ms-1"></i> سند قبض جديد</h5>
+      <div class="text-muted small">سيتم ترحيل القيد المحاسبي وتحديث رصيد الخزنة تلقائيًا.</div>
+    </div>
+    <a href="/cash-receipts" class="btn btn-outline-secondary">رجوع</a>
+  </div>
+
+  <form method="POST" action="/cash-receipts">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label">نوع السند</label>
+        <select name="kind" id="kind" class="form-select" required>
+          <option value="customer_collection" <%= kind==='customer_collection'?'selected':'' %>>تحصيل من عميل</option>
+          <option value="customer_advance" <%= kind==='customer_advance'?'selected':'' %>>سلفة عميل (مقدم)</option>
+          <option value="other_income" <%= kind==='other_income'?'selected':'' %>>إيراد آخر</option>
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">تاريخ السند</label>
+        <input type="date" name="receipt_date" class="form-control" value="<%= old.receipt_date || new Date().toISOString().slice(0,10) %>" required>
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label">الخزنة المستلمة</label>
+        <select name="treasury_id" class="form-select" required>
+          <option value="">اختر الخزنة...</option>
+          <% (formData.treasuries || []).forEach((t) => { %>
+            <option value="<%= t.id %>" <%= String(old.treasury_id||'')===String(t.id)?'selected':'' %>>
+              <%= t.name %> (<%= t.type === 'main' ? 'رئيسية' : 'مندوب' %>) - الرصيد: <%= Number(t.balance).toLocaleString('en-US',{maximumFractionDigits:2}) %>
+            </option>
+          <% }) %>
+        </select>
+      </div>
+
+      <div class="col-md-6" id="customerWrap">
+        <label class="form-label">العميل <span class="text-danger" id="customerReq">*</span></label>
+        <select name="customer_id" id="customer_id" class="form-select">
+          <option value="">اختر العميل...</option>
+          <% (formData.customers || []).forEach((c) => { %>
+            <option value="<%= c.id %>" <%= String(old.customer_id||'')===String(c.id)?'selected':'' %>>
+              <%= c.name %> (الرصيد: <%= Number(c.balance).toLocaleString('en-US',{maximumFractionDigits:2}) %>)
+            </option>
+          <% }) %>
+        </select>
+        <div class="form-text" id="customerHint">مطلوب للتحصيل أو السلفة.</div>
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label">المبلغ</label>
+        <input type="number" name="amount" class="form-control num" step="0.0001" min="0.0001" value="<%= old.amount || '' %>" required>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">رقم مرجع (اختياري)</label>
+        <input type="text" name="reference_no" class="form-control" maxlength="60" value="<%= old.reference_no || '' %>">
+      </div>
+
+      <div class="col-12">
+        <label class="form-label">ملاحظات (اختياري)</label>
+        <input type="text" name="notes" class="form-control" maxlength="255" value="<%= old.notes || '' %>">
+      </div>
+    </div>
+
+    <div class="alert alert-light border mt-3 small mb-0" id="postingHint"></div>
+
+    <div class="mt-3 d-flex gap-2">
+      <button type="submit" class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ وترحيل</button>
+      <a href="/cash-receipts" class="btn btn-outline-secondary">إلغاء</a>
+    </div>
+  </form>
+</div>
+
+<script>
+  (function () {
+    const kind = document.getElementById('kind');
+    const customerWrap = document.getElementById('customerWrap');
+    const customer = document.getElementById('customer_id');
+    const req = document.getElementById('customerReq');
+    const hint = document.getElementById('customerHint');
+    const posting = document.getElementById('postingHint');
+    function sync() {
+      const v = kind.value;
+      const needsCustomer = (v === 'customer_collection' || v === 'customer_advance');
+      customer.required = needsCustomer;
+      req.style.display = needsCustomer ? '' : 'none';
+      customerWrap.style.opacity = needsCustomer ? '1' : '0.75';
+      hint.textContent = needsCustomer ? 'مطلوب للتحصيل أو السلفة.' : 'غير مطلوب للإيراد الآخر.';
+      if (!needsCustomer) customer.value = '';
+      if (v === 'customer_collection') posting.textContent = 'الأثر المحاسبي: من حـ/ الخزنة (أو خزنة المندوب) إلى حـ/ العملاء. كما سيتم تخفيض رصيد العميل.';
+      else if (v === 'customer_advance') posting.textContent = 'الأثر المحاسبي: من حـ/ الخزنة (أو خزنة المندوب) إلى حـ/ سلف العملاء (التزام).';
+      else posting.textContent = 'الأثر المحاسبي: من حـ/ الخزنة (أو خزنة المندوب) إلى حـ/ إيرادات أخرى.';
+    }
+    kind.addEventListener('change', sync);
+    sync();
+  })();
+</script>
+<%- include('../layout/footer') %>

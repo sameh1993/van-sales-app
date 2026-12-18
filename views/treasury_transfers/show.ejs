@@ -1,0 +1,55 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:960px;">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1">تحويل <span class="num"><%= transfer.transfer_no %></span></h5>
+      <div class="text-muted small"><%= String(transfer.request_date).slice(0,10) %></div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a href="/treasury-transfers" class="btn btn-outline-secondary">رجوع</a>
+      <% if (transfer.status === 'pending' && can('treasury_transfer.confirm')) { %>
+        <form method="POST" action="/treasury-transfers/<%= transfer.id %>/confirm" onsubmit="return confirm('سيتم تأكيد هذا التحويل. هل تريد المتابعة؟');">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-brand">تأكيد</button>
+        </form>
+      <% } %>
+      <% if (transfer.status === 'confirmed' && can('treasury_transfer.confirm')) { %>
+        <form method="POST" action="/treasury-transfers/<%= transfer.id %>/reject" onsubmit="return confirm('سيتم رفض هذا التحويل. هل تريد المتابعة؟');">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-danger">رفض</button>
+        </form>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">الحالة</div><div class="fw-bold"><span class="badge-status badge-<%= transfer.status %>"><%= transfer.status_labels[transfer.status] || transfer.status %></span></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">المبلغ</div><div class="fw-bold num"><%= Number(transfer.amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">من</div><div class="fw-bold"><%= transfer.from_name %></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">إلى</div><div class="fw-bold"><%= transfer.to_name %></div></div></div>
+  </div>
+
+  <table class="table table-sm">
+    <tbody>
+      <tr><th style="width:200px">تاريخ الطلب</th><td><%= String(transfer.request_date).slice(0,10) %></td></tr>
+      <tr><th>سبب التحويل</th><td><%= transfer.reason || '—' %></td></tr>
+      <tr><th>أنشأه</th><td><%= transfer.requested_by_name || '—' %> <span class="text-muted small num">(<%= String(transfer.created_at).slice(0,19).replace('T',' ') %>)</span></td></tr>
+      <% if (transfer.confirmed_by) { %>
+        <tr><th>تم التأكيد من قبل</th><td><%= transfer.confirmed_by_name || '—' %> <span class="text-muted small num">(<%= String(transfer.confirmed_at||'').slice(0,19).replace('T',' ') %>)</span></td></tr>
+      <% } %>
+      <% if (transfer.journal_entry_id) { %>
+        <tr><th>القيد المحاسبي</th><td><span class="num"><%= transfer.journal_entry_no || '—' %></span> <span class="text-muted small">Entry ID: <%= transfer.journal_entry_id %></span></td></tr>
+      <% } %>
+    </tbody>
+  </table>
+
+  <div class="alert alert-light small mt-3">
+    <% if (transfer.status === 'pending') { %>
+      <strong>القيد المحاسبي:</strong> سيظهر بعد تأكيد التحويل. إن اختلفت خزنة المصدر عن الوجهة ( رئيسية ↔ Mandy ) سيتمCreating Dr/Crentry على الحسابات 1101/1109.
+    <% } else if (transfer.status === 'confirmed') { %>
+      <strong>القيد المحاسبي:</strong> تم creation automatically upon confirmation بناءً on treasury types.
+      <br><small>Dr/Cr entries recorded against respective treasury accounts.</small>
+    <% } %>
+  </div>
+</div>
+<%- include('../layout/footer') %>

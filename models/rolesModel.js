@@ -138,8 +138,10 @@ async function saveUserAssignments({ userId, assignments, actorId }, conn) {
     const clean = [...new Map((assignments || []).map((a) => [Number(a.roleId), a])).values()];
     for (const assignment of clean) {
       if (!['all', 'team', 'own'].includes(assignment.scope)) throw new Error('نطاق الدور غير صالح');
-      const [[role]] = await connection.query('SELECT id FROM roles WHERE id=? AND is_active=1', [assignment.roleId]);
+      const [[role]] = await connection.query('SELECT id, name FROM roles WHERE id=? AND is_active=1', [assignment.roleId]);
       if (!role) throw new Error('الدور المحدد غير موجود');
+      // دور المشرف يعمل دائمًا بنطاق الفريق حتى لو تُرك النطاق على own بالخطأ
+      if (role.name === 'مشرف' && assignment.scope === 'own') assignment.scope = 'team';
     }
     await connection.query('DELETE FROM user_roles WHERE user_id=?', [userId]);
     for (const assignment of clean) {

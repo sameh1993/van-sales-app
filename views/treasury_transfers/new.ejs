@@ -1,0 +1,60 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:720px;">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1"><i class="fa-solid fa-exchange ms-1"></i> تحويل خزينة جديد</h5>
+      <div class="text-muted small">تحويل مادي بين خزنتين. يظهر القيد المحاسبي إن خ differed النوع.</div>
+    </div>
+    <a href="/treasury-transfers" class="btn btn-outline-secondary">رجوع</a>
+  </div>
+
+  <form method="POST" action="/treasury-transfers">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label">خزنة المصدر</label>
+        <select name="from_treasury_id" class="form-select" required>
+          <option value="">اختر خزنة المصدر...</option>
+          <% (formData.treasuries || []).forEach((t) => { %>
+            <option value="<%= t.id %>" <%= String(old.from_treasury_id||'')===String(t.id)?'selected':'' %>>
+              <%= t.name %> (<%= t.type === 'main' ? 'رئيسية' : 'مندوب' %>) - الرصيد: <%= Number(t.balance).toLocaleString('en-US',{maximumFractionDigits:2}) %>
+            </option>
+          <% }) %>
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">خزنة الوجهة</label>
+        <select name="to_treasury_id" class="form-select" required>
+          <option value="">اختر خزنة الوجهة...</option>
+          <% (formData.treasuries || []).forEach((t) => { %>
+            <option value="<%= t.id %>" <%= String(old.to_treasury_id||'')===String(t.id)?'selected':'' %>>
+              <%= t.name %> (<%= t.type === 'main' ? 'رئيسية' : 'مندوب' %>) - الرصيد: <%= Number(t.balance).toLocaleString('en-US',{maximumFractionDigits:2}) %>
+            </option>
+          <% }) %>
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">المبلغ</label>
+        <input type="number" name="amount" class="form-control num" step="0.0001" min="0.0001" value="<%= old.amount || '' %>" required>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">تاريخ الطلب</label>
+        <input type="date" name="request_date" class="form-control" value="<%= old.request_date || new Date().toISOString().slice(0,10) %>" required>
+      </div>
+      <div class="col-12">
+        <label class="form-label">سبب التحويل (اختياري)</label>
+        <input type="text" name="reason" class="form-control" maxlength="255" value="<%= old.reason || '' %>">
+      </div>
+    </div>
+
+    <div class="alert alert-info small mt-3 mb-0">
+      ملاحظة: إن كانت خزنة المصدر والوجهة من نفس النوع (كلااهما رئيسية أو كلااهما مندوبية)، فلا يظهر قيد محاسبي. وإن اختلفت الأنواع ( رئيسية ↔ Mandy ) سيظهر قيد Dr/Cr.
+    </div>
+
+    <div class="mt-3 d-flex gap-2">
+      <button type="submit" class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ كمسودة</button>
+      <button type="submit" class="btn btn-outline-secondary">إلغاء</button>
+    </div>
+  </form>
+</div>
+<%- include('../layout/footer') %>

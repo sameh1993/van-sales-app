@@ -214,21 +214,66 @@ async function updateWithRoles({ id, name, phone, username, isActive, assignment
   finally { conn.release(); }
 }
 
-async function changePassword({ id, password, actorId }) {
-  if (typeof password !== 'string' || password.trim().length < 6) {
-    throw new Error('كلمة المرور يجب ألا تقل عن 6 أحرف');
+/** التحقق من صحة كلمة المرور الحالية للمستخدم */
+async function verifyPassword(userId, currentPassword, conn) {
+  const [[user]] = await db(conn).query('SELECT password_hash FROM users WHERE id=? AND is_active=1', [userId]);
+  if (!user) throw new Error('المستخدم غير موجود');
+  const match = await bcrypt.compare(currentPassword, user.password_hash);
+  if (!match) throw new Error('كلمة المرور الحالية غير صحيحة');
+  return user;
+}
+
+/** تغيير كلمة مرور المستخدم نفسه (مع التحقق من كلمة المرور الحالية) */
+async function changePassword({ id, currentPassword, newPassword, actorId }) {
+  if (typeof newPassword !== 'string' || newPassword.trim().length < 6) {
+    throw new Error('كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف');
+  }
+  if (typeof currentPassword !== 'string' || !currentPassword.trim()) {
+    throw new Error('كلمة المرور الحالية مطلوبة');
   }
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [[user]] = await db(conn).query('SELECT id FROM users WHERE id=? FOR UPDATE', [id]);
-    if (!user) throw new Error('المستخدم غير موجود');
-    const passwordHash = await bcrypt.hash(password, 10);
+    await verifyPassword(id, currentPassword, conn);
+    const passwordHash = await bcrypt.hash(newPassword, 10);
     await db(conn).query('UPDATE users SET password_hash=? WHERE id=?', [passwordHash, id]);
-    await auditModel.record(conn, { actorUserId: actorId, action: 'user.password_change', entityType: 'user', entityId: id });
+    await auditModel.record(conn, {
+      actorUserId: actorId, action: 'user.password_change', entityType: 'user', entityId: id,
+      before: { password_changed: true }, after: { password_changed: true },
+    });
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; }
   finally { conn.release(); }
+}
+
+/** تعيين كلمة مرور لأي مستخدم من الأدمن (الحقل اختياري: لو فاضي تفضل الكلمة القديمة) */
+async function setPasswordByAdmin({ targetUserId, newPassword, actorId }) {
+  if (typeof newPassword !== 'string' || newPassword.trim().length < 6) {
+    throw new Error('كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف');
+  }
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[user]] = await db(conn).query('SELECT id FROM users WHERE id=? AND is_active=1 FOR UPDATE', [targetUserId]);
+    if (!user) throw new Error('المستخدم غير موجود');
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await db(conn).query('UPDATE users SET password_hash=? WHERE id=?', [passwordHash, targetUserId]);
+    await auditModel.record(conn, {
+      actorUserId: actorId, action: 'user.password_set_by_admin', entityType: 'user', entityId: targetUserId,
+      before: { password_changed: true }, after: { password_changed: true },
+    });
+    await terminateSessions(targetUserId, conn);
+    await conn.commit();
+  } catch (err) { await conn.rollback(); throw err; }
+  finally { conn.release(); }
+}
+
+/** إنهاء جميع جلسات المستخدم المفتوحة */
+async function terminateSessions(userId, conn) {
+  await conn.query(
+    `DELETE FROM sessions WHERE JSON_EXTRACT(sess, '\$.user.id') = ?`,
+    [userId]
+  );
 }
 
 async function findRepUserId(repId, conn) {
@@ -251,6 +296,9 @@ module.exports = {
   createWithRoles,
   updateWithRoles,
   changePassword,
+  verifyPassword,
+  setPasswordByAdmin,
+  terminateSessions,
   findRepUserId,
   listUserAssignments: rolesModel.listUserAssignments,
   listAssignableRoles: rolesModel.listAssignableRoles,

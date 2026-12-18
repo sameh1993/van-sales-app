@@ -20,7 +20,6 @@
       <thead>
         <tr>
           <th>#</th>
-          <th>الكود</th>
           <th>الاسم</th>
           <th>خط السير</th>
           <th>اليوم</th>
@@ -30,12 +29,11 @@
       </thead>
       <tbody>
         <% if (!rows || !rows.length) { %>
-          <tr><td colspan="7" class="text-center text-muted py-4">لا توجد خطوط توزيع بعد</td></tr>
+          <tr><td colspan="6" class="text-center text-muted py-4">لا توجد خطوط توزيع بعد</td></tr>
         <% } %>
         <% (rows || []).forEach(function(r) { %>
           <tr>
             <td class="num"><%= r.id %></td>
-            <td class="num"><%= r.code %></td>
             <td><%= r.name %></td>
             <td><%= r.route_name %> <span class="text-muted small">(<%= r.rep_name || 'بدون مندوب' %>)</span></td>
             <td><%= (dayNames && dayNames[Number(r.weekday)]) ? dayNames[Number(r.weekday)] : r.weekday %></td>

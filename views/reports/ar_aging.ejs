@@ -1,0 +1,76 @@
+<%- include('../layout/header') %><%
+  const activeType = 'ar_aging';
+%>
+<div class="card-x">
+  <h5 class="mb-3">أر-age ديون العملاء</h5>
+  <% if (error) { %>
+    <div class="alert alert-danger small"><%= error %></div>
+  <% } %>
+  <% if (success) { %>
+    <div class="alert alert-success small"><%= success %></div>
+  <% } %>
+
+  <form method="GET" action="/reports/ar-aging" class="row g-3 mb-3">
+    <div class="col-md-3">
+      <label class="form-label">من تاريخ</label>
+      <input type="date" name="from" value="<%= from || '' %>" class="form-control">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">إلى تاريخ</label>
+      <input type="date" name="to" value="<%= to || '' %>" class="form-control">
+    </div>
+    <div class="col-md-2">
+      <label class="form-label">المندوب</label>
+      <select name="repId" class="form-select">
+        <option value="">جميع المندوبين</option>
+        <% (repOptions || []).forEach((r) => { %><option value="<%= r.id %>" <%= (repId||'')===String(r.id)?'selected':'' %>><%= r.name %></option><% }) %>
+      </select>
+    </div>
+    <div class="col-md-2">
+      <button class="btn btn-brand w-100">عرض التقرير</button>
+    </div>
+  </form>
+
+  <% if (rows && rows.length) { %>
+  <div class="table-responsive">
+    <table class="table table-x table-hover mb-0">
+      <thead><tr>
+        <th>اسم العميل</th>
+        <th>رقم الفاتورة</th>
+        <th>تاريخ الفاتورة</th>
+        <th>إجمالي الفاتورة</th>
+        <th>المحصّل</th>
+        <th>الرصيد المستحق</th>
+        <th>أيام التعثر</th>
+        <th>فئة العمر</th>
+      </tr></thead>
+      <tbody>
+        <% rows.forEach((r) => { %>
+        <tr>
+          <td><%= r.customerName || '-' %></td>
+          <td><%= r.invoiceNo || '-' %></td>
+          <td><%= r.invoiceDate || '-' %></td>
+          <td class="num"><%= Number(r.grandTotal).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %></td>
+          <td class="num"><%= Number(r.paidAmount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %></td>
+          <td class="num"><%= Number(r.remainingAmount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %></td>
+          <td class="num"><%= r.daysOutstanding %> يوم</td>
+          <td><%= r.agingBucket %></td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mt-3 small">
+    <% const buckets = { '0-30': 0, '31-60': 0, '61-90': 0, '91-180': 0, '181+': 0 } %>
+    <% rows.forEach((r) => { buckets[r.agingBucket] = (buckets[r.agingBucket]||0) + 1 }) %>
+    <strong>ملخص الفئات:</strong><br>
+    <% Object.entries(buckets).forEach(([bucket, count]) => { %>
+      <%= bucket %>: <%= count %> عميل<br>
+    <% }) %>
+  </div>
+  <% } else { %>
+  <div class="alert alert-info small">لا توجد فواتير مفتوحة للفترة specified.</div>
+  <% } %>
+</div>
+<%- include('../layout/footer') %>

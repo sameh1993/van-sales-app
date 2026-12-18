@@ -1,6 +1,6 @@
-/**
- * استعلامات القراءة للداشبورد والتقارير.
- * كل دالة بترجّع صفوف أو كائن جاهز — مفيش أي عرض/تنسيق هنا.
+﻿/**
+ * ╪º╪│╪¬╪╣┘ä╪º┘à╪º╪¬ ╪º┘ä┘é╪▒╪º╪í╪⌐ ┘ä┘ä╪»╪º╪┤╪¿┘ê╪▒╪» ┘ê╪º┘ä╪¬┘é╪º╪▒┘è╪▒.
+ * ┘â┘ä ╪»╪º┘ä╪⌐ ╪¿╪¬╪▒╪¼┘æ╪╣ ╪╡┘ü┘ê┘ü ╪ú┘ê ┘â╪º╪ª┘å ╪¼╪º┘ç╪▓ ΓÇö ┘à┘ü┘è╪┤ ╪ú┘è ╪╣╪▒╪╢/╪¬┘å╪│┘è┘é ┘ç┘å╪º.
  */
 const { db } = require('./base');
 
@@ -16,7 +16,7 @@ function pagination(opts = {}) {
   return { sql: ' LIMIT ? OFFSET ?', params: [pageSize, (page - 1) * pageSize] };
 }
 
-// ── الداشبورد ───────────────────────────────────────────────
+// ΓöÇΓöÇ ╪º┘ä╪»╪º╪┤╪¿┘ê╪▒╪» ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 async function repDashboard(repId, conn) {
   const [[todaySales]] = await db(conn).query(
@@ -69,7 +69,7 @@ async function repDashboard(repId, conn) {
   };
 }
 
-/** ملخص تطبيق المندوب؛ الأرصدة المالية مصدرها القيود المرحّلة، والمخزون كميات تشغيلية. */
+/** ┘à┘ä╪«╪╡ ╪¬╪╖╪¿┘è┘é ╪º┘ä┘à┘å╪»┘ê╪¿╪¢ ╪º┘ä╪ú╪▒╪╡╪»╪⌐ ╪º┘ä┘à╪º┘ä┘è╪⌐ ┘à╪╡╪»╪▒┘ç╪º ╪º┘ä┘é┘è┘ê╪» ╪º┘ä┘à╪▒╪¡┘æ┘ä╪⌐╪î ┘ê╪º┘ä┘à╪«╪▓┘ê┘å ┘â┘à┘è╪º╪¬ ╪¬╪┤╪║┘è┘ä┘è╪⌐. */
 async function repFieldDashboard(repId, conn) {
   const [[assets]] = await db(conn).query(
     `SELECT r.warehouse_id, t.id AS treasury_id, t.balance AS treasury_cash_balance
@@ -152,8 +152,8 @@ async function repFieldDashboard(repId, conn) {
   };
 }
 
-/** مديونية عملاء المندوب من دفتر الأستاذ الفرعي، لا من customers.balance. */
-/** المديونية المفصّلة بالمندوب = فواتيره هو فقط (1.12.4 / 1.12.9). */
+/** ┘à╪»┘è┘ê┘å┘è╪⌐ ╪╣┘à┘ä╪º╪í ╪º┘ä┘à┘å╪»┘ê╪¿ ┘à┘å ╪»┘ü╪¬╪▒ ╪º┘ä╪ú╪│╪¬╪º╪░ ╪º┘ä┘ü╪▒╪╣┘è╪î ┘ä╪º ┘à┘å customers.balance. */
+/** ╪º┘ä┘à╪»┘è┘ê┘å┘è╪⌐ ╪º┘ä┘à┘ü╪╡┘æ┘ä╪⌐ ╪¿╪º┘ä┘à┘å╪»┘ê╪¿ = ┘ü┘ê╪º╪¬┘è╪▒┘ç ┘ç┘ê ┘ü┘é╪╖ (1.12.4 / 1.12.9). */
 async function repCustomerDebts(repId, { page = 1, pageSize = 50, search = '' } = {}, conn) {
   const currentPage = Math.max(1, Number.parseInt(page, 10) || 1);
   const limit = Math.min(100, Math.max(1, Number.parseInt(pageSize, 10) || 50));
@@ -222,7 +222,7 @@ async function adminDashboard(conn) {
   };
 }
 
-// ── التقارير ────────────────────────────────────────────────
+// ΓöÇΓöÇ ╪º┘ä╪¬┘é╪º╪▒┘è╪▒ ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 async function salesByRep(from, to, conn, opts = {}) {
   const scope = repFilter('inv.rep_id', opts.repIds);
@@ -433,18 +433,18 @@ async function promotionUsage(from, to, conn) {
 }
 
 /**
- * مصفوفة فاقد البيع: صفوف = أصناف، أعمدة = مناديب (كود مخزن المندوب).
+ * ┘à╪╡┘ü┘ê┘ü╪⌐ ┘ü╪º┘é╪» ╪º┘ä╪¿┘è╪╣: ╪╡┘ü┘ê┘ü = ╪ú╪╡┘å╪º┘ü╪î ╪ú╪╣┘à╪»╪⌐ = ┘à┘å╪º╪»┘è╪¿ (┘â┘ê╪» ┘à╪«╪▓┘å ╪º┘ä┘à┘å╪»┘ê╪¿).
  *
- * الفاقد = الكمية المعتمدة في الفوركاست
- *          − المنصرف فعليًا من المخزن (issue_voucher_items لأذون بحالة issued/settled)،
- *          وبحد أدنى صفر.
+ * ╪º┘ä┘ü╪º┘é╪» = ╪º┘ä┘â┘à┘è╪⌐ ╪º┘ä┘à╪╣╪¬┘à╪»╪⌐ ┘ü┘è ╪º┘ä┘ü┘ê╪▒┘â╪º╪│╪¬
+ *          ΓêÆ ╪º┘ä┘à┘å╪╡╪▒┘ü ┘ü╪╣┘ä┘è┘ï╪º ┘à┘å ╪º┘ä┘à╪«╪▓┘å (issue_voucher_items ┘ä╪ú╪░┘ê┘å ╪¿╪¡╪º┘ä╪⌐ issued/settled)╪î
+ *          ┘ê╪¿╪¡╪» ╪ú╪»┘å┘ë ╪╡┘ü╪▒.
  *
- * الكميات المترحّلة من فوركاست سابق بتتضاف على طلب الفوركاست الجديد، فبتتسمع في التقرير.
+ * ╪º┘ä┘â┘à┘è╪º╪¬ ╪º┘ä┘à╪¬╪▒╪¡┘æ┘ä╪⌐ ┘à┘å ┘ü┘ê╪▒┘â╪º╪│╪¬ ╪│╪º╪¿┘é ╪¿╪¬╪¬╪╢╪º┘ü ╪╣┘ä┘ë ╪╖┘ä╪¿ ╪º┘ä┘ü┘ê╪▒┘â╪º╪│╪¬ ╪º┘ä╪¼╪»┘è╪»╪î ┘ü╪¿╪¬╪¬╪│┘à╪╣ ┘ü┘è ╪º┘ä╪¬┘é╪▒┘è╪▒.
  *
- * بتتحسب الفوركاستات اللي خلصت دورتها:
- *   - converted + إذن الصرف اتصرف فعلاً (issued/settled)
- *   - rejected (منصرف = صفر لأنها اترفضت بالكامل)
- * الفوركاستات المقترحة (proposed) والأذون المسودة مش بتتحسب لأن النتيجة لسه مش نهائية.
+ * ╪¿╪¬╪¬╪¡╪│╪¿ ╪º┘ä┘ü┘ê╪▒┘â╪º╪│╪¬╪º╪¬ ╪º┘ä┘ä┘è ╪«┘ä╪╡╪¬ ╪»┘ê╪▒╪¬┘ç╪º:
+ *   - converted + ╪Ñ╪░┘å ╪º┘ä╪╡╪▒┘ü ╪º╪¬╪╡╪▒┘ü ┘ü╪╣┘ä╪º┘ï (issued/settled)
+ *   - rejected (┘à┘å╪╡╪▒┘ü = ╪╡┘ü╪▒ ┘ä╪ú┘å┘ç╪º ╪º╪¬╪▒┘ü╪╢╪¬ ╪¿╪º┘ä┘â╪º┘à┘ä)
+ * ╪º┘ä┘ü┘ê╪▒┘â╪º╪│╪¬╪º╪¬ ╪º┘ä┘à┘é╪¬╪▒╪¡╪⌐ (proposed) ┘ê╪º┘ä╪ú╪░┘ê┘å ╪º┘ä┘à╪│┘ê╪»╪⌐ ┘à╪┤ ╪¿╪¬╪¬╪¡╪│╪¿ ┘ä╪ú┘å ╪º┘ä┘å╪¬┘è╪¼╪⌐ ┘ä╪│┘ç ┘à╪┤ ┘å┘ç╪º╪ª┘è╪⌐.
  */
 async function lostSalesMatrix(from, to, conn, opts = {}) {
   const scope = repFilter('f.rep_id', opts.repIds);
@@ -522,14 +522,14 @@ async function lostSalesMatrix(from, to, conn, opts = {}) {
   return { reps, items, totals, grandTotal };
 }
 
-/** خيارات فلاتر التقارير (مخازن + خزائن) */
+/** ╪«┘è╪º╪▒╪º╪¬ ┘ü┘ä╪º╪¬╪▒ ╪º┘ä╪¬┘é╪º╪▒┘è╪▒ (┘à╪«╪º╪▓┘å + ╪«╪▓╪º╪ª┘å) */
 async function filterOptions(conn) {
   const [warehouses] = await db(conn).query('SELECT * FROM warehouses ORDER BY type, name');
   const [treasuries] = await db(conn).query('SELECT * FROM treasuries ORDER BY type, name');
   return { warehouses, treasuries };
 }
 
-/** ميزان المراجعة من القيود المرحلة فقط. */
+/** ┘à┘è╪▓╪º┘å ╪º┘ä┘à╪▒╪º╪¼╪╣╪⌐ ┘à┘å ╪º┘ä┘é┘è┘ê╪» ╪º┘ä┘à╪▒╪¡┘ä╪⌐ ┘ü┘é╪╖. */
 async function trialBalance(from, to, conn) {
   const [rows] = await db(conn).query(
     `SELECT a.code, a.name, a.account_type,
@@ -602,7 +602,130 @@ async function subledgerReconciliation(conn) {
   return { rows, operating: { customers: customers.value, suppliers: suppliers.value, treasuries: treasuries.value, inventory: stock.value } };
 }
 
+
+// ── US8-10: تقارير كشوف الحساب والأعمار والربح ───────────────────────────────
+
+function agingBucket(days) {
+  if (days <= 30) return '0-30';
+  if (days <= 60) return '31-60';
+  if (days <= 90) return '61-90';
+  if (days <= 180) return '91-180';
+  return '181+';
+}
+
+/** كشف حساب عميل من القيود المرحلة */
+async function customerStatement(customerId, opts, conn) {
+  const from = (opts && opts.from) || '2000-01-01';
+  const to = (opts && opts.to) || '2099-12-31';
+  const [rows] = await db(conn).query(`SELECT je.entry_no, je.entry_date, je.description,
+           jl.line_no, a.code as account_code, a.name as account_name,
+           jl.debit, jl.credit, jl.party_type, jl.party_id,
+           c.name as customer_name
+    FROM journal_entries je
+    JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    JOIN accounts a ON a.id = jl.account_id
+    LEFT JOIN customers c ON c.id = jl.party_id AND jl.party_type = 'customer'
+    WHERE je.status IN ('posted','reversed')
+      AND jl.party_type = 'customer'
+      AND jl.party_id = ?
+      AND je.entry_date >= ?
+      AND je.entry_date <= ?
+    ORDER BY je.entry_date DESC, je.id DESC`, [customerId, from, to]);
+  return rows;
+}
+
+/** كشف حساب مورد من القيود المرحلة */
+async function supplierStatement(supplierId, opts, conn) {
+  const from = (opts && opts.from) || '2000-01-01';
+  const to = (opts && opts.to) || '2099-12-31';
+  const [rows] = await db(conn).query(`SELECT je.entry_no, je.entry_date, je.description,
+           jl.line_no, a.code as account_code, a.name as account_name,
+           jl.debit, jl.credit, jl.party_type, jl.party_id,
+           s.name as supplier_name
+    FROM journal_entries je
+    JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    JOIN accounts a ON a.id = jl.account_id
+    LEFT JOIN suppliers s ON s.id = jl.party_id AND jl.party_type = 'supplier'
+    WHERE je.status IN ('posted','reversed')
+      AND jl.party_type = 'supplier'
+      AND jl.party_id = ?
+      AND je.entry_date >= ?
+      AND je.entry_date <= ?
+    ORDER BY je.entry_date DESC, je.id DESC`, [supplierId, from, to]);
+  return rows;
+}
+
+/** كشف حساب مندوب (خزنة مندوب) من القيود المرحلة */
+async function repStatement(repId, opts, conn) {
+  const from = (opts && opts.from) || '2000-01-01';
+  const to = (opts && opts.to) || '2099-12-31';
+  const [rows] = await db(conn).query(`SELECT je.entry_no, je.entry_date, je.description,
+           jl.line_no, a.code as account_code, a.name as account_name,
+           jl.debit, jl.credit, jl.party_type, jl.party_id
+    FROM journal_entries je
+    JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    JOIN accounts a ON a.id = jl.account_id
+    WHERE je.status IN ('posted','reversed')
+      AND jl.party_type = 'rep_treasury'
+      AND jl.party_id = ?
+      AND je.entry_date >= ?
+      AND je.entry_date <= ?
+    ORDER BY je.entry_date DESC, je.id DESC`, [repId, from, to]);
+  return rows;
+}
+
+/** أعمار ديون العملاء (AR Aging) من الفواتير المفتوحة */
+async function arAging(opts, conn) {
+  const date = (opts && opts.asOf) || new Date().toISOString().slice(0, 10);
+  const [rows] = await db(conn).query(`SELECT i.id, i.invoice_no, i.customer_id, c.name as customer_name, i.rep_id,
+           i.grand_total, i.paid_amount, i.remaining_amount, i.invoice_date
+    FROM invoices i
+    LEFT JOIN customers c ON c.id = i.customer_id
+    WHERE i.status = 'active' AND i.remaining_amount > 0
+      AND i.invoice_date <= ?
+    ORDER BY i.invoice_date DESC`, [date]);
+  return rows.map(r => {
+    const days = Math.max(0, Math.floor((new Date(date) - new Date(r.invoice_date)) / 86400000));
+    return {
+      customerId: r.customer_id,
+      customerName: r.customer_name,
+      invoiceNo: r.invoice_no,
+      grandTotal: r.grand_total,
+      paidAmount: r.paid_amount,
+      remainingAmount: r.remaining_amount,
+      invoiceDate: r.invoice_date,
+      daysOutstanding: days,
+      agingBucket: agingBucket(days),
+    };
+  });
+}
+
+/** تقرير الربح والخسارة التفصيلي من القيود المرحلة */
+async function incomeStatementDetailed(opts, conn) {
+  const from = (opts && opts.from) || '2000-01-01';
+  const to = (opts && opts.to) || '2099-12-31';
+  const [rows] = await db(conn).query(`SELECT je.entry_no, je.entry_date, je.description,
+           a.code as account_code, a.name as account_name,
+           jl.debit, jl.credit,
+           CASE WHEN a.normal_balance = 'debit' THEN (jl.debit - jl.credit) ELSE (jl.credit - jl.debit) END as amount,
+           CASE WHEN a.type = 'revenue' THEN 'revenue' ELSE 'expense' END as line_type
+    FROM journal_entries je
+    JOIN journal_lines jl ON jl.journal_entry_id = je.id
+    JOIN accounts a ON a.id = jl.account_id
+    WHERE je.status IN ('posted','reversed')
+      AND a.type IN ('revenue','expense')
+      AND je.entry_date >= ?
+      AND je.entry_date <= ?
+    ORDER BY je.entry_date DESC, je.id DESC`, [from, to]);
+  return rows;
+}
+
 module.exports = {
+  customerStatement,
+  supplierStatement,
+  repStatement,
+  arAging,
+  incomeStatementDetailed,
   repDashboard,
   repFieldDashboard,
   repCustomerDebts,

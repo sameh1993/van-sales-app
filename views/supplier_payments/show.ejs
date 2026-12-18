@@ -1,0 +1,63 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:960px;">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1">طلب سداد <span class="num"><%= request.request_no %></span></h5>
+      <div class="text-muted small"><%= String(request.request_date).slice(0,10) %></div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a href="/supplier-payments" class="btn btn-outline-secondary">رجوع</a>
+      <% if (request.status === 'draft' && can('supplier_payment.request')) { %>
+        <form method="POST" action="/supplier-payments/<%= request.id %>/approve" onsubmit="return confirm('سيتم اعتماد هذا الطلب. هل تريد المتابعة؟');">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-brand">اعتماد</button>
+        </form>
+      <% } %>
+      <% if (request.status === 'pending_approval' && can('supplier_payment.approve')) { %>
+        <form method="POST" action="/supplier-payments/<%= request.id %>/approve" onsubmit="return confirm('سيتم اعتماد هذا الطلب. هل تريد المتابعة؟');">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-brand">اعتماد</button>
+        </form>
+      <% } %>
+      <% if (request.status === 'approved' && can('supplier_payment.execute')) { %>
+        <form method="POST" action="/supplier-payments/<%= request.id %>/execute" onsubmit="return confirm('سيتم تنفيذ سداد المورد. هل تريد المتابعة؟');">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-success">تنفيذ</button>
+        </form>
+      <% } %>
+      <% if (request.status === 'approved' && can('supplier_payment.approve') && request.approved_by && request.approved_by != parseInt(<%= req.session.user.id || 0 %>)) { %>
+        <form method="POST" action="/supplier-payments/<%= request.id %>/reject" onsubmit="return confirm('سيتم رفض هذا الطلب. هل تريد المتابعة؟');">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-danger">رفض</button>
+        </form>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">الحالة</div><div class="fw-bold"><span class="badge-status badge-<%= request.status %>"><%= request.status_labels[request.status] || request.status %></span></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">المبلغ</div><div class="fw-bold num"><%= Number(request.amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">المورد</div><div class="fw-bold"><%= request.supplier_name %></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">الخزنة</div><div class="fw-bold"><%= request.treasury_name %></div></div></div>
+  </div>
+
+  <table class="table table-sm">
+    <tbody>
+      <tr><th style="width:200px">تاريخ الطلب</th><td><%= String(request.request_date).slice(0,10) %></td></tr>
+      <tr><th>سبب الطلب</th><td><%= request.reason || '—' %></td></tr>
+      <tr><th>أنشأه</th><td><%= request.requested_by_name || '—' %> <span class="text-muted small num">(<%= String(request.created_at).slice(0,19).replace('T',' ') %>)</span></td></tr>
+      <% if (request.approved_by) { %>
+        <tr><th>معتمد من قبل</th><td><%= request.approved_by_name || '—' %> <span class="text-muted small num">(<%= String(request.approved_at||'').slice(0,19).replace('T',' ') %>)</span></td></tr>
+      <% } %>
+      <% if (request.executed_by) { %>
+        <tr><th>نفذ من قبل</th><td><%= request.executed_by_name || '—' %> <span class="text-muted small num">(<%= String(request.executed_at||'').slice(0,19).replace('T',' ') %>)</span></td></tr>
+      <% } %>
+    </tbody>
+  </table>
+
+  <div class="alert alert-light small mt-3">
+    <strong>القيد المحاسبي (عند التنفيذ):</strong> من حـ/ 2101 (المورد) مدين / من حـ/ <%= request.treasury_type === 'main' ? '1101 الصندوق الرئيسي' : '1109 خزائن المناديب' %> دائن.
+    <br><small>ويتم تحديث رصيد المورد ( reduction by executed amount).</small>
+  </div>
+</div>
+<%- include('../layout/footer') %>

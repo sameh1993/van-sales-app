@@ -4,9 +4,12 @@ const controller = require('../../controllers/visitsApiController');
 const { can, canAny } = require('../../middleware/auth');
 const { handleValidation } = require('../../middleware/validation');
 const {
+  modifyReturnLineValidator, deleteReturnLineValidator
+} = require('../../scripts/validators/invoiceValidator');
+const {
   listVisits, createUnscheduledVisit, scheduleVisit, rescheduleVisit, visitId, startVisit,
   createCollection, createReturn, modifyInvoiceLine, cancelInvoiceLine,
-  updateCollection, updateReturn,
+  updateCollection, updateReturn
 } = require('../../scripts/validators/visitValidator');
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -25,8 +28,9 @@ router.put('/:id/collections/:collectionId', can('visit.create'), updateCollecti
 router.post('/:id/returns', can('visit.create'), createReturn, handleValidation(), wrap(controller.createReturn));
 router.put('/:id/returns/:returnId', can('visit.create'), updateReturn, handleValidation(), wrap(controller.updateReturn));
 
-// 1.12.3/2.2: تعديل/إلغاء سطر فاتورة داخل زيارة مفتوحة
-router.post('/:id/invoice-lines/:lineId/modify', can('visit.create'), modifyInvoiceLine, handleValidation(), wrap(controller.modifyInvoiceLine));
-router.post('/:id/invoice-lines/:lineId/cancel', can('visit.create'), cancelInvoiceLine, handleValidation(), wrap(controller.cancelInvoiceLine));
+// 1.12.3/2.2: تعديل سطر المرتجع داخل زيارة مفتوحة
+router.post('/:id/returns/:returnId/line/:lineId/modify', can('visit.create'), modifyReturnLineValidator, handleValidation(), wrap(controller.modifyReturnLine));
+// 1.12.3/2.2: حذف سطر المرتجع داخل زيارة مفتوحة
+router.post('/:id/returns/:returnId/line/:lineId/delete', can('visit.create'), deleteReturnLineValidator, handleValidation(), wrap(controller.deleteReturnLine));
 
 module.exports = router;

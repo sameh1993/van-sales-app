@@ -1,0 +1,54 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:980px;">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1">سند قبض <span class="num"><%= receipt.receipt_no %></span></h5>
+      <div class="text-muted small"><%= kindLabel(receipt.kind) %> — <span class="num"><%= String(receipt.receipt_date).slice(0,10) %></span></div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a href="/cash-receipts" class="btn btn-outline-secondary">رجوع</a>
+      <% if (receipt.status === 'posted' && can('cash_receipt.create')) { %>
+        <form method="POST" action="/cash-receipts/<%= receipt.id %>/cancel" onsubmit="return confirm('سيتم إلغاء السند وإنشاء قيد عكسي. هل تريد المتابعة؟');">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-outline-danger">إلغاء السند (قيد عكسي)</button>
+        </form>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">الحالة</div><div class="fw-bold"><span class="badge-status badge-<%= receipt.status === 'posted' ? 'matched' : 'rejected' %>"><%= receipt.status === 'posted' ? 'مرحل' : 'ملغي' %></span></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">المبلغ</div><div class="fw-bold num"><%= Number(receipt.amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">الخزنة</div><div class="fw-bold"><%= receipt.treasury_name %></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">رقم القيد</div><div class="fw-bold num"><%= receipt.journal_entry_no || '—' %></div></div></div>
+  </div>
+
+  <table class="table table-sm">
+    <tbody>
+      <tr><th style="width:220px">النوع</th><td><%= kindLabel(receipt.kind) %></td></tr>
+      <tr><th>العميل</th><td><%= receipt.customer_name || '—' %></td></tr>
+      <tr><th>طريقة الدفع</th><td><%= receipt.payment_method === 'cash' ? 'نقدي' : receipt.payment_method %></td></tr>
+      <tr><th>رقم مرجع</th><td class="num"><%= receipt.reference_no || '—' %></td></tr>
+      <tr><th>ملاحظات</th><td><%= receipt.notes || '—' %></td></tr>
+      <tr><th>أنشأه</th><td><%= receipt.created_by_name || '—' %> <span class="text-muted small num">(<%= String(receipt.created_at).slice(0,19).replace('T',' ') %>)</span></td></tr>
+      <% if (receipt.status === 'cancelled') { %>
+        <tr><th>أُلغي بواسطة</th><td><%= receipt.cancelled_by_name || '—' %> <span class="text-muted small num">(<%= String(receipt.cancelled_at||'').slice(0,19).replace('T',' ') %>)</span></td></tr>
+        <tr><th>سبب الإلغاء</th><td><%= receipt.cancel_reason || '—' %></td></tr>
+      <% } %>
+    </tbody>
+  </table>
+
+  <div class="alert alert-info small mb-0">
+    <% if (receipt.kind === 'customer_collection') { %>
+      القيد: من حـ/ <%= receipt.treasury_type === 'main' ? '1101 الصندوق الرئيسي' : '1109 خزائن المناديب' %> إلى حـ/ 1103 العملاء.
+    <% } else if (receipt.kind === 'customer_advance') { %>
+      القيد: من حـ/ <%= receipt.treasury_type === 'main' ? '1101 الصندوق الرئيسي' : '1109 خزائن المناديب' %> إلى حـ/ 2104 سلف العملاء.
+    <% } else { %>
+      القيد: من حـ/ <%= receipt.treasury_type === 'main' ? '1101 الصندوق الرئيسي' : '1109 خزائن المناديب' %> إلى حـ/ 4202 إيرادات أخرى.
+    <% } %>
+    <% if (receipt.status === 'cancelled') { %>
+      <div class="mt-1">تم إنشاء قيد عكسي عند الإلغاء (لا يتم حذف القيد الأصلي).</div>
+    <% } %>
+  </div>
+</div>
+<%- include('../layout/footer') %>

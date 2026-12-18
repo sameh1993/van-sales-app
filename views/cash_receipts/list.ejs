@@ -1,0 +1,55 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-0">سندات القبض</h5>
+      <div class="text-muted small">تحصيل عميل / سلفة عميل / إيراد آخر (ترحيل محاسبي تلقائي)</div>
+    </div>
+    <% if (can('cash_receipt.create')) { %>
+      <div class="d-flex gap-2 flex-wrap">
+        <a href="/cash-receipts/new?kind=customer_collection" class="btn btn-brand btn-sm"><i class="fa-solid fa-plus ms-1"></i> تحصيل عميل</a>
+        <a href="/cash-receipts/new?kind=customer_advance" class="btn btn-outline-secondary btn-sm">سلفة عميل</a>
+        <a href="/cash-receipts/new?kind=other_income" class="btn btn-outline-secondary btn-sm">إيراد آخر</a>
+      </div>
+    <% } %>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead>
+        <tr>
+          <th>رقم السند</th>
+          <th>التاريخ</th>
+          <th>النوع</th>
+          <th>الخزنة</th>
+          <th>العميل</th>
+          <th>المبلغ</th>
+          <th>الحالة</th>
+          <th>بواسطة</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!rows.length) { %>
+          <tr><td colspan="9" class="text-center text-muted py-4">لا توجد سندات قبض</td></tr>
+        <% } %>
+        <% rows.forEach((r) => { %>
+          <tr>
+            <td class="num"><%= r.receipt_no %></td>
+            <td class="num"><%= String(r.receipt_date).slice(0,10) %></td>
+            <td><%= kindLabel(r.kind) %></td>
+            <td><%= r.treasury_name %></td>
+            <td><%= r.customer_name || '—' %></td>
+            <td class="num fw-bold"><%= Number(r.amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+            <td>
+              <span class="badge-status badge-<%= r.status === 'posted' ? 'matched' : 'rejected' %>"><%= r.status === 'posted' ? 'مرحل' : 'ملغي' %></span>
+            </td>
+            <td class="small"><%= r.created_by_name || '—' %></td>
+            <td><a class="btn btn-sm btn-outline-secondary" href="/cash-receipts/<%= r.id %>">عرض</a></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

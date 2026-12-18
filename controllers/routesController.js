@@ -203,7 +203,6 @@ exports.distributionCreate = async (req, res) => {
   try {
     await routeModel.saveDistributionRoute({
       routeId: req.body.route_id,
-      code: req.body.code,
       name: req.body.name,
       weekday: req.body.weekday,
       customerIds: [].concat(req.body.customer_ids || []),
@@ -266,7 +265,6 @@ exports.distributionUpdate = async (req, res) => {
     await routeModel.saveDistributionRoute({
       id,
       routeId: req.body.route_id,
-      code: req.body.code,
       name: req.body.name,
       weekday: req.body.weekday,
       customerIds: [].concat(req.body.customer_ids || []),
@@ -286,7 +284,7 @@ exports.distributionUpdate = async (req, res) => {
       pageTitle: 'تعديل خط التوزيع',
       active: 'distribution-routes',
       routes,
-      item: { id, route_id: req.body.route_id, code: req.body.code, name: req.body.name, weekday: req.body.weekday },
+      item: { id, route_id: req.body.route_id, name: req.body.name, weekday: req.body.weekday },
       selectedRouteId,
       customers,
       selectedCustomerIds,

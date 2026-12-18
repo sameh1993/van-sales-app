@@ -164,6 +164,25 @@ exports.invoiceIdParam = [
   param('id').isInt({ min: 1 }).withMessage('رقم الفاتورة غير صحيح').toInt(),
 ];
 
+/** قواعد تعديل سطر المرتجع داخل زيارة ouverte */
+exports.modifyReturnLineValidator = [
+  param('returnId').isInt({ min: 1 }).withMessage('معرف المرتجع غير صحيح').toInt(),
+  param('lineId').isInt({ min: 1 }).withMessage('معرف السطر غير صحيح').toInt(),
+  body('newQty')
+    .exists({ values: 'falsy' })
+    .withMessage('الكمية الجديدة مطلوبة')
+    .bail()
+    .isFloat({ gt: 0 })
+    .withMessage('الكمية الجديدة يجب أن تكون أكبر من صفر')
+    .toFloat(),
+];
+
+/** قواعد حذف سطر المرتجع داخل زيارةouverte */
+exports.deleteReturnLineValidator = [
+  param('returnId').isInt({ min: 1 }).withMessage('معرف المرتجع غير صحيح').toInt(),
+  param('lineId').isInt({ min: 1 }).withMessage('معرف السطر غير صحيح').toInt(),
+];
+
 exports.cancelApiInvoice = [
   param('id').isInt({ min: 1 }).withMessage('رقم الفاتورة غير صحيح').toInt(),
   body('reason')

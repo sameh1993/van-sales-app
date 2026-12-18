@@ -1,0 +1,48 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-0">تحويلات بين الخزائن</h5>
+      <div class="text-muted small">التحويلات المالية بين الخزائن الرئيسية وال مندوبية</div>
+    </div>
+    <% if (can('treasury_transfer.request')) { %>
+      <a href="/treasury-transfers/new" class="btn btn-brand px-3"><i class="fa-solid fa-exchange ms-1"></i> تحويل جديد</a>
+    <% } %>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead><tr>
+        <th>رقم التحويل</th><th>من</th><th>إلى</th><th>التاريخ</th><th>المبلغ</th><th>الحالة</th><th>بواسطة</th><th></th>
+      </tr></thead>
+      <tbody>
+        <% if (!rows.length) { %><tr><td colspan="8" class="text-center text-muted py-4">لا توجد تحولات</td></tr><% } %>
+        <% rows.forEach((r) => { %>
+          <tr>
+            <td class="num"><%= r.transfer_no %></td>
+            <td><%= r.from_name %></td>
+            <td><%= r.to_name %></td>
+            <td class="num"><%= String(r.request_date).slice(0,10) %></td>
+            <td class="num fw-bold"><%= Number(r.amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+            <td>
+              <span class="badge-status badge-<%= r.status %>"><%= r.status_labels[r.status] || r.status %></span>
+            </td>
+            <td class="small"><%= r.requested_by_name || '—' %></td>
+            <td>
+              <% if (r.status === 'pending' && can('treasury_transfer.confirm')) { %>
+                <form method="POST" action="/treasury-transfers/<%= r.id %>/confirm" onsubmit="return confirm('سيتم تأكيد هذا التحويل. هل تريد المتابعة؟');">
+                  <button type="submit" class="btn btn-sm btn-outline-primary">تأكيد</button>
+                </form>
+                <% } %>
+                <% if (r.status === 'confirmed' && can('treasury_transfer.confirm')) { %>
+                <form method="POST" action="/treasury-transfers/<%= r.id %>/reject" onsubmit="return confirm('سيتم رفض هذا التحويل. هل تريد المتابعة؟');">
+                  <button type="submit" class="btn btn-sm btn-outline-danger">رفض</button>
+                </form>
+                <% } %>
+              </td>
+            </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

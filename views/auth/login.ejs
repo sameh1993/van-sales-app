@@ -31,6 +31,13 @@
           <p class="login-subtitle">أدخل بياناتك للوصول إلى حسابك</p>
         </div>
 
+        <% if (changed) { %>
+          <div class="alert alert-success py-2 small login-alert" role="status">
+            <i class="fa-solid fa-circle-check ms-1" aria-hidden="true"></i>
+            تم تغيير كلمة المرور بنجاح. سجّل الدخول بكلمة المرور الجديدة.
+          </div>
+        <% } %>
+
         <% if (error && error.length) { %>
           <div class="alert alert-danger py-2 small login-alert" role="alert">
             <i class="fa-solid fa-circle-exclamation ms-1" aria-hidden="true"></i>

@@ -1,0 +1,46 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:980px;">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1">سند صرف <span class="num"><%= expense.expense_no %></span></h5>
+      <div class="text-muted small"><%= expense.expense_category %> — <span class="num"><%= String(expense.expense_date).slice(0,10) %></span></div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a href="/expenses" class="btn btn-outline-secondary">رجوع</a>
+      <% if (expense.status === 'posted' && can('cash_expense.create')) { %>
+        <form method="POST" action="/expenses/<%= expense.id %>/cancel" onsubmit="return confirm('سيتم إلغاء السند وإنشاء قيد عكسي. هل تريد المتابعة؟');">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-outline-danger">إلغاء السند (قيد عكسي)</button>
+        </form>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">الحالة</div><div class="fw-bold"><span class="badge-status badge-<%= expense.status === 'posted' ? 'matched' : 'rejected' %>"><%= expense.status === 'posted' ? 'مرحل' : 'ملغي' %></span></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">إجمالي المبلغ</div><div class="fw-bold num"><%= Number(expense.amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">ضريبة مدخلات</div><div class="fw-bold num"><%= Number(expense.vat_amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></div></div></div>
+    <div class="col-md-3"><div class="border rounded p-3 bg-light"><div class="text-muted small">القيد</div><div class="fw-bold num"><%= expense.journal_entry_no || '—' %></div></div></div>
+  </div>
+
+  <table class="table table-sm">
+    <tbody>
+      <tr><th style="width:220px">الخزنة</th><td><%= expense.treasury_name %></td></tr>
+      <tr><th>التصنيف</th><td><%= expense.expense_category %></td></tr>
+      <tr><th>المستفيد</th><td><%= expense.beneficiary || '—' %></td></tr>
+      <tr><th>صافي المصروف</th><td class="num"><%= Number(expense.net_amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td></tr>
+      <tr><th>ملاحظات</th><td><%= expense.notes || '—' %></td></tr>
+      <tr><th>أنشأه</th><td><%= expense.created_by_name || '—' %> <span class="text-muted small num">(<%= String(expense.created_at).slice(0,19).replace('T',' ') %>)</span></td></tr>
+      <% if (expense.status === 'cancelled') { %>
+        <tr><th>أُلغي بواسطة</th><td><%= expense.cancelled_by_name || '—' %> <span class="text-muted small num">(<%= String(expense.cancelled_at||'').slice(0,19).replace('T',' ') %>)</span></td></tr>
+        <tr><th>سبب الإلغاء</th><td><%= expense.cancel_reason || '—' %></td></tr>
+      <% } %>
+    </tbody>
+  </table>
+
+  <div class="alert alert-info small mb-0">
+    القيد: من حـ/ 5104 مصروفات تشغيل <%= Number(expense.vat_amount) > 0 ? '+ 2202 ضريبة مدخلات' : '' %> إلى حـ/ <%= expense.treasury_type === 'main' ? '1101 الصندوق الرئيسي' : '1109 خزائن المناديب' %>.
+    <div class="mt-1">لا يُستخدم هذا السند لسداد المورد (2101). الإلغاء يتم بقيد عكسي.</div>
+  </div>
+</div>
+<%- include('../layout/footer') %>

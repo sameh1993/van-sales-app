@@ -1,0 +1,62 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:760px;">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1"><i class="fa-solid fa-money-bill-transfer ms-1"></i> سند صرف / مصروف جديد</h5>
+      <div class="text-muted small">مصروف نقدي عام. لسداد المورد استخدم "سداد الموردين" (ليس هذا السند).</div>
+    </div>
+    <a href="/expenses" class="btn btn-outline-secondary">رجوع</a>
+  </div>
+
+  <form method="POST" action="/expenses">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label">تاريخ السند</label>
+        <input type="date" name="expense_date" class="form-control" value="<%= old.expense_date || new Date().toISOString().slice(0,10) %>" required>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">الخزنة</label>
+        <select name="treasury_id" class="form-select" required>
+          <option value="">اختر الخزنة...</option>
+          <% (formData.treasuries || []).forEach((t) => { %>
+            <option value="<%= t.id %>" <%= String(old.treasury_id||'')===String(t.id)?'selected':'' %>>
+              <%= t.name %> (<%= t.type === 'main' ? 'رئيسية' : 'مندوب' %>) - الرصيد: <%= Number(t.balance).toLocaleString('en-US',{maximumFractionDigits:2}) %>
+            </option>
+          <% }) %>
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">تصنيف المصروف</label>
+        <input type="text" name="expense_category" class="form-control" maxlength="100" value="<%= old.expense_category || '' %>" placeholder="مثال: إيجار، نقل، كهرباء" required>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">المستفيد (اختياري)</label>
+        <input type="text" name="beneficiary" class="form-control" maxlength="150" value="<%= old.beneficiary || '' %>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">إجمالي المبلغ (شامل الضريبة إن وجدت)</label>
+        <input type="number" name="amount" class="form-control num" step="0.0001" min="0.0001" value="<%= old.amount || '' %>" required>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">ضريبة مدخلات (اختياري)</label>
+        <input type="number" name="vat_amount" class="form-control num" step="0.0001" min="0" value="<%= old.vat_amount || '0.0000' %>">
+        <div class="form-text">اتركها 0 إذا لا توجد ضريبة مدخلات.</div>
+      </div>
+      <div class="col-12">
+        <label class="form-label">ملاحظات (اختياري)</label>
+        <input type="text" name="notes" class="form-control" maxlength="255" value="<%= old.notes || '' %>">
+      </div>
+    </div>
+
+    <div class="alert alert-warning small mt-3 mb-0">
+      القيد: من حـ/ 5104 مصروفات تشغيل (صافي) [+ 2202 ضريبة مدخلات إن وجدت] إلى حـ/ الخزنة. لا يمكن استخدام هذا السند لسداد مورد (حساب 2101).
+    </div>
+
+    <div class="mt-3 d-flex gap-2">
+      <button type="submit" class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ وترحيل</button>
+      <a href="/expenses" class="btn btn-outline-secondary">إلغاء</a>
+    </div>
+  </form>
+</div>
+<%- include('../layout/footer') %>

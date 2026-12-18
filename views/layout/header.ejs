@@ -47,13 +47,19 @@
 
     <% if (can('invoice.create')) { %>
     <div class="section-label">شغلي اليومي</div>
-    <a href="/forecasts" class="<%= active==='forecasts'?'active':'' %>"><i class="fa-solid fa-chart-line"></i> الفوركاست</a>
     <a href="/visits" class="<%= active==='visits'?'active':'' %>"><i class="fa-solid fa-location-dot"></i> زيارات العملاء</a>
+    <a href="/invoices" class="<%= active==='invoices'?'active':'' %>"><i class="fa-solid fa-file-invoice"></i> فاتورة بيع</a>
     <a href="/invoices" class="<%= active==='invoices'?'active':'' %>"><i class="fa-solid fa-file-invoice"></i> فاتورة بيع</a>
     <a href="/invoice-returns" class="<%= active==='invoice_returns'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> مرتجعات العملاء</a>
     <a href="/settlements" class="<%= active==='settlements'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> التسوية اليومية</a>
-    <a href="/cash-remittances" class="<%= active==='cash_remittances'?'active':'' %>"><i class="fa-solid fa-sack-dollar"></i> توريد نقدية</a>
+    <a href="/cash-remittances" class="<%= active==='cash_remittances'?'active':'' %>"><i class="fa-solid fa-sack-dollar"></i>
+    <% if (can("supplier_payment.view")) { %>
+    <a href="/supplier-payments" class="<%= active==='supplier_payments'?'active':'' %>"><i class="fa-solid fa-money-bill-wave"></i> طلبات سداد الموردين</a>
+    <% } %> توريد نقدية</a>
     <a href="/treasuries" class="<%= active==='treasuries'?'active':'' %>"><i class="fa-solid fa-vault"></i> خزنتي</a>
+    <% if (can('opening_balance.manage')) { %>
+    <a href="/opening-balances" class="<%= active==='opening_balances'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> الأرصدة الافتتاحية</a>
+    <% } %>
     <% } %>
 
     <% if (can('visit.schedule') && !can('invoice.create')) { %>
@@ -74,15 +80,21 @@
 
     <% if (can('treasury.view') || can('customer.debt.view') || can('supplier.manage')) { %>
     <div class="section-label">المحاسبة</div>
+    <% if (can('cash_receipt.view')) { %>
+    <a href="/cash-receipts" class="<%= active==='cash_receipts'?'active':'' %>"><i class="fa-solid fa-receipt"></i> سندات القبض</a>
+    <% } %>
+    <% if (can('cash_expense.view')) { %>
+    <a href="/expenses" class="<%= active==='cash_expenses'?'active':'' %>"><i class="fa-solid fa-money-bill-transfer"></i> سندات الصرف</a>
+    <% } %>
     <a href="/cash-remittances" class="<%= active==='cash_remittances'?'active':'' %>"><i class="fa-solid fa-sack-dollar"></i> التوريدات النقدية</a>
     <a href="/treasuries" class="<%= active==='treasuries'?'active':'' %>"><i class="fa-solid fa-vault"></i> الخزائن</a>
     <a href="/invoice-returns" class="<%= active==='invoice_returns'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> مرتجعات العملاء</a>
     <a href="/customers" class="<%= active==='customers'?'active':'' %>"><i class="fa-solid fa-users"></i> أرصدة العملاء</a>
     <a href="/suppliers" class="<%= active==='suppliers'?'active':'' %>"><i class="fa-solid fa-truck-field"></i> الموردين</a>
-    <% } %>
-
-    <div class="section-label">التقارير</div>
+    <% if (can('report.view')) { %>
     <a href="/reports" class="<%= active==='reports'?'active':'' %>"><i class="fa-solid fa-chart-pie"></i> التقارير</a>
+    <% } %>
+    <% } %>
 
     <% if (can('users.manage') || can('warehouse.manage') || can('customer.manage') || can('supplier.manage') || can('settings.manage')) { %>
     <div class="section-label">الإعدادات</div>
@@ -92,6 +104,7 @@
     <a href="/suppliers" class="<%= active==='suppliers'?'active':'' %>"><i class="fa-solid fa-truck-field"></i> الموردين</a> -->
     <a href="/users" class="<%= active==='users'?'active':'' %>"><i class="fa-solid fa-user-gear"></i> المستخدمين</a>
     <% if (can('roles.manage')) { %><a href="/roles" class="<%= active==='roles'?'active':'' %>"><i class="fa-solid fa-user-shield"></i> الأدوار والصلاحيات</a><% } %>
+    <a href="/users/change-password" class="<%= active==='change_password'?'active':'' %>"><i class="fa-solid fa-key"></i> تغيير كلمة المرور</a>
     <% if (can('settings.manage')) { %><a href="/settings" class="<%= active==='settings'?'active':'' %>"><i class="fa-solid fa-sliders"></i> إعدادات النظام</a><% } %>
     <% if (can('settings.manage')) { %><a href="/settings/tax-rates" class="<%= active==='settings'?'active':'' %>"><i class="fa-solid fa-percent"></i> معدلات الضريبة</a><% } %>
     <% } %>
@@ -115,6 +128,7 @@
           <div class="small text-muted" style="font-size:11px;"><%= currentUser.role %></div>
         </div>
         <div class="avatar"><%= currentUser.name.substring(0,2) %></div>
+        <a href="/users/change-password" class="btn btn-sm btn-outline-secondary" title="تغيير كلمة المرور"><i class="fa-solid fa-key"></i></a>
         <form method="POST" action="/logout" class="d-inline">
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <button class="btn btn-sm btn-outline-secondary" title="خروج"><i class="fa-solid fa-right-from-bracket"></i></button>

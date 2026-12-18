@@ -164,7 +164,8 @@ async function list({ status, repId, limit = 50 } = {}, conn) {
     LIMIT ?
   `;
   params.push(Math.min(Math.max(Number(limit) || 50, 1), 200));
-  const [rows] = await conn.query(sql, params);
+  const effectiveConn = conn || pool;
+  const [rows] = await effectiveConn.query(sql, params);
   return rows;
 }
 

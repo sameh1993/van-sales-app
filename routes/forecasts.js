@@ -43,7 +43,7 @@ router.get("/", requireLogin, can('forecast.view'), async (req, res) => {
   const [rows, stats, reps] = await Promise.all([
     forecastModel.list(filters),
     forecastModel.stats(filters),
-    filters.isRep ? Promise.resolve([]) : forecastModel.repOptions(req.authorization ? authorizationModel.allowedRepIds(req.authorization, 'forecast.view') : null),
+    filters.isRep ? Promise.resolve([]) : forecastModel.repOptions(null, req.authorization ? authorizationModel.allowedRepIds(req.authorization, 'forecast.view') : null),
   ]);
 
   res.render("forecasts/list", {
@@ -72,7 +72,7 @@ router.get(
     let selectedRep = null;
 
     if (!isRep) {
-      reps = await forecastModel.repOptions(allowedRepIds);
+      reps = await forecastModel.repOptions(null, allowedRepIds);
       const activeReps = reps.filter((r) => r.is_active);
       const requested = Number.parseInt(req.query.rep_id, 10);
       repId = requested && (!Array.isArray(allowedRepIds) || allowedRepIds.includes(requested))

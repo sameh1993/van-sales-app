@@ -1,0 +1,66 @@
+<%- include('../layout/header') %><%
+  const activeType = 'trial_balance';
+%>
+<div class="card-x">
+  <h5 class="mb-3">رصيد الحسابات (Trial Balance)</h5>
+  <% if (error) { %>
+    <div class="alert alert-danger small"><%= error %></div>
+  <% } %>
+  <% if (success) { %>
+    <div class="alert alert-success small"><%= success %></div>
+  <% } %>
+
+  <form method="GET" action="/reports/trial-balance" class="row g-3 mb-3">
+    <div class="col-md-3">
+      <label class="form-label">من تاريخ</label>
+      <input type="date" name="from" value="<%= from || '' %>" class="form-control">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">إلى تاريخ</label>
+      <input type="date" name="to" value="<%= to || '' %>" class="form-control">
+    </div>
+    <div class="col-md-2">
+      <button class="btn btn-brand w-100">عرض التقرير</button>
+    </div>
+  </form>
+
+  <% if (rows && rows.length) { %>
+  <div class="table-responsive">
+    <table class="table table-x table-hover mb-0">
+      <thead><tr>
+        <th>الحساب</th>
+        <th>الكود</th>
+        <th>الرصيد الطبيعي</th>
+        <th>إجمالي المدين</th>
+        <th>إجمالي الدائن</th>
+        <th>الرصيد</th>
+      </tr></thead>
+      <tbody>
+        <% rows.forEach((r) => { %>
+        <tr>
+          <td><%= r.name %></td>
+          <td><%= r.account_code %></td>
+          <td><%= r.normal_balance %></td>
+          <td class="num"><%= r.debit %></td>
+          <td class="num"><%= r.credit %></td>
+          <td class="num"><%= r.balance %></td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mt-3 small">
+    <strong>إجمالي المدين:</strong> <%= totalDebit %><br>
+    <strong>إجمالي الدائن:</strong> <%= totalCredit %><br>
+    <% if (Number(totalDebit.replace(/,/g,'')) === Number(totalCredit.replace(/,/g,''))) { %>
+    <span class="text-success">✅ التوازن: المدين = الدائن</span>
+    <% } else { %>
+    <span class="text-danger">⚠️ الخطأ: المدين ≠ الدائن</span>
+    <% } %>
+  </div>
+  <% } else { %>
+  <div class="alert alert-info small">لا توجد قيود للفترة specified.</div>
+  <% } %>
+</div>
+<%- include('../layout/footer') %>

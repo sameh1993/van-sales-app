@@ -32,41 +32,115 @@
         <q-btn v-if="canWork" color="positive" icon="task_alt" label="إقفال وترحيل الزيارة" no-caps :loading="busy" @click="closeVisit" />
       </div>
 
-      <q-card flat bordered class="q-mb-md"><q-card-section class="text-subtitle1 text-weight-bold">الفواتير</q-card-section><q-separator />
-        <q-list v-if="data.invoices.length" separator>
-          <q-item v-for="inv in data.invoices" :key="inv.id">
-            <q-item-section>
-              <q-item-label>{{ inv.invoice_no }}</q-item-label>
-              <!-- <q-item-label caption>{{ inv.payment_type === 'cash' ? 'كاش' : 'آجل' }} · {{ inv.payment_status || inv.status }}</q-item-label> -->
-              <!-- 1.12.3/2.2: عرض أسطر الفاتورة للتعديل/الإلغاء للفواتير المسودة في الزيارة المفتوحة -->
-              <!-- <div v-if="inv.status === 'draft' && data.visit.status === 'open' && inv.lines && inv.lines.length" class="q-pl-md q-pt-sm"> -->
-                <!-- <div class="text-caption text-grey-6 q-mb-xs">أصناف الفاتورة</div> -->
-                <!-- <q-separator class="q-my-xs" />
-                <q-list dense>
-                  <q-item v-for="line in inv.lines" :key="line.id" class="q-py-none">
-                    <q-item-section>
-                      <q-item-label lines="1">{{ line.item_name }}</q-item-label>
-                      <q-item-label caption>
-                        الكمية: {{ Number(line.qty).toFixed(2) }} {{ line.sale_unit }} ·
-                        سعر الوحدة: {{ money(line.unit_price) }} ·
-                        الخصم: {{ money(line.discount || 0) }} ·
-                        الإجمالي: <span class="num">{{ money(line.line_total) }}</span>
-                        <span v-if="Number(line.is_bonus) === 1" class="text-orange"> (هدية)</span>
-                      </q-item-label>
-                    </q-item-section>
-                    <q-item-section side>
-                      <q-btn v-if="canWork" dense size="sm" color="primary" icon="edit" @click="openModifyLineDialog(inv.id, line)" />
-                      <q-btn v-if="canWork" dense size="sm" color="negative" icon="delete" @click="openCancelLineDialog(inv.id, line)" />
-                    </q-item-section>
-                  </q-item>
-                </q-list> -->
-              <!-- </div> -->
-            </q-item-section>
-            <q-item-section side>
-              <span class="num"> قيمه الفاتوره : {{ money(inv.grand_total) }} ج.م</span>
-              <q-badge :label="docStatus(inv.status)" />
-              <div v-if="canWork && ['draft', 'active'].includes(inv.status)" class="row q-gutter-xs q-mt-xs">
+      <q-card flat bordered class="q-mb-md">
+        <q-card-section class="text-subtitle1 text-weight-bold">الفواتير</q-card-section>
+        <q-separator />
+
+        <div v-if="data.invoices.length">
+          <div v-for="inv in data.invoices" :key="inv.id" class="invoice-block">
+            <div class="row items-start justify-between q-gutter-sm q-mb-sm">
+              <div>
+                <div class="text-weight-bold">{{ inv.invoice_no }}</div>
+                <div class="text-caption text-grey-7">
+                  {{ inv.payment_type === 'cash' ? 'نقدي' : 'آجل' }}
+                  <span v-if="inv.payment_status"> · {{ inv.payment_status }}</span>
+                </div>
+              </div>
+              <div class="column items-end q-gutter-xs">
+                <q-badge :label="docStatus(inv.status)" />
+                <div v-if="canWork && ['draft', 'active'].includes(inv.status)" class="row q-gutter-xs">
+                  <q-btn
+                    dense
+                    outline
+                    size="sm"
+                    color="primary"
+                    icon="edit"
+                    label="تعديل"
+                    no-caps
+                    :to="{ name: 'invoice-edit', params: { id: inv.id }, query: { visit_id: data.visit.id } }"
+                  />
+                  <q-btn
+                    v-if="inv.status === 'draft'"
+                    dense
+                    outline
+                    size="sm"
+                    color="negative"
+                    icon="delete"
+                    no-caps
+                    :loading="busy"
+                    @click="confirmCancelInvoice(inv)"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="invoice-lines-scroll">
+              <table class="visit-invoice-table">
+                <thead>
+                  <tr>
+                    <th class="text-right">الصنف</th>
+                    <th class="text-center">الكمية</th>
+                    <th class="text-center">السعر</th>
+                    <th class="text-center">الخصم</th>
+                    <th class="text-center">الإجمالي</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="line in (inv.lines || [])" :key="line.id">
+                    <td class="text-right">
+                      <span class="text-weight-medium">{{ line.item_name }}</span>
+                      <q-badge
+                        v-if="Number(line.is_bonus) === 1"
+                        color="orange-7"
+                        text-color="white"
+                        label="بونص"
+                        class="q-mr-xs"
+                      />
+                    </td>
+                    <td class="text-center num">
+                      {{ fmtQty(line.qty) }}
+                      <span class="text-caption text-grey-7">{{ line.sale_unit || '' }}</span>
+                    </td>
+                    <td class="text-center num">{{ money(line.unit_price) }}</td>
+                    <td class="text-center num">
+                      <span v-if="Number(line.discount || 0) > 0" class="text-negative">
+                        {{ money(line.discount) }}
+                      </span>
+                      <span v-else class="text-grey-6">—</span>
+                    </td>
+                    <td class="text-center num text-weight-bold">{{ money(line.line_total) }}</td>
+                  </tr>
+                  <tr v-if="!(inv.lines || []).length">
+                    <td colspan="5" class="text-center text-grey-7 q-pa-sm">لا توجد أصناف</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="invoice-total-footer">
+              <span class="text-weight-bold">إجمالي الفاتورة</span>
+              <span class="num text-weight-bolder total-value">{{ money(inv.grand_total) }} <span class="text-caption text-weight-medium">ج.م</span></span>
+            </div>
+          </div>
+        </div>
+
+        <q-card-section v-else class="text-grey-7">لا توجد فواتير مسجلة في الزيارة.</q-card-section>
+      </q-card>
+      <q-card flat bordered class="q-mb-md">
+        <q-card-section class="text-subtitle1 text-weight-bold">المرتجعات</q-card-section>
+        <q-separator />
+
+        <div v-if="data.returns.length">
+          <div v-for="ret in data.returns" :key="ret.id" class="invoice-block">
+            <div class="row items-start justify-between q-gutter-sm q-mb-sm">
+              <div>
+                <div class="text-weight-bold">{{ ret.return_no }}</div>
+                <div class="text-caption text-grey-7">
+                  فاتورة: {{ ret.invoice_no }} · {{ docStatus(ret.status) }}
+                </div>
+              </div>
+              <div class="column items-end q-gutter-xs">
                 <q-btn
+                  v-if="canWork && ret.status !== 'cancelled'"
                   dense
                   outline
                   size="sm"
@@ -74,48 +148,66 @@
                   icon="edit"
                   label="تعديل"
                   no-caps
-                  :to="{ name: 'invoice-edit', params: { id: inv.id }, query: { visit_id: data.visit.id } }"
-                />
-                <q-btn
-                  v-if="inv.status === 'draft'"
-                  dense
-                  outline
-                  size="sm"
-                  color="negative"
-                  icon="delete"
-                  no-caps
-                  :loading="busy"
-                  @click="confirmCancelInvoice(inv)"
+                  @click="openEditReturn(ret)"
                 />
               </div>
-            </q-item-section>
-          </q-item>
-        </q-list><q-card-section v-else class="text-grey-7">لا توجد فواتير مسجلة في الزيارة.</q-card-section>
-      </q-card>
-      <q-card flat bordered class="q-mb-md"><q-card-section class="text-subtitle1 text-weight-bold">المرتجعات</q-card-section><q-separator />
-        <q-list v-if="data.returns.length" separator>
-          <q-item v-for="ret in data.returns" :key="ret.id">
-            <q-item-section>
-              <q-item-label>{{ ret.return_no }} · {{ ret.invoice_no }}</q-item-label>
-              <q-item-label caption>{{ docStatus(ret.status) }}</q-item-label>
-            </q-item-section>
-            <q-item-section side>
-              <span class="num">{{ money(ret.grand_total) }} ج.م</span>
-              <q-btn
-                v-if="canWork && ret.status !== 'cancelled'"
-                dense
-                outline
-                size="sm"
-                color="primary"
-                icon="edit"
-                label="تعديل"
-                no-caps
-                class="q-mt-xs"
-                @click="openEditReturn(ret)"
-              />
-            </q-item-section>
-          </q-item>
-        </q-list><q-card-section v-else class="text-grey-7">لا توجد مرتجعات مسجلة.</q-card-section>
+            </div>
+
+            <div class="invoice-lines-scroll">
+              <table class="visit-invoice-table">
+                <thead>
+                  <tr>
+                    <th class="text-right">الصنف</th>
+                    <th class="text-center">الكمية</th>
+                    <th class="text-center">السعر</th>
+                    <th class="text-center">الإجمالي</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="line in (ret.lines || [])" :key="line.id">
+                    <td class="text-right">
+                      <span class="text-weight-medium">{{ line.item_name }}</span>
+                    </td>
+                    <td class="text-center num">{{ fmtQty(line.qty) }}</td>
+                    <td class="text-center num">{{ money(line.unit_price) }}</td>
+                    <td class="text-center num text-weight-bold">{{ money(line.line_total) }}</td>
+                    <td class="text-center">
+                      <q-btn
+                        v-if="canWork && ret.status !== 'cancelled'"
+                        dense
+                        size="sm"
+                        color="primary"
+                        icon="edit"
+                        label="تعديل"
+                        no-caps
+                        @click="modifyReturnLine(ret.id, line.id)"
+                      />
+                      <q-btn
+                        v-if="canWork && ret.status !== 'cancelled'"
+                        dense
+                        size="sm"
+                        color="negative"
+                        icon="delete"
+                        label="حذف"
+                        no-caps
+                        @click="deleteReturnLine(ret.id, line.id)"
+                      />
+                    </td>
+                  </tr>
+                  <tr v-if="!(ret.lines || []).length">
+                    <td colspan="5" class="text-center text-grey-7 q-pa-sm">لا توجد أصناف</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="invoice-total-footer">
+              <span class="text-weight-bold">إجمالي المرتجع</span>
+              <span class="num text-weight-bolder total-value">{{ money(ret.grand_total) }} <span class="text-caption text-weight-medium">ج.م</span></span>
+            </div>
+          </div>
+        </div>
+
+        <q-card-section v-else class="text-grey-7">لا توجد مرتجعات مسجلة.</q-card-section>
       </q-card>
       <q-card flat bordered><q-card-section class="text-subtitle1 text-weight-bold">التحصيلات</q-card-section><q-separator />
         <q-list v-if="data.receipts.length" separator>
@@ -163,6 +255,15 @@
       <q-banner v-if="dialogError" dense class="bg-red-1 text-negative">{{ dialogError }}</q-banner>
     </q-card-section><q-card-actions align="left"><q-btn flat label="رجوع" v-close-popup/><q-btn color="orange-9" label="حفظ المرتجع" :loading="busy" @click="saveReturn" /></q-card-actions></q-card></q-dialog>
 
+    <q-dialog v-model="modifyReturnDialog" persistent><q-card style="width:540px;max-width:95vw"><q-card-section class="text-h6">تعديل سطر المرتجع</q-card-section><q-card-section class="q-gutter-md">
+      <q-input v-model="modifyReturnForm.newQty" type="number" min="0.01" step="0.01" label="الكمية الجديدة" outlined dense />
+      <q-input v-model="modifyReturnForm.notes" label="ملاحظات" outlined maxlength="255" />
+      <q-banner v-if="dialogError" dense class="bg-red-1 text-negative">{{ dialogError }}</q-banner>
+    </q-card-section><q-card-actions align="left">
+      <q-btn flat label="إلغاء" v-close-popup />
+      <q-btn color="primary" label="حفظ التعديل" :loading="busyReturnModify" @click="saveModifyReturnLine" />
+    </q-card-actions></q-card></q-dialog>
+
     <q-dialog v-model="rescheduleDialog" persistent><q-card style="width:500px;max-width:95vw"><q-card-section class="text-h6">تعديل موعد الزيارة</q-card-section><q-card-section><q-input v-model="newScheduledFor" type="datetime-local" label="الموعد الجديد" outlined /><q-banner v-if="dialogError" dense class="bg-red-1 text-negative q-mt-md">{{ dialogError }}</q-banner></q-card-section><q-card-actions align="left"><q-btn flat label="رجوع" v-close-popup/><q-btn color="primary" label="حفظ" :loading="busy" @click="saveReschedule" /></q-card-actions></q-card></q-dialog>
 
     <!-- 1.12.3/2.2: Dialog تعديل سطر الفاتورة -->
@@ -198,6 +299,7 @@ const editingCollectionId = ref(null); const editingReturnId = ref(null);
 const modifyLineDialog = ref(false); const cancelLineDialog = ref(false);
 const receipt = ref({ invoiceIds: [], allocations: {}, amount: '', notes: '', clientUuid: uuid() });
 const returnForm = ref({ invoiceId: null, lineId: null, qty: '', notes: '', clientUuid: uuid() });
+const modifyReturnForm = ref({ returnId: null, lineId: null, itemId: null, newQty: '' });
 const newScheduledFor = ref('');
 const modifyLineForm = ref({ invoiceId: null, lineId: null, itemName: '', qty: '', discount: '' });
 const cancelLineForm = ref({ invoiceId: null, lineId: null, itemName: '', reason: '' });
@@ -255,7 +357,11 @@ const returnLineOptions = computed(() => {
   }
   return [...map.values()];
 });
-function money(v) { return new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v || 0)); }
+function money(v) { return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v || 0)); }
+function fmtQty(v) {
+  const n = Number(v || 0);
+  return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '0';
+}
 function docStatus(s) { return ({ draft: 'مسودة بانتظار الإقفال', active: 'مرحّل', posted: 'مرحّل', cancelled: 'ملغي' })[s] || s; }
 function invoiceLabel(invoiceId) { return openInvoiceOptions.value.find((x) => Number(x.value) === Number(invoiceId))?.label || ''; }
 async function load() { loading.value = true; error.value = ''; try { const { data: result } = await http.get(`/visits/${id.value}`); data.value = result; } catch (e) { error.value = apiError(e, 'تعذر تحميل تفاصيل الزيارة'); } finally { loading.value = false; } }
@@ -310,6 +416,42 @@ function openEditReturn(ret) {
     clientUuid: uuid(),
   };
   returnDialog.value = true;
+}
+
+async function modifyReturnLine(returnId, lineId) {
+  const line = (ret.lines || []).find((l) => Number(l.id) === Number(lineId));
+  if (!line) return $q.notify({ type: 'negative', message: 'السطر غير موجود' });
+  dialogError.value = '';
+  modifyReturnForm.value = {
+    returnId: returnId,
+    lineId: Number(lineId),
+    itemId: Number(line.item_id),
+    newQty: String(Number(line.qty) || 0),
+  };
+  modifyReturnDialog.value = true;
+}
+
+async function deleteReturnLine(returnId, lineId) {
+  const confirmed = await $q.dialog({
+    title: 'حذف سطر المرتجع',
+    message: 'هل متأكد من حذف هذا السطر؟',
+    cancel: { label: 'رجوع', flat: true },
+    ok: { label: 'حذف', color: 'negative' },
+    persistent: true,
+  }).onOk(async () => {
+    busy.value = true;
+    dialogError.value = '';
+    try {
+      await http.post(`/visits/${id.value}/returns/${returnId}/line/${lineId}/delete`, {});
+      await load();
+      $q.notify({ type: 'positive', message: 'تم حذف السطر بنجاح' });
+    } catch (e) {
+      dialogError.value = apiError(e, 'تعذر حذف السطر');
+    } finally {
+      busy.value = false;
+    }
+  });
+  if (confirmed) confirmed.onOk();
 }
 async function saveCollection() {
   if (!receipt.value.invoiceIds.length) return (dialogError.value = 'اختر فاتورة واحدة على الأقل');
@@ -446,3 +588,72 @@ function confirmCancelInvoice(inv) {
 
 onMounted(load);
 </script>
+
+<style scoped>
+.invoice-block {
+  padding: 14px 16px;
+  border-bottom: 1px solid #eef1f1;
+}
+.invoice-block:last-child {
+  border-bottom: none;
+}
+.invoice-lines-scroll {
+  overflow-x: auto;
+  border: 1px solid #e3ebe9;
+  border-radius: 10px;
+}
+.visit-invoice-table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: separate;
+  border-spacing: 0;
+  direction: rtl;
+}
+.visit-invoice-table th {
+  background: #eef4f3;
+  color: #2f5c58;
+  font-weight: 700;
+  font-size: 12.5px;
+  white-space: nowrap;
+  padding: 10px 10px;
+  border-bottom: 2px solid #c8dbd8;
+  text-align: right;
+}
+.visit-invoice-table th.text-center {
+  text-align: center;
+}
+.visit-invoice-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid #eef1f1;
+  font-size: 13px;
+  vertical-align: middle;
+}
+.visit-invoice-table tbody tr:hover {
+  background: #f6faf9;
+}
+.visit-invoice-table tbody tr:last-child td {
+  border-bottom: 1px solid #e3ebe9;
+}
+.invoice-total-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #f7f8f4;
+  padding: 12px 14px;
+  border: 1px solid #d8e6e3;
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  font-size: 13.5px;
+}
+.invoice-total-footer .total-value {
+  color: #1a5a55;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.invoice-lines-scroll {
+  overflow-x: auto;
+  border: 1px solid #e3ebe9;
+  border-radius: 10px 10px 0 0;
+}
+</style>

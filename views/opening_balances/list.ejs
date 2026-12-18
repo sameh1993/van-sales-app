@@ -1,0 +1,50 @@
+﻿<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1">الأرصدة الافتتاحية</h5>
+      <div class="text-muted small">تُرحَّل مرة واحدة فقط قبل أي قيود مرحّلة. القيد المنشأ يصبح غير قابل للتعديل.</div>
+    </div>
+    <% if (!hasPosted && (can('opening_balance.manage'))) { %>
+      <a href="/opening-balances/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> إدخال أرصدة افتتاحية</a>
+    <% } %>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead>
+        <tr>
+          <th>رقم الدفعة</th>
+          <th>تاريخ الأرصدة</th>
+          <th>إجمالي مدين</th>
+          <th>إجمالي دائن</th>
+          <th>الحالة</th>
+          <th>القيد</th>
+          <th>بواسطة</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!rows.length) { %>
+          <tr><td colspan="8" class="text-center text-muted py-4">لا توجد أرصدة افتتاحية مسجلة</td></tr>
+        <% } %>
+        <% rows.forEach((r) => { %>
+          <tr>
+            <td class="num"><%= r.batch_no %></td>
+            <td class="num"><%= r.opening_date ? String(r.opening_date).slice(0,10) : '' %></td>
+            <td class="num"><%= Number(r.total_debit).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+            <td class="num"><%= Number(r.total_credit).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+            <td>
+              <% const labels = {draft:'مسودة', posted:'مرحّل', cancelled:'ملغي'}; %>
+              <span class="badge-status badge-<%= r.status === 'posted' ? 'matched' : (r.status === 'cancelled' ? 'rejected' : 'pending') %>"><%= labels[r.status] || r.status %></span>
+            </td>
+            <td class="num"><%= r.journal_entry_no || '—' %></td>
+            <td class="small"><%= r.created_by_name || '—' %></td>
+            <td><a class="btn btn-sm btn-outline-secondary" href="/opening-balances/<%= r.id %>">عرض</a></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

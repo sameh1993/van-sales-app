@@ -1,0 +1,132 @@
+﻿<%- include('../layout/header') %>
+<div class="card-x" style="max-width:1200px;">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1"><i class="fa-solid fa-scale-balanced ms-1"></i> إدخال أرصدة افتتاحية</h5>
+      <div class="text-muted small">أدخل أرصدة البداية مرة واحدة. يجب أن يتساوى إجمالي المدين مع إجمالي الدائن قبل الحفظ.</div>
+    </div>
+    <a href="/opening-balances" class="btn btn-outline-secondary">رجوع</a>
+  </div>
+
+  <% if (blocked) { %>
+    <div class="alert alert-warning"><%= blockedReason %></div>
+  <% } %>
+
+  <form method="POST" action="/opening-balances" id="obForm">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="row g-3 mb-3">
+      <div class="col-md-4">
+        <label class="form-label">تاريخ الأرصدة الافتتاحية</label>
+        <input type="date" name="opening_date" class="form-control" value="<%= old.opening_date || new Date().toISOString().slice(0,10) %>" required <%= blocked ? 'disabled' : '' %>>
+      </div>
+      <div class="col-md-8">
+        <label class="form-label">ملاحظات (اختياري)</label>
+        <input type="text" name="notes" class="form-control" maxlength="255" value="<%= old.notes || '' %>" <%= blocked ? 'disabled' : '' %>>
+      </div>
+    </div>
+
+    <div class="alert alert-info small">
+      للحسابات التي تتطلب طرفًا (عملاء 1103 / سلف عملاء 2104 / موردون 2101 / خزنة مندوب 1109) اختر الطرف من عمود "الطرف".
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-x align-middle" id="linesTable">
+        <thead>
+          <tr>
+            <th style="min-width:260px">الحساب</th>
+            <th style="min-width:220px">الطرف (عند اللزوم)</th>
+            <th style="min-width:150px">مدين</th>
+            <th style="min-width:150px">دائن</th>
+            <th style="min-width:220px">ملاحظة</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="linesBody">
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="2" class="text-start">الإجمالي</th>
+            <th class="num" id="totalDebit">0.0000</th>
+            <th class="num" id="totalCredit">0.0000</th>
+            <th id="balanceState" class="small text-muted" colspan="2"></th>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <div class="d-flex gap-2 flex-wrap">
+      <button type="button" class="btn btn-outline-secondary" id="addLineBtn" <%= blocked ? 'disabled' : '' %>><i class="fa-solid fa-plus ms-1"></i> إضافة سطر</button>
+      <button type="submit" class="btn btn-brand px-4" <%= blocked ? 'disabled' : '' %>><i class="fa-solid fa-floppy-disk ms-1"></i> حفظ كمسودة</button>
+    </div>
+  </form>
+</div>
+
+<script>
+  const ACCOUNTS = <%- JSON.stringify(formData.accounts || []) %>;
+  const CUSTOMERS = <%- JSON.stringify(formData.customers || []) %>;
+  const SUPPLIERS = <%- JSON.stringify(formData.suppliers || []) %>;
+  const TREASURIES = <%- JSON.stringify(formData.treasuries || []) %>;
+  const PARTY_RULES = <%- JSON.stringify(formData.partyRules || {}) %>;
+
+  function accountOptionsHtml() {
+    return '<option value="">اختر الحساب...</option>' + ACCOUNTS.map(a => `<option value="${a.id}" data-code="${a.code}">${a.code} - ${a.name}</option>`).join('');
+  }
+  function partyOptions(type) {
+    if (type === 'customer') return '<option value="">اختر العميل...</option>' + CUSTOMERS.map(x => `<option value="${x.id}">${x.name}</option>`).join('');
+    if (type === 'supplier') return '<option value="">اختر المورد...</option>' + SUPPLIERS.map(x => `<option value="${x.id}">${x.name}</option>`).join('');
+    if (type === 'rep_treasury') return '<option value="">اختر الخزنة...</option>' + TREASURIES.map(x => `<option value="${x.id}">${x.name}</option>`).join('');
+    return '<option value="">— بدون طرف —</option>';
+  }
+  function addRow() {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>
+        <select name="account_id" class="form-select account-select" required>${accountOptionsHtml()}</select>
+        <input type="hidden" name="party_type" class="party-type" value="">
+      </td>
+      <td>
+        <select name="party_id" class="form-select party-select"><option value="">— بدون طرف —</option></select>
+        <div class="small text-muted mt-1 party-hint"></div>
+      </td>
+      <td><input type="number" step="0.0001" min="0" name="debit" class="form-control num debit-input" value="0.0000"></td>
+      <td><input type="number" step="0.0001" min="0" name="credit" class="form-control num credit-input" value="0.0000"></td>
+      <td><input type="text" name="line_note" class="form-control" maxlength="255"></td>
+      <td><button type="button" class="btn btn-sm btn-outline-danger remove-line">حذف</button></td>`;
+    document.getElementById('linesBody').appendChild(tr);
+    bindRow(tr);
+  }
+  function bindRow(tr) {
+    const acc = tr.querySelector('.account-select');
+    const party = tr.querySelector('.party-select');
+    const partyType = tr.querySelector('.party-type');
+    const hint = tr.querySelector('.party-hint');
+    const debit = tr.querySelector('.debit-input');
+    const credit = tr.querySelector('.credit-input');
+    acc.addEventListener('change', () => {
+      const code = acc.selectedOptions[0]?.dataset.code || '';
+      const rule = PARTY_RULES[code] || '';
+      partyType.value = rule;
+      party.innerHTML = partyOptions(rule);
+      party.disabled = !rule;
+      hint.textContent = rule ? 'هذا الحساب يتطلب اختيار طرف.' : 'هذا الحساب لا يتطلب طرفًا.';
+    });
+    debit.addEventListener('input', () => { if (Number(debit.value) > 0) credit.value = '0.0000'; recalc(); });
+    credit.addEventListener('input', () => { if (Number(credit.value) > 0) debit.value = '0.0000'; recalc(); });
+    tr.querySelector('.remove-line').addEventListener('click', () => { tr.remove(); recalc(); ensureOneRow(); });
+  }
+  function recalc() {
+    let d = 0, c = 0;
+    document.querySelectorAll('.debit-input').forEach(i => d += Number(i.value || 0));
+    document.querySelectorAll('.credit-input').forEach(i => c += Number(i.value || 0));
+    document.getElementById('totalDebit').textContent = d.toFixed(4);
+    document.getElementById('totalCredit').textContent = c.toFixed(4);
+    const st = document.getElementById('balanceState');
+    if (Math.abs(d - c) < 0.00005 && d > 0) { st.textContent = 'متوازن'; st.className = 'small text-success fw-bold'; }
+    else { st.textContent = 'غير متوازن'; st.className = 'small text-danger fw-bold'; }
+  }
+  function ensureOneRow(){ if (!document.querySelectorAll('#linesBody tr').length) addRow(); }
+  document.getElementById('addLineBtn').addEventListener('click', addRow);
+  addRow(); addRow();
+  recalc();
+</script>
+<%- include('../layout/footer') %>

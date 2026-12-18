@@ -10,7 +10,7 @@ router.get('/login', (req, res) => {
   if (req.session.user) return res.redirect('/dashboard');
   // رسائل الفلاش تُقرأ مرة واحدة في middleware العام (res.locals.messages)،
   // لذلك نعرضها من هناك بدل قراءتها مرة ثانية فترجع فارغة.
-  res.render('auth/login', { error: res.locals.messages.error });
+  res.render('auth/login', { error: res.locals.messages.error, changed: req.query.changed === '1' });
 });
 
 router.post('/login', loginRateLimit(), asyncHandler(async (req, res) => {

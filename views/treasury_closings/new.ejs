@@ -1,0 +1,81 @@
+<%- include('../layout/header') %>
+<div class="card-x" style="max-width:760px;">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1">الإقفال اليومي</h5>
+      <div class="text-muted small">إقفال خزنة اليوم مع تحديد القيمة الفعلية</div>
+    </div>
+    <a href="/treasury-closings" class="btn btn-outline-secondary">رجوع</a>
+  </div>
+
+  <form method="POST" action="/treasury-closings">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="date" value="<%= date %>">
+
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label">الخزنة</label>
+        <select name="treasury_id" class="form-select" required>
+          <option value="">اختر الخزنة...</option>
+          <% (formData.treasuries || []).forEach((t) => { %>
+            <option value="<%= t.id %>" <%= String(old.treasury_id||'')===String(t.id)?'selected':'' %>>
+              <%= t.name %> (<%= t.type === 'main' ? 'رئيسية' : 'مندوب' %>) - الرصيد: <%= Number(t.balance).toLocaleString('en-US',{maximumFractionDigits:2}) %>
+            </option>
+          <% }) %>
+        </select>
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label">التاريخ</label>
+        <input type="date" name="date" class="form-control" value="<%= date %>" required>
+      </div>
+
+      <% if (can('treasury.close') && formData.treasuries) { %>
+        <% const treasury = formData.treasuries.find(t => String(t.id) === String(old.treasury_id||'')) || formData.treasuries[0]; %>
+        <% if (treasury) { %>
+          <% if (treasury.type === 'rep') { %>
+            <div class="alert alert-info small mt-3 mb-0">
+              <strong>خزنة مندوب:</strong> يتطلب إقفالاً بموافقة تسوية يومية.<br>
+              <br>
+              <strong>التسوية:</strong> أدخل ID التسوية للمندوب لنفس التاريخ، وسيتم عرض(actual/variance) من التسوية دون إنشاء قيد جديد.<br>
+              <br>
+              <strong>القيمة الفعلية:</strong> إذا اختلفت عن المتوقع، أدخل المبلغ الفعلي (سيتم حساب الفرق).
+            </div>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label">معرف التسوية</label>
+                <input type="number" name="settlement_id" class="form-control" min="1" value="<%= old.settlement_id || '' %>">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">القيمة الفعلية</label>
+                <input type="number" name="actual_cash" class="form-control num" step="0.0001" min="0" value="<%= old.actual_cash || '' %>">
+              </div>
+            </div>
+          <% } else { %>
+            <div class="alert alert-info small mt-3 mb-0">
+              <strong>خزنة رئيسية:</strong> أدخل القيمة النقدية الفعلية Headcount المدقّق، وسيتم حساب الفرق (Variance) وإنشاء القيد المحاسبي إن لزم الأمر.
+            </div>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label">القيمة النقدية الفعلية</label>
+                <input type="number" name="actual_cash" class="form-control num" step="0.0001" min="0" value="<%= old.actual_cash || '' %>">
+              </div>
+            </div>
+          <% } %>
+        <% } %>
+      <% } %>
+    </div>
+
+    <div class="alert alert-light small mt-3 mb-0">
+      <strong>القواعد:</strong> 
+      - <span class="text-danger">الخزائن الرئيسية</span>: القيمة النقدية الفعلية مطلوبة، وسيتم Calc variance (5111/5112) إذا اختلفت عن المتوقع.<br>
+      - <span class="text-danger">الخزائن المندوبية</span>: تتطلب ID تسوية معتمدة لنفس التاريخ، ويعرض(actual/variance) من التسوية، ولا ينشأ قيد variance جديد من شاشة الإقفال.
+    </div>
+
+    <div class="mt-3 d-flex gap-2">
+      <button type="submit" class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> إقفال</button>
+      <a href="/treasury-closings" class="btn btn-outline-secondary">إلغاء</a>
+    </div>
+  </form>
+</div>
+<%- include('../layout/footer') %>

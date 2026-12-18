@@ -1,0 +1,62 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1">الإقفال اليومي الشامل</h5>
+      <div class="text-muted small">إقفال الخزائن وتقدير الرصيد لخ تاريخ محدد</div>
+    </div>
+    <% if (can('treasury.close')) { %>
+      <a href="/treasury-closings/new?date=<%= date %>" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> إقفال جديد</a>
+    <% } %>
+  </div>
+
+  <form method="GET" action="/treasury-closings" class="d-flex gap-2 mb-3">
+    <div class="input-group input-group-sm">
+      <input type="date" name="date" class="form-control" value="<%= date %>" required>
+      <button class="btn btn-outline-primary" type="submit">عرض</button>
+    </div>
+  </form>
+
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead><tr>
+        <th>الخزنة</th>
+        <th>النوع</th>
+        <th>تاريخ الإقفال</th>
+        <th>الرصيد الافتتاحي</th>
+        <th>المجموع المدفوع</th>
+        <th>المجموع المحصل</th>
+        <th>القيمة الفعلية</th>
+        <th>الفرق</th>
+        <th>الحالة</th>
+        <th></th>
+      </tr></thead>
+      <tbody>
+        <% if (!rows.length) { %>
+          <tr><td colspan="10" class="text-center text-muted py-4">لا توجد سجلات إقفال لهذا التاريخ</td></tr>
+        <% } %>
+        <% rows.forEach((r) => { %>
+          <tr>
+            <td class="num"><%= r.treasury_name %></td>
+            <td><%= r.treasury_type === 'main' ? 'رئيسية' : 'مندوب' %></td>
+            <td class="num"><%= String(r.closing_date).slice(0,10) %></td>
+            <td class="num"><%= Number(r.opening_balance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+            <td class="num"><%= Number(r.total_paid_out).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+            <td class="num"><%= Number(r.total_collected).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+            <td class="num"><%= r.actual_cash_amount !== null ? Number(r.actual_cash_amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) : '—' %></td>
+            <td class="num"><%= r.variance_amount !== null ? Number(r.variance_amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) : '—' %></td>
+            <td>
+              <span class="badge-status badge-<%= r.status === 'closed' ? 'matched' : 'pending' %>"><%= r.status === 'closed' ? 'مغلق' : 'Pending' %></span>
+            </td>
+            <td>
+              <% if (r.status === 'closed' && can('treasury.close')) { %>
+                <a class="btn btn-sm btn-outline-secondary" href="/treasury-closings/<%= r.id %>">عرض التفاصيل</a>
+              <% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

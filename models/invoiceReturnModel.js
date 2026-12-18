@@ -41,8 +41,22 @@ async function list({ repId = null, repIds = null } = {}, conn) {
   return rows;
 }
 
+/** جلب المرتاجعات حسب نطاق الصلاحية (FR-012): repIds=null = الكل (all)، repIds=mصفوفة = نطاق team/own */
+async function listByScope(repIds, conn) {
+  return list({ repIds }, conn);
+}
+
 async function findDetail(id, conn) {
   const [rows] = await db(conn).query(`${LIST_SQL} WHERE ir.id = ?`, [id]);
+  return rows[0] || null;
+}
+
+/** قفل صف المرتجع للتعديل أو الإلغاء داخل معاملة */
+async function findForUpdate(id, conn) {
+  const [rows] = await db(conn).query(
+    'SELECT * FROM invoice_returns WHERE id = ? FOR UPDATE',
+    [id]
+  );
   return rows[0] || null;
 }
 
@@ -61,17 +75,18 @@ async function items(returnId, conn) {
 async function insert(returnDoc, conn) {
   const {
     returnNo, invoiceId, visitId, repId, customerId, returnDate,
-    refundType, treasuryId, grandTotal, taxTotal = '0.0000', notes, userId, clientUuid,
+    refundType, treasuryId, grandTotal, taxTotal = '0.0000', status = 'draft',
+    notes, userId, clientUuid,
   } = returnDoc;
 
   const [result] = await db(conn).query(
     `INSERT INTO invoice_returns
        (return_no, invoice_id, visit_id, rep_id, customer_id, return_date,
         refund_type, treasury_id, grand_total, tax_total, status, client_uuid, notes, created_by)
-     VALUES (?,?,?,?,?,?,?,?,?,?,'draft',?,?,?)`,
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       returnNo, invoiceId, visitId || null, repId, customerId, returnDate,
-      refundType, treasuryId || null, grandTotal, taxTotal, clientUuid || null, notes || null, userId || null,
+      refundType, treasuryId || null, grandTotal, taxTotal, status, clientUuid || null, notes || null, userId || null,
     ]
   );
   return result.insertId;
@@ -79,6 +94,14 @@ async function insert(returnDoc, conn) {
 
 async function insertItem(item, conn) {
   const { returnId, invoiceItemId, itemId, qty, stockQty = qty, unitPrice, lineTotal, taxRate = '0.0000', taxTotal = '0.0000' } = item;
+  // منع تكرار سطر الفاتورة داخل نفس المرتجع ( FR-004 )
+  const [existing] = await db(conn).query(
+    'SELECT id FROM invoice_return_items WHERE invoice_return_id=? AND invoice_item_id=?',
+    [returnId, invoiceItemId]
+  );
+  if (existing.length) {
+    throw new Error('هذا الصنف مضاف بالفعل في هذا المرتجع');
+  }
   await db(conn).query(
     `INSERT INTO invoice_return_items
        (invoice_return_id, invoice_item_id, item_id, qty, unit_price, stock_qty, line_total, tax_rate, tax_total)

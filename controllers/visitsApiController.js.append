@@ -1,0 +1,15 @@
+// 1.12.3/2.2: حذف سطر المرتجع داخل زيارةouverte (فواتير المسودة فقط)
+exports.deleteReturnLine = async (req, res) => {
+  try {
+    const allowedRepIds = authorizationModel.allowedRepIdsForAny(req.authorization, ['visit.create','visit.schedule']);
+    const result = await invoiceReturnModel.deleteReturnLine({
+      returnId: Number(req.params.returnId),
+      lineId: Number(req.params.lineId),
+      repId: req.session.user.repId,
+      userId: req.session.user.id,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    error(res, err);
+  }
+};

@@ -1,0 +1,58 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-0">طلبات سداد الموردين</h5>
+      <div class="text-muted small">الحالة: ${req.query.status || 'جميع الحالات'}</div>
+    </div>
+    <% if (can('supplier_payment.request')) { %>
+      <a href="/supplier-payments/new" class="btn btn-brand px-3"><i class="fa-solid fa-plus ms-1"></i> طلب سداد جديد</a>
+    <% } %>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead><tr>
+        <th>رقم الطلب</th><th>المورد</th><th>التاريخ</th><th>المبلغ</th><th>الخزنة</th><th>الحالة</th><th>بواسطة</th><th></th>
+      </tr></thead>
+      <tbody>
+        <% if (!rows.length) { %><tr><td colspan="8" class="text-center text-muted py-4">لا توجد طلبات سداد</td></tr><% } %>
+        <% rows.forEach((r) => { %>
+          <tr>
+            <td class="num"><%= r.request_no %></td>
+            <td><%= r.supplier_name %></td>
+            <td class="num"><%= String(r.request_date).slice(0,10) %></td>
+            <td class="num fw-bold"><%= Number(r.amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+            <td><%= r.treasury_name %></td>
+            <td>
+              <span class="badge-status badge-<%= r.status %>"><%= r.status_labels[r.status] || r.status %></span>
+            </td>
+            <td class="small"><%= r.requested_by_name || '—' %></td>
+            <td>
+              <% if (r.status === 'draft' && can('supplier_payment.approve')) { %>
+                <form method="POST" action="/supplier-payments/<%= r.id %>/approve" onsubmit="return confirm('سيتم اعتماد هذا الطلب. هل تريد المتابعة؟');">
+                  <button type="submit" class="btn btn-sm btn-outline-primary">اعتماد</button>
+                </form>
+                <% } %>
+                <% if (r.status === 'pending_approval' && can('supplier_payment.approve')) { %>
+                <form method="POST" action="/supplier-payments/<%= r.id %>/approve" onsubmit="return confirm('سيتم اعتماد هذا الطلب. هل تريد المتابعة؟');">
+                  <button type="submit" class="btn btn-sm btn-outline-primary">اعتماد</button>
+                </form>
+                <% } %>
+                <% if (r.status === 'approved' && can('supplier_payment.execute')) { %>
+                <form method="POST" action="/supplier-payments/<%= r.id %>/execute" onsubmit="return confirm('سيتم تنفيذ سداد المورد. هل تريد المتابعة؟');">
+                  <button type="submit" class="btn btn-sm btn-outline-success">تنفيذ</button>
+                </form>
+                <% } %>
+                <% if (r.status === 'approved' && can('supplier_payment.approve') && r.approved_by && r.approved_by != req.session.user.id) { %>
+                <form method="POST" action="/supplier-payments/<%= r.id %>/reject" onsubmit="return confirm('سيتم رفض هذا الطلب. هل تريد المتابعة؟');">
+                  <button type="submit" class="btn btn-sm btn-outline-danger">رفض</button>
+                </form>
+                <% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('../layout/footer') %>

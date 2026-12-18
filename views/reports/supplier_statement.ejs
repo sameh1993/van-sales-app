@@ -1,0 +1,74 @@
+<%- include('../layout/header') %><%
+  const activeType = 'supplier_statement';
+%>
+<div class="card-x">
+  <h5 class="mb-3">كشف حساب المورد</h5>
+  <% if (error) { %>
+    <div class="alert alert-danger small"><%= error %></div>
+  <% } %>
+  <% if (success) { %>
+    <div class="alert alert-success small"><%= success %></div>
+  <% } %>
+
+  <form method="GET" action="/reports/supplier-statement/<%= supplierId ?>" class="row g-3 mb-3">
+    <input type="hidden" name="supplierId" value="<%= supplierId %>">
+    <div class="col-md-3">
+      <label class="form-label">من تاريخ</label>
+      <input type="date" name="from" value="<%= from || '' %>" class="form-control">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">إلى تاريخ</label>
+      <input type="date" name="to" value="<%= to || '' %>" class="form-control">
+    </div>
+    <div class="col-md-2">
+      <label class="form-label">المندوب</label>
+      <select name="repId" class="form-select">
+        <option value="">جميع المندوبين</option>
+        <% (repOptions || []).forEach((r) => { %><option value="<%= r.id %>" <%= (rId||'')===String(r.id)?'selected':'' %>><%= r.name %></option><% }) %>
+      </select>
+    </div>
+    <div class="col-md-2">
+      <button class="btn btn-brand w-100">عرض التقرير</button>
+    </div>
+  </form>
+
+  <% if (rows && rows.length) { %>
+  <div class="table-responsive">
+    <table class="table table-x table-hover mb-0">
+      <thead><tr>
+        <th>رقم القيد</th>
+        <th>التاريخ</th>
+        <th>الوصف</th>
+        <th>الحساب</th>
+        <th>مدين</th>
+        <th>دائن</th>
+        <th>الرصيد</th>
+        <th>المورد</th>
+      </tr></thead>
+      <tbody>
+        <% rows.forEach((r) => { %>
+        <tr>
+          <td><%= r.entry_no %></td>
+          <td><%= r.entry_date %></td>
+          <td><%= r.description %></td>
+          <td><%= r.account_code %> - <%= r.account_name %></td>
+          <td class="num"><%= Number(r.debit).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+          <td class="num"><%= Number(r.credit).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+          <td class="num"><%= Number(r.balance || 0).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+          <td><%= r.supplier_name || '-' %></td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mt-3 small">
+    <strong>إجمالي المدين:</strong> <%= Number(rows.reduce((sum,r)=>sum+r.debit,0)).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %><br>
+    <strong>إجمالي الدائن:</strong> <%= Number(rows.reduce((sum,r)=>sum+r.credit,0)).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %><br>
+    <strong>الرصيد النهائي:</strong> <%= Number(rows.reduce((sum,r)=>sum-(r.debit-r.credit),0)).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %>
+  </div>
+  <% } else { %>
+  <div class="alert alert-info small">لا توجد قيود للفترة specified.</div>
+  <% } %>
+</div>
+<%- include('../layout/footer') %>

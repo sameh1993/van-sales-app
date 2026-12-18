@@ -55,7 +55,7 @@ async function editForm(req, res) {
 }
 
 async function update(req, res) {
-  const { name, phone, username, is_active, supervisor_id: supervisorId } = req.body;
+  const { name, phone, username, is_active, supervisor_id: supervisorId, new_password } = req.body;
   if (Number(req.params.id) === Number(req.session.user.id) && !is_active) {
     req.flash('error', 'لا يمكنك إيقاف حسابك الحالي');
     return res.redirect('/users/' + req.params.id + '/edit');
@@ -64,15 +64,55 @@ async function update(req, res) {
     id:req.params.id,name,phone,username,isActive:Boolean(is_active),
     assignments:assignmentsFromBody(req.body), supervisorId, actorId:req.session.user.id,
   });
+  // تعيين كلمة مرور جديدة للأدمن (اختياري: لو فاضي تفضل الكلمة القديمة)
+  if (new_password && new_password.trim()) {
+    await userModel.setPasswordByAdmin({
+      targetUserId: req.params.id,
+      newPassword: new_password,
+      actorId: req.session.user.id,
+    });
+  }
 
   req.flash('success', 'تم التحديث بنجاح');
   res.redirect('/users');
 }
 
-async function changePassword(req, res) {
+/** عرض نموذج تغيير كلمة المرور للمستخدم نفسه */
+async function selfChangePasswordForm(req, res) {
+  res.render('users/change-password', {
+    pageTitle: 'تغيير كلمة المرور',
+    active: 'users',
+  });
+}
+
+/** تغيير كلمة مرور المستخدم نفسه (مع التحقق من كلمة المرور الحالية) */
+async function selfChangePassword(req, res) {
+  const { current_password, new_password, confirm_password } = req.body;
+  const userId = req.session.user.id;
   try {
-    await userModel.changePassword({ id: req.params.id, password: req.body.password, actorId: req.session.user.id });
-    req.flash('success', 'تم تغيير كلمة المرور');
+    if (new_password !== confirm_password) {
+      throw new Error('كلمة المرور الجديدة وتأكيدها غير متطابقين');
+    }
+    await userModel.changePassword({
+      id: userId,
+      currentPassword: current_password,
+      newPassword: new_password,
+      actorId: userId,
+    });
+    req.session.destroy(() => res.redirect('/login?changed=1'));
+  } catch (err) { req.flash('error', safeMessage(err)); res.redirect('/users/change-password'); }
+}
+
+/** تعيين كلمة مرور لأي مستخدم من الأدمن (الحقل اختياري) */
+async function setPasswordByAdmin(req, res) {
+  const { new_password } = req.body;
+  try {
+    await userModel.setPasswordByAdmin({
+      targetUserId: req.params.id,
+      newPassword: new_password,
+      actorId: req.session.user.id,
+    });
+    req.flash('success', 'تم تعيين كلمة المرور للمستخدم بنجاح');
   } catch (err) { req.flash('error', safeMessage(err)); }
   res.redirect('/users/' + req.params.id + '/edit');
 }
@@ -92,4 +132,4 @@ function assignmentsFromBody(body) {
   return raw.map((roleId) => ({ roleId:Number(roleId), scope:body[`scope_${roleId}`] || 'own' }));
 }
 
-module.exports = { index, newForm, create, editForm, update, changePassword, deactivate };
+module.exports = { index, newForm, create, editForm, update, deactivate, selfChangePasswordForm, selfChangePassword, setPasswordByAdmin };

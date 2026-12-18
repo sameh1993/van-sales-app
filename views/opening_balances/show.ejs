@@ -1,0 +1,98 @@
+﻿<%- include('../layout/header') %>
+<div class="card-x" style="max-width:1200px;">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1">دفعة أرصدة افتتاحية <span class="num"><%= batch.batch_no %></span></h5>
+      <div class="text-muted small">تاريخ الأرصدة: <span class="num"><%= String(batch.opening_date).slice(0,10) %></span></div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a href="/opening-balances" class="btn btn-outline-secondary">رجوع</a>
+      <% if (batch.status === 'draft' && can('opening_balance.manage')) { %>
+        <form method="POST" action="/opening-balances/<%= batch.id %>/post" onsubmit="return confirm('سيتم ترحيل قيد افتتاحي نهائي. لا يمكن تعديل القيد بعد الترحيل. هل تريد المتابعة؟');">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-brand px-4"><i class="fa-solid fa-check-double ms-1"></i> اعتماد وترحيل</button>
+        </form>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-3">
+    <div class="col-md-3">
+      <div class="border rounded p-3 bg-light">
+        <div class="text-muted small">الحالة</div>
+        <% const labels = {draft:'مسودة', posted:'مرحّل', cancelled:'ملغي'}; %>
+        <div class="fw-bold"><span class="badge-status badge-<%= batch.status === 'posted' ? 'matched' : (batch.status === 'cancelled' ? 'rejected' : 'pending') %>"><%= labels[batch.status] || batch.status %></span></div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="border rounded p-3 bg-light">
+        <div class="text-muted small">إجمالي مدين</div>
+        <div class="fw-bold num"><%= Number(batch.total_debit).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="border rounded p-3 bg-light">
+        <div class="text-muted small">إجمالي دائن</div>
+        <div class="fw-bold num"><%= Number(batch.total_credit).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="border rounded p-3 bg-light">
+        <div class="text-muted small">رقم القيد</div>
+        <div class="fw-bold num"><%= batch.journal_entry_no || '—' %></div>
+      </div>
+    </div>
+  </div>
+
+  <% if (batch.notes) { %>
+    <div class="alert alert-secondary py-2"><strong>ملاحظات:</strong> <%= batch.notes %></div>
+  <% } %>
+
+  <div class="table-responsive">
+    <table class="table table-x mb-0">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>الحساب</th>
+          <th>الطرف</th>
+          <th>مدين</th>
+          <th>دائن</th>
+          <th>ملاحظة</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!lines.length) { %>
+          <tr><td colspan="6" class="text-center text-muted py-4">لا توجد سطور</td></tr>
+        <% } %>
+        <% lines.forEach((l, idx) => { %>
+          <tr>
+            <td class="num"><%= idx + 1 %></td>
+            <td><span class="num"><%= l.account_code %></span> - <%= l.account_name %></td>
+            <td>
+              <% if (l.party_name) { %>
+                <span class="badge bg-light text-dark border"><%= l.party_type === 'customer' ? 'عميل' : (l.party_type === 'supplier' ? 'مورد' : 'خزنة') %></span>
+                <%= l.party_name %>
+              <% } else { %>
+                <span class="text-muted">—</span>
+              <% } %>
+            </td>
+            <td class="num"><%= Number(l.debit).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+            <td class="num"><%= Number(l.credit).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %></td>
+            <td class="small"><%= l.line_note || '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mt-3 small text-muted">
+    <span>أنشأها: <%= batch.created_by_name || '—' %></span>
+    <% if (batch.posted_by_name) { %>
+      <span class="me-3">| اعتمدها: <%= batch.posted_by_name %></span>
+    <% } %>
+    <% if (batch.posted_at) { %>
+      <span class="me-3">| تاريخ الترحيل: <span class="num"><%= String(batch.posted_at).slice(0,19).replace('T',' ') %></span></span>
+    <% } %>
+  </div>
+</div>
+<%- include('../layout/footer') %>

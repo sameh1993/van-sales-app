@@ -1,129 +1,257 @@
+---
+description: "قائمة مهام تنفيذ Phase 4: خطوط السير والتوزيع وربط المديونية بالمندوب البائع"
+---
+
 # Tasks: خطوط السير وخطوط التوزيع الأسبوعية وربط المديونية بالمندوب البائع
 
-**Input**: Design documents from `specs/006-routes-distribution/`
-**Prerequisites**: [plan.md](file:///d:/task/van-sales-app/specs/006-routes-distribution/plan.md), [spec.md](file:///d:/task/van-sales-app/specs/006-routes-distribution/spec.md), [research.md](file:///d:/task/van-sales-app/specs/006-routes-distribution/research.md), [data-model.md](file:///d:/task/van-sales-app/specs/006-routes-distribution/data-model.md), [contracts/ssr-and-api.md](file:///d:/task/van-sales-app/specs/006-routes-distribution/contracts/ssr-and-api.md), [quickstart.md](file:///d:/task/van-sales-app/specs/006-routes-distribution/quickstart.md)
+**Input**: Design documents from `/specs/006-routes-distribution/`
 
-**Organization**: المهام مقسمة حسب قصص المستخدم (P1 ثم P2 ثم P3). كل قصة لها مهمة فحص مستقلة في نهايتها. التنفيذ موجود بالفعل في الكود base (انظر `database/migrations/2026-12-14_phase4_routes.js`, `models/routeModel.js`, `models/collectionModel.js`, `models/userModel.js`, `models/visitModel.js`, `controllers/routesController.js`, `routes/routesAdmin.js`, `views/routes/*`) والمهام أدناه توثق اكتماله وتُجرى فحوصات التحقق.
+**Prerequisites**: `plan.md` (required), `spec.md` (required for user stories), `research.md`, `data-model.md`, `contracts/ssr-and-api.md`, `quickstart.md`
 
----
+**Tests**: لم تطلب المواصفة إطار اختبار جديدًا، لذلك لا تُضاف اختبارات وحدات أو حزم جديدة. تُنفَّذ مهام التحقق عبر سكربتات المشروع القائمة وفحوص SQL/HTTP على قاعدة اختبار مستقلة.
 
-## Phase 0: التحقق من خط الأساس والبنية
+**Organization**: المهام مجمّعة حسب قصص المستخدم في `spec.md` لتكون كل قصة قابلة للتنفيذ والتحقق بشكل مستقل.
 
-**الغرض**: التأكد من سلامة المعمارية وتطابق المخطط قبل الإقرار باستكمال القصة.
+## Format: `[ID] [P?] [Story] Description`
 
-- [X] T001 التحقق من تمرير فحص المعمارية (`routes → services → models`) عبر `scripts/check-architecture.js` — نجح (صفر SQL خارج `models/`)
-- [X] T002 التحقق من وجود جداول `routes`, `route_assignments`, `distribution_routes`, `distribution_route_customers` وعمود `customers.route_id` في `database/schema.sql` — موجودة
-- [X] T003 التحقق من وجود الترحيل idempotent `database/migrations/2026-12-14_phase4_routes.js` مع حماية الإنتاج — موجود
+- **[P]**: يمكن تنفيذها بالتوازي (ملفات مختلفة، بلا اعتماد على مهمة غير مكتملة)
+- **[Story]**: قصة المستخدم التي تنتمي إليها المهمة (`US1`–`US5`)
+- كل مهمة تتضمن مسار ملف محددًا وخطوات قابلة للتنفيذ
 
----
+## Path Conventions
 
-## Phase 1: User Story 1 - إدارة خطوط السير وربط العملاء بها (Priority: P1) 🎯 MVP
-
-**الهدف**: مدير المبيعات (الكل) أو المشرف (فريقه) يدير خطوط السير: إنشاء بكود واسم ومندوب واحد، تعديل، ربط العملاء بالخط. كود الخط = كود مخزن المندوب = كود خزنته، فريد، يُولَّد تلقائيًا عند تركه فارغًا، يُقفل بعد أول حركة. علاقة 1:1 بين الخط والمندوب، والعميل لخط واحد فقط.
-
-**الاختبار المستقل**: إنشاء خط جديد بدون كود والتحقق من توليد كود موحد للخط والمخزن والخزنة، محاولة تكرار الكود أو إسناد مندوب له خط آخر (يُرفض)، إضافة حركة مخزنية ومحاولة تغيير الكود (يُرفض بعد أول حركة).
-
-**التحقق من نطاق الوصول**: مشرف يرى يعدّل خطوط مناديبه فقط، ويُرفض الوصول لخط خارج فريقه من الخادم.
-
-- [X] T101 [P] [US1] مسار `/routes` و`/routes/new` و`/routes/:id/edit` في `routes/routesAdmin.js` مع `requireLogin + can('visit.schedule')` — منفذ
-- [X] T102 [P] [US1] `controllers/routesController.js` (index, newForm, create, editForm, update) مع فحص الصلاحية والنطاق — منفذ
-- [X] T103 [P] [US1] `models/routeModel.js`: `create` يولد كودًا فريدًا تلقائيًا (`generateRouteCode`)، يتحقق من unicorn عبر `routes`/`warehouses`/`treasuries`، يُنشئ الخط + تعيين مفتوح + يربط عملاء المندوب — منفذ
-- [X] T104 [P] [US1] `models/routeModel.js`: `update` يمنع تعديل الكود بعد وجود حركات (`hasMovements`)، ويحدث `routes`+`warehouses`+`treasuries` معًا قبل أول حركة — منفذ
-- [X] T105 [P] [US1] علاقة 1:1: رفض إنشاء خط ثانٍ لنفس المندوب (`SELECT id FROM routes WHERE rep_id=?`)، وإلغاء تعيين الخط السابق عند الإسناد — منفذ
-- [X] T106 [P] [US1] النطاق في الاستعلامات: `scopeWhere(allowedRepIds)` يُطبّق داخل موديل المسار، لا في الواجهة فقط — منفذ
-- [X] T107 [P] [US1] عرض `views/routes/index.ejs` و`views/routes/form.ejs` عربي RTL، حقل الكود للقراءة فقط بعد القفل، أزرار تعديل/مديونية حسب الصلاحية — منفذ
-- [X] T108 [P] [US1] شريط جانبي `views/layout/header.ejs`: روابط خطوط السير وخطوط التوزيع حسب `visit.schedule`/`collection.review` — منفذ
-- [X] T109 [P] [US1] `models/lookupModel.js`: قائمة `activeRoutes` لنموذج العميل في `routes/simpleModules.js` (الحقل `route_id`) — منفذ
-- [X] T110 [US1] فحص قصة المستخدم 1: تشغيل `scripts/check-pages.js` على `/routes`, `/routes/new`, `/routes/1/edit`, `/routes/1/debt` والتحقق من `dir="rtl"` و`lang="ar"` وعدم وجود نصوص إنجليزية ظاهرة وأخطاء 500 — جاهز للتشغيل على قاعدة اختبار
-
-**Checkpoint**: قصة المستخدم 1 مكتملة وقابلة للاختبار بشكل مستقل.
+- **Web app**: خادم MVC في جذر المشروع (`models/`, `controllers/`, `routes/`, `views/`, `database/`, `scripts/`) + تطبيق المبيعات في `frontend/`.
+- لا تُضاف مجلدات أو طبقات جديدة؛ جميع المسارات أدناه قائمة أو مذكورة صراحة في `plan.md`.
 
 ---
 
-## Phase 2: User Story 2 - تغيير مندوب خط السير مع بقاء المديونية باسم المندوب البائع (Priority: P1)
+## Phase 1: Setup (Shared Infrastructure)
 
-**الهدف**: نقل خط سير من مندوب لآخر مع ثبات الكود والأصول، نقل المخزن والخزنة للمندوب الجديد، تسليم المندوب القديم أصول المندوب الجديد النظيفة، تسجيل تاريخ التعيينات، وعدم المساس بـ `invoices.rep_id` القديم.
+**Purpose**: تجهيز المخطط والترحيل والروابط المشتركة قبل بدء قصص المستخدم.
 
-- [X] T201 [P] [US2] `models/routeModel.js`: `update` عند تغيير `rep_id` ينفّذ `swapRepAssets` (نقل المخزن والخزنة مع الحفاظ على الأكواد)، يغلق تعيين المندوب القديم ويفتح تعيينًا جديدًا للمندوب الجديد، ويُفرّغ خط المندوب القديم إذا كان له خط آخر — منفذ
-- [X] T202 [P] [US2] رفض تغيير المندوب بالكامل إذا كانت أصول المندوب الجديد عليها حركات (`hasMovements` على warehouse/treasury الجديد) مع رسالة عربية ولمُغيّر جزئي — منفذ
-- [X] T203 [P] [US2] عدم لمس `invoices.rep_id` / `invoice_returns.rep_id` / `customer_receipts.rep_id` عند تغيير مندوب الخط — ملاحظة مقصودة في الكود
-- [X] T204 [P] [US2] `models/routeModel.js`: `listAssignments` يُرجع تاريخ التعيينات (من، إلى، المندوب) للعرض في `/routes/:id/debt` — منفذ
-- [X] T205 [P] [US2] عرض `views/routes/debt.ejs`: تاريخ التعيينات + فواتير المندوب السابقين المستحقة للتحصيل المكتبي — منفذ
-- [X] T206 [US2] فحص قصة المستخدم 2: إنشاء فاتورة آجلة للمندوب الأول على الخط، تغيير المندوب، التحقق من ثبات `invoices.rep_id` وثبات الكود ونقل الأصول، ثم محاولة تغيير إلى مندوب أصوله متحركة (يُرفض) — جاهز للتشغيل على قاعدة اختبار
-
-**Checkpoint**: قصة المستخدم 2 مكتملة وقابلة للاختبار بشكل مستقل.
+- [ ] T001 مراجعة `specs/006-routes-distribution/spec.md` و`plan.md` و`data-model.md` و`contracts/ssr-and-api.md` وتثبيت نطاق الملفات المسموح بها قبل أي تعديل.
+- [ ] T002 تحديث `database/schema.sql` بإضافة `routes`, `route_assignments`, `distribution_routes`, `distribution_route_customers` وعمود `customers.route_id` مع المفاتيح الأجنبية والفهارس (`data-model.md`: `routes.id`, `routes.code`, `routes.name`, `routes.rep_id`, `routes.is_active`, `routes.created_at`, `routes.updated_at`, `route_assignments.id`, `route_assignments.route_id`, `route_assignments.rep_id`, `route_assignments.from_date`, `route_assignments.to_date`, `route_assignments.created_by`, `route_assignments.created_at`, `distribution_routes.id`, `distribution_routes.route_id`, `distribution_routes.code`, `distribution_routes.name`, `distribution_routes.weekday`, `distribution_routes.is_active`, `distribution_routes.created_at`, `distribution_routes.updated_at`, `distribution_route_customers.id`, `distribution_route_customers.distribution_route_id`, `distribution_route_customers.customer_id`, `distribution_route_customers.sort_order`, `distribution_route_customers.created_at`, `customers.route_id`).
+- [ ] T003 إنشاء/تحديث `database/migrations/2026-12-14_phase4_routes.js` بالجزء الهيكلي Idempotent فقط: فحص `information_schema` قبل إنشاء الجداول/العمود/الفهارس/المفاتيح، وحماية قاعدة `van_sales_system` بـ `ALLOW_PRODUCTION_MIGRATION=1` (`data-model.md`: الجداول الأربعة و`customers.route_id`).
+- [ ] T004 [P] إضافة روابط «خطوط السير» و«خطوط التوزيع» في `views/layout/header.ejs` مع إظهارها حسب الصلاحيات `visit.schedule` و`collection.review` وعدم كسر تخطيط RTL.
+- [ ] T005 [P] إضافة/توسيع مفاتيح ترجمة أسماء الأيام والحالات العربية في `lib/labels.js` بما يخدم خطوط التوزيع وشاشة المديونية دون نصوص إنجليزية ظاهرة.
 
 ---
 
-## Phase 3: User Story 3 - تحصيل المديونية: المندوب الحالي والمحاسب للمندوب السابق (Priority: P1)
+## Phase 2: Foundational (Blocking Prerequisites)
 
-**الهدف**: المندوب يرى ويحصّل فقط فواتيره (`invoices.rep_id` = هو). المحاسب يرى شاشة تحصيل مكتبي `/routes/:id/dedf` للفواتير الآجلة النشطة للمناديب السابقين على الخط فقط، يسجل سند قبض باسم المندوب القديم في الخزنة الرئيسية بقيد متوازن، ومحمي من التكرار بـ `client_uuid`.
+**Purpose**: طبقة النطاق والصلاحيات والتحقق المشترك التي تحتاجها كل القصص.
 
-- [X] T301 [P] [US3] `models/collectionModel.js`: `collectOfficeDebt` يُنشئ `customer_receipts` (`status='posted'`) منسوبًا لـ `invoice.rep_id` (المندوب القديم)، خزنة رئيسية (`findMain`)، تخصيص في `receipt_allocations`, تحديث `paid_amount`/`remaining_amount`/`payment_status`, خصم من `customers.balance`, حركة خزنة `collection` للخزنة الرئيسية، قيد محاسبي متوازن (مدين 1101 / دائن 1103) — كلها في معاملة واحدة — منفذ
-- [X] T302 [P] [US3] حماية من التكرار: فحص `client_uuid` عبر `customer_receipts` وإعادة نفس النتيجة دون سند أو قيد أو حركة خزنة جديدة — منفذ
-- [X] T303 [P] [US3] رفض المبالغ الصفرية/السالبة/الأكبر من المتبقي، وفواتير الكاش/المسددة/الملغاة، وفاتورة المندوب الحالي أو غير المرتبطة بالخط — منفذ
-- [X] T304 [P] [US3] النطاق: `allowedRepIds` يُرفض cualquier فاتورة خارج النطاق أو للمندوب الحالي — منفذ
-- [X] T305 [P] [US3] `controllers/routesController.js`: `debtIndex` (عرض) و`debtCollect` (تنفيذ) مع `can('collection.review')` وفحص النطاق — منفذ
-- [X] T306 [P] [US3] عرض `views/routes/debt.ejs`: جدول الفواتير المستحقة للمناديب السابقين مع سجل التعيينات، واستبعاد فواتير المندوب الحالي — منفذ
-- [X] T307 [US3] فحص قصة المستخدم 3: تحصيل مكتبي لفاتورة مندوب سابق والتحقق من اسم السند وإيداع الخزنة الرئيسية وتحديث الفاتورة والقيد المتوازن وإعادة الإرسال misma `client_uuid` (لا تكرار) — جاهز للتشغيل على قاعدة اختبار
+**⚠️ CRITICAL**: لا تبدأ أي قصة مستخدم قبل إكمال هذه المرحلة.
 
-**Checkpoint**: قصة المستخدم 3 مكتملة وقابلة للاختبار بشكل مستقل.
+- [ ] T006 تنفيذ الدوال الأساسية في `models/routeModel.js`: `normalizeCode`, `normalizeName`, `parseWeekday`, `scopeWhere`, `codeUsed`, `assertCodeAvailable`, `warehouseHasMovements`, `treasuryHasMovements`, `hasMovements`, `findById`, `list`, `repOptions`, `customerOptions` مع استعلامات معاملات و`db(conn)` فقط (`data-model.md`: `routes.code`, `routes.name`, `routes.rep_id`, `routes.is_active`, `warehouses.code`, `treasuries.code`, `customers.route_id`).
+- [ ] T007 ربط مسارات `routes/routesAdmin.js` و`controllers/routesController.js` بالصلاحيات: `requireLogin` + `can('visit.schedule')` لإدارة الخطوط والتوزيع، `can('collection.review')` للمديونية والتحصيل المكتبي، و`canAny('visit.schedule','collection.review')` لقائمة الخطوط، مع تأكيد تسجيل `routes/routesAdmin.js` في `server.js` (`contracts/ssr-and-api.md` القسم 2 و3).
+- [ ] T008 تنفيذ دوال النطاق في `controllers/routesController.js`: `scopedRepIds`, `resolveRouteId`, `routeInScope` وتمرير `allowedRepIds` إلى كل دوال الموديل، ورفض أي خط خارج النطاق برسالة عربية قبل أي كتابة.
+- [ ] T009 تحديث `models/userModel.js` لإنشاء خط السير تلقائيًا للمندوب الجديد بنفس كود المخزن والخزنة، وإنشاء تعيين مفتوح، ومزامنة العملاء، مع الحفاظ على المعاملة القائمة (`data-model.md`: `routes.code`, `routes.rep_id`, `route_assignments.route_id`, `route_assignments.rep_id`, `reps.warehouse_id`, `treasuries.rep_id`).
 
----
-
-## Phase 4: User Story 4 - خطوط التوزيع الأسبوعية وجدول عملاء اليوم (Priority: P2)
-
-**الهدف**: إنشاء خطوط توزيع لكل خط سير (كود، اسم، يوم أسبوع)، إضافة عملاء من نفس الخط بترتيب، منع العميل من خط آخر أو تكرار داخل نفس خط التوزيع، اشتقاق جدول عملاء اليوم من خطوط التوزيع النشطة المطابقة ليوم الأسبوع.
-
-- [X] T401 [P] [US4] `routes/routesAdmin.js`: مسارات `/distribution-routes*` مع `requireLogin + can('visit.schedule')` — منفذ
-- [X] T402 [P] [US4] `controllers/routesController.js`: `distributionIndex`, `distributionNewForm`, `distributionCreate`, `distributionEditForm`, `distributionUpdate` — منفذ
-- [X] T403 [P] [US4] `models/routeModel.js`: `saveDistributionRoute` يتحقق من تبعية العملاء لخط السير، يمنع تكرار الكود داخل نفس الخط (`uq_distribution_route_code`)، يمنع تكرار العميل داخل نفس خط التوزيع (`uq_distribution_route_customer`)، يستبدل قائمة العملاء داخل معاملة — منفذ
-- [X] T404 [P] [US4] `models/routeModel.js`: `listDistributionRoutes`, `getDistributionRoute`, `listDistributionRouteCustomers` مع نطاق `allowedRepIds` — منفذ
-- [X] T405 [P] [US4] `models/visitModel.js`: `resolveVisitType(customerId)` يشتق `scheduled`/`unscheduled` من خطوط التوزيع النشطة ليوم الأسبوع الحالي — منفذ
-- [X] T406 [P] [US4] عرض `views/routes/distribution-index.ejs` و`views/routes/distribution-form.ejs` عربي RTL، فلتر الخط، اختيار العملاء بالترتيب — منفذ
-- [X] T407 [US4] فحص قصة المستخدم 4: إنشاء خط توزيع ليوم وإضافة عملاء من نفس الخط، رفض عميل من خط آخر، السماح للعميل نفسه في خط توزيع آخر يوم مختلف، رفض كود مكرر داخل نفس الخط — جاهز للتشغيل على قاعدة اختبار
-
-**Checkpoint**: قصة المستخدم 4 مكتملة وقابلة للاختبار بشكل مستقل.
+**Checkpoint**: المخطط والترحيل الهيكلي والنطاق والصلاحيات جاهزة لبدء القصص.
 
 ---
 
-## Phase 5: User Story 5 - ترحيل البيانات الحالية بأمان وقابلية للتكرار (Priority: P3)
+## Phase 3: User Story 1 - إدارة خطوط السير وربط العملاء بها (Priority: P1) 🎯 MVP
 
-**الهدف**: ترحيل Idempoten للمنادب والعملاء الحاليين: إنشاء خط سير لكل مندوب بكود موحد مع مخزنه وخزنته، ربط العملاء بخط مندوبهم، مزامنة `default_rep_id`، تسجيل التعيينات، بدون تكرار عند إعادة التشغيل، بدون إعادة تسمية أصل متحرك.
+**Goal**: إنشاء/عرض/تعديل خطوط السير بكود موحد وفريد، وربط مندوب واحد وخط واحد للعميل، مع قفل الكود بعد أول حركة.
 
-- [X] T501 [P] [US5] `database/migrations/2026-12-14_phase4_routes.js`: إنشاء الجداول والأعمدة والفهارس والمفاتيح بعد فحص `information_schema` — منفذ
-- [X] T502 [P] [US5] لكل مندوب حالي: إنشاء/إيجاد خط بكود (تفضيل كود المخزن ثم الخزنة ثم `RT-....`)، مزامنة كود المخزن/الخزنة فقط إن لم تكن عليهما حركات ولم يتعارض، إنشاء تعيين مفتوح — منفذ
-- [X] T503 [P] [US5] ربط العملاء ذوي `default_rep_id` بخط مندوبهم عندما يكون `route_id` فارغًا/صفرًا، ثم تمرير أخير لبقية العملاء — منفذ
-- [X] T504 [P] [US5] idempotency: تشغيل الترحيل مرتين لا ينشئ خطوطًا أو تعيينات أو روابط عملاء مكررة — منفذ (يُ tested عبر quickstart)
-- [X] T505 [P] [US5] حماية الإنتاج: يرفض التشغيل على `van_sales_system` بدون `ALLOW_PRODUCTION_MIGRATION=1` — منفذ
-- [X] T506 [US5] فحص قصة المستخدم 5: تشغيل الترحيل على قاعدة اختبار فيها مناديب وعملاء قائمون، ثم再次 والتحقق من عدم تكرار — جاهز للتشغيل على قاعدة اختبار
+**Independent Test**: إنشاء خط بدون كود والتحقق من توليد كود موحد في `routes` و`warehouses` و`treasuries`، ثم محاولة تكرار الكود أو إسناد مندوب له خط آخر، ثم إضافة حركة ومحاولة تعديل الكود.
 
-**Checkpoint**: قصة المستخدم 5 مكتملة وقابلة للاختبار بشكل مستقل.
+### Implementation for User Story 1
 
----
+- [ ] T010 [US1] تنفيذ `routeModel.create` في `models/routeModel.js`: توليد الكود عند فراغه، فحص تفرده عبر الجداول الثلاثة، منع تكرار المندوب، إنشاء `routes` و`route_assignments`، وربط عملاء المندوب غير المرتبطين داخل معاملة واحدة (`data-model.md`: `routes.code`, `routes.name`, `routes.rep_id`, `route_assignments.route_id`, `route_assignments.rep_id`, `route_assignments.from_date`, `route_assignments.to_date`, `customers.route_id`).
+- [ ] T011 [US1] تنفيذ `routeModel.update` في `models/routeModel.js` لتعديل الاسم والكود قبل أول حركة فقط: فحص حركات `warehouse_transactions` و`treasury_transactions`، وتحديث `routes` و`warehouses` و`treasuries` معًا أو رفض الكل عند التعارض (`data-model.md`: `routes.code`, `warehouses.code`, `treasuries.code`).
+- [ ] T012 [US1] تنفيذ `routesController.index`, `newForm`, `create`, `editForm`, `update` في `controllers/routesController.js` مع عرض الأخطاء العربية في نفس النموذج والقيم القديمة، وإعادة التوجيه مع flash نجاح عند النجاح.
+- [ ] T013 [US1] إنشاء/تحديث `views/routes/index.ejs` و`views/routes/form.ejs` كواجهة عربية RTL متجاوبة: قائمة الخطوط مع المندوب الحالي وأكواد المخزن/الخزنة، ونموذج إنشاء/تعديل مع تعطيل حقل الكود عند `codeLocked` ورسالة توضيحية عربية.
+- [ ] T014 [US1] ربط خيارات المناديب النشطين داخل النطاق فقط في `models/routeModel.js` و`controllers/routesController.js`، ورفض إرسال `rep_id` خارج النطاق أو لمندوب غير نشط برسالة عربية.
+- [ ] T015 [US1] التحقق العملي من US1 على قاعدة الاختبار: كود تلقائي/فريد، منع التكرار، منع أكثر من خط للمندوب، تحديث الكود قبل الحركة، ورفضه بعد الحركة، وعدم ظهور خطوط خارج نطاق المشرف.
 
-## Phase 6: الفحص النهائي للجودة و RTL / موبايل
-
-- [X] T601 [جميع] `npm test` (=`check-architecture.js`) ينجح — مؤكد
-- [X] T602 [جميع] `scripts/check-pages.js` يشمل `/routes`, `/routes/new`, `/routes/1/edit`, `/routes/1/debt`, `/distribution-routes`, `/distribution-routes/new` — مؤكد
-- [X] T603 [جميع] جميع شاشات `views/routes/*` عربية RTL (`dir="rtl"`, `lang="ar"`)، رسائل وأزرار عربية، متجاوبة للموبايل — مؤكد (يُتحقق عبر `check-pages.js` على قاعدة اختبار)
-- [X] T604 [جميع] لا حزم جديدة مضافة، لا طبقة `repositories/`, كل SQL في `models/` فقط — مؤكد
+**Checkpoint**: US1 جاهزة وقابلة للاختبار مستقلة قبل الانتقال إلى تغيير المندوب.
 
 ---
 
-## ملخص الملفات المنفذة (لا توجد ملفات جديدة مطلوبة لهذه القصة)
+## Phase 4: User Story 2 - تغيير مندوب خط السير مع بقاء المديونية باسم المندوب البائع (Priority: P1)
 
-| الطبقة | الملف | الغرض |
-|---|---|---|
-| Database schema | `database/schema.sql` | جداول `routes`, `route_assignments`, `distribution_routes`, `distribution_route_customers`, عمود `customers.route_id` |
-| Migration | `database/migrations/2026-12-14_phase4_routes.js` | ترحيل Idempoten للجداول وربط البيانات الحالية |
-| Model | `models/routeModel.js` | خطوط السير، توحيد الكود وقفله، تغيير المندوب وتبديل الأصول، خطوط التوزيع، تاريخ التعيينات، فواتير المناديب السابقين |
-| Model | `models/collectionModel.js` | تحصيل المندوب (فواتيره فقط) + `collectOfficeDebt` للتحصيل المكتبي داخل معاملة |
-| Model | `models/userModel.js` | إنشاء خط/أصول/تعيين تلقائي للمندوب الجديد (`createRepAssets`) |
-| Model | `models/visitModel.js` | `resolveVisitType` من خطوط التوزيع + مرجعية `route_id` للعميل |
-| Model | `models/lookupModel.js` | خيارات `activeRoutes` لنماذج العملاء |
-| Controller | `controllers/routesController.js` | إدارة الخطوط وخطوط التوزيع وشاشة/تنفيذ التحصيل المكتبي |
-| Routes | `routes/routesAdmin.js` | مسارات `/routes*` و `/distribution-routes*` مع `requireLogin` + `can`/`canAny` |
-| Views | `views/routes/{index,form,debt,distribution-index,distribution-form}.ejs` | شاشات إدارة الخطوط والتوزيع والمديونية (عربي RTL) |
-| Layout | `views/layout/header.ejs` | روابط خطوط السير والتوزيع في الشريط الجانبي حسب الصلاحية |
-| Screens check | `scripts/check-pages.js` | يشمل صفحات `/routes*` و `/distribution-routes*` |
+**Goal**: تغيير مندوب الخط داخل معاملة آمنة مع نقل أصول الخط وتبديل أصول المندوب الجديد النظيفة، والحفاظ على لقطة `rep_id` في كل المستندات المالية القديمة.
+
+**Independent Test**: إنشاء فاتورة آجلة لمندوب، تغيير مندوب الخط، والتحقق من ثبات `invoices.rep_id` وثبات الكود وتبديل الأصول وإغلاق/فتح التعيينات.
+
+### Implementation for User Story 2
+
+- [ ] T016 [US2] تنفيذ دوال الأصول في `models/routeModel.js`: `getRepAssets`, `findAssetHolderRep`, `alignRepAssetsToCode`, `swapRepAssets` مع فحص `warehouse_transactions` و`treasury_transactions`، ورفض نقل مندوب أصوله عليها حركات (`data-model.md`: `reps.warehouse_id`, `treasuries.rep_id`, `warehouses.code`, `treasuries.code`).
+- [ ] T017 [US2] توسيع `routeModel.update` في `models/routeModel.js` لمعاملة تغيير المندوب: قفل الخط والمناديب، فك تعيين المندوب الجديد من خطه القديم، نقل أصول الخط، إغلاق التعيين القديم وفتح الجديد، وتحديث `routes.rep_id` و`customers.default_rep_id` (`data-model.md`: `route_assignments.route_id`, `route_assignments.rep_id`, `route_assignments.from_date`, `route_assignments.to_date`, `routes.rep_id`, `customers.route_id`).
+- [ ] T018 [US2] تثبيت عدم المساس بالمستندات المالية داخل معاملة تغيير المندوب: عدم تحديث `invoices.rep_id`, `invoice_returns.rep_id`, `customer_receipts.rep_id`، وإضافة تعليق واضح في `models/routeModel.js` يمنع إعادة إدخال هذا التعديل مستقبلًا (`data-model.md`: `invoices.rep_id`, `invoice_returns.rep_id`, `customer_receipts.rep_id`).
+- [ ] T019 [US2] تنفيذ `routeModel.listAssignments` في `models/routeModel.js` لعرض تاريخ التعاقب مرتبًا بتاريخ البداية، وربطه بـ`routesController.editForm` لعرض تحذير/ملخص التعيين الحالي (`data-model.md`: `route_assignments.rep_id`, `route_assignments.from_date`, `route_assignments.to_date`).
+- [ ] T020 [US2] تحديث `views/routes/form.ejs` و`views/routes/index.ejs` لعرض المندوب الحالي، تحذير تبديل الأصول، ومنع تعديل الكود بعد الحركة، مع الحفاظ على RTL والموبايل.
+- [ ] T021 [US2] التحقق العملي من US2: فاتورة قديمة تبقى للمندوب القديم، كود الخط ثابت، أصول الخط تنتقل، أصول المندوب القديم تصبح أصول المندوب الجديد النظيفة، ورفض النقل عند وجود حركات على أصول المندوب الجديد.
+
+**Checkpoint**: US1 وUS2 تعملان، ونسبة المديونية القديمة لم تتغير.
+
+---
+
+## Phase 5: User Story 3 - تحصيل المديونية: المندوب الحالي والمحاسب للمندوب السابق (Priority: P1)
+
+**Goal**: حصر مديونية المندوب في فواتيره، وتوفير تحصيل مكتبي للمحاسب على فواتير المناديب السابقين، باسم المندوب البائع وفي الخزنة الرئيسية بقيد متوازن ومحمي من التكرار.
+
+**Independent Test**: إنشاء فاتورة آجلة لمندوب قديم، تغيير مندوب الخط، التحقق من عدم ظهورها للمندوب الجديد، ثم تحصيل جزء منها مكتبيًا والتحقق من السند والخزنة والقيد والمتبقي.
+
+### Implementation for User Story 3
+
+- [ ] T022 [US3] تثبيت فلترة مديونية المندوب في `models/collectionModel.js` و`models/invoiceModel.js` ومسارات `/api` القائمة على `invoices.rep_id = repId`، ورفض أي محاولة لتحصيل فاتورة مندوب آخر من الخادم (`data-model.md`: `invoices.rep_id`, `invoices.payment_type`, `invoices.status`, `invoices.remaining_amount`).
+- [ ] T023 [US3] تنفيذ `routeModel.outstandingInvoicesForReps` في `models/routeModel.js` لإرجاع الفواتير الآجلة النشطة التي عليها `remaining_amount > 0` للمناديب السابقين على الخط فقط، مع اسم العميل واسم المندوب وترتيب تاريخي (`data-model.md`: `invoices.rep_id`, `invoices.payment_type`, `invoices.status`, `invoices.paid_amount`, `invoices.remaining_amount`, `invoices.payment_status`).
+- [ ] T024 [US3] تنفيذ `collectionModel.collectOfficeDebt` في `models/collectionModel.js` داخل معاملة واحدة: التحقق من `client_uuid` والمبالغ والفاتورة والنطاق، إنشاء `customer_receipts` منسوبًا إلى `invoice.rep_id`، `receipt_allocations`، تحديث `paid_amount`/`remaining_amount`/`payment_status`، خصم رصيد العميل، إيداع في الخزنة الرئيسية، وقيد محاسبي متوازن (`data-model.md`: `customer_receipts.rep_id`, `customer_receipts.treasury_id`, `customer_receipts.status`, `customer_receipts.client_uuid`, `receipt_allocations.receipt_id`, `receipt_allocations.invoice_id`, `journal_entries.source_type`, `journal_entries.source_id`, `journal_entries.event_type`, `journal_lines.debit`, `journal_lines.credit`, `journal_lines.party_type`, `journal_lines.party_id`).
+- [ ] T025 [US3] تنفيذ `routesController.debtIndex` و`debtCollect` في `controllers/routesController.js`، وربط مساري `GET/POST /routes/:id/debt` في `routes/routesAdmin.js`، مع فحص نطاق الخط والمناديب السابقين ورسائل النجاح/الرفض العربية.
+- [ ] T026 [US3] إنشاء/تحديث `views/routes/debt.ejs` كواجهة عربية RTL متجاوبة: سجل تعيينات الخط، جدول الفواتير السابقة، حقول مبالغ لكل فاتورة، ملاحظات، وزر تحصيل، مع رسالة توضيحية بأن النقدية تدخل الخزنة الرئيسية.
+- [ ] T027 [US3] إضافة حماية التكرار في `models/collectionModel.js`: فحص `client_uuid` قبل المعالجة، الاعتماد على `UNIQUE` في `customer_receipts.client_uuid` للحالات المتزامنة، وإعادة نتيجة الطلب السابق دون سند/قيد/حركة جديدة.
+- [ ] T028 [US3] التحقق العملي من US3: المندوب الجديد لا يرى/يحصّل فواتير القديم، التحصيل المكتبي باسم القديم وفي الخزنة الرئيسية، توازن القيد `SUM(debit)=SUM(credit)`، تحديث المتبقي، وإعادة الطلب 10 مرات بمفتاح واحد تنتج سندًا واحدًا فقط.
+
+**Checkpoint**: المديونية والتحصيل المكتبي مكتملان ومحميان ماليًا.
+
+---
+
+## Phase 6: User Story 4 - خطوط التوزيع الأسبوعية وجدول عملاء اليوم (Priority: P2)
+
+**Goal**: إدارة خطوط توزيع أسبوعية مرتبطة بخط السير، مع عملاء مرتبين ويوم أسبوع، واشتقاق جدول عملاء اليوم لاستخدامه في الزيارات المجدولة.
+
+**Independent Test**: إنشاء خط توزيع ليوم محدد وإضافة عملاء من نفس الخط، ثم رفض عميل من خط آخر وتكرار الكود، وإضافة نفس العميل لخط توزيع آخر، والتحقق من جدول اليوم.
+
+### Implementation for User Story 4
+
+- [ ] T029 [US4] تنفيذ `routeModel.listDistributionRoutes`, `getDistributionRoute`, `listDistributionRouteCustomers`, `saveDistributionRoute` في `models/routeModel.js` داخل معاملة واحدة: التحقق من الخط والنطاق، الكود الفريد داخل الخط، اليوم 0..6، والعملاء التابعين للخط (`data-model.md`: `distribution_routes.route_id`, `distribution_routes.code`, `distribution_routes.name`, `distribution_routes.weekday`, `distribution_routes.is_active`, `distribution_route_customers.distribution_route_id`, `distribution_route_customers.customer_id`, `distribution_route_customers.sort_order`, `customers.route_id`).
+- [ ] T030 [US4] تنفيذ `routesController.distributionIndex`, `distributionNewForm`, `distributionCreate`, `distributionEditForm`, `distributionUpdate` في `controllers/routesController.js`، وربط مسارات `/distribution-routes*` في `routes/routesAdmin.js` بصلاحية `visit.schedule`.
+- [ ] T031 [US4] إنشاء/تحديث `views/routes/distribution-index.ejs` و`views/routes/distribution-form.ejs` كواجهات عربية RTL متجاوبة: فلتر خط السير، عرض اليوم وعدد العملاء، اختيار العملاء، والحفاظ على الترتيب المُرسل.
+- [ ] T032 [US4] تنفيذ استعلام جدول عملاء اليوم في `models/routeModel.js` أو `models/visitModel.js` من خطوط التوزيع النشطة المطابقة ليوم الأسبوع، وربطه بـ`visitModel.resolveVisitType` لتصنيف الزيارة `scheduled`/`unscheduled` (`data-model.md`: `distribution_routes.weekday`, `distribution_routes.is_active`, `distribution_route_customers.sort_order`, `customers.route_id`).
+- [ ] T033 [US4] إضافة `route_id` إلى بيانات العملاء في `controllers/visitsApiController.js` وعقد `GET /api/visits/options` مع إبقاء `default_rep_id` للتوافق (`data-model.md`: `customers.route_id`).
+- [ ] T034 [US4] فرض نطاق المشرف على خطوط التوزيع في `models/routeModel.js` و`controllers/routesController.js`: رفض أي خط أو خط توزيع أو عميل خارج نطاق مناديب الفريق من الخادم.
+- [ ] T035 [US4] التحقق العملي من US4: كود مكرر داخل نفس الخط مرفوض، عميل من خط آخر مرفوض، نفس العميل في أكثر من خط توزيع مسموح، ترتيب العملاء محفوظ، وجدول اليوم يعيد خطوط اليوم فقط، ووصول المشرف محصور في فريقه.
+
+**Checkpoint**: US1–US4 تعمل معًا، وجدول اليوم جاهز للمراحل اللاحقة.
+
+---
+
+## Phase 7: User Story 5 - ترحيل البيانات الحالية بأمان وقابلية للتكرار (Priority: P3)
+
+**Goal**: تجهيز المناديب والعملاء الحاليين تلقائيًا وإنشاء خطوطهم وتعييناتهم وروابطهم دون تكرار أو فقدان بيانات.
+
+**Independent Test**: تشغيل الترحيل على قاعدة اختبار بها مناديب وعملاء، ثم تشغيله مرة ثانية والتحقق من عدم وجود تكرار أو تغيير غير متوقع.
+
+### Implementation for User Story 5
+
+- [ ] T036 [US5] استكمال الجزء الخلفي من `database/migrations/2026-12-14_phase4_routes.js`: لكل مندوب حالي اختيار كود موحد (كود المخزن ثم كود الخزنة ثم بديل فريد)، إنشاء/إيجاد الخط، مزامنة كود المخزن والخزنة فقط عند عدم وجود حركات وعدم التعارض، إنشاء تعيين مفتوح، وربط العملاء (`data-model.md`: `routes.code`, `routes.rep_id`, `route_assignments.route_id`, `route_assignments.rep_id`, `customers.route_id`, `warehouses.code`, `treasuries.code`).
+- [ ] T037 [US5] إضافة تمرير نهائي في الترحيل لربط أي عميل متبقٍ لديه `default_rep_id` بخط مندوبه، وتجنب أي `UPDATE` يمس أصلًا عليه حركات أو كودًا متعارضًا (`data-model.md`: `customers.route_id`, `customers.default_rep_id`, `warehouses.code`, `treasuries.code`).
+- [ ] T038 [US5] التحقق من Idempotency: تشغيل الترحيل مرتين على قاعدة `van_sales_test_phase4` والتحقق من عدم وجود خطوط/تعيينات/روابط عملاء مكررة، وعدم تغيير أكواد الأصول المتحركة، وتوثيق النتيجة في `specs/006-routes-distribution/quickstart.md` عند الحاجة.
+- [ ] T039 [US5] مراجعة حماية الإنتاج في `database/migrations/2026-12-14_phase4_routes.js`: رفض `van_sales_system` بدون `ALLOW_PRODUCTION_MIGRATION=1`، وعدم تشغيل أي ترحيل تجريبي على قاعدة الإنتاج.
+
+**Checkpoint**: البيانات الحالية جاهزة، والترحيل آمن وقابل لإعادة التشغيل.
+
+---
+
+## Phase 8: Polish & Cross-Cutting Concerns
+
+**Purpose**: تحسينات وفحوص نهائية تخص أكثر من قصة.
+
+- [ ] T040 [P] إضافة مسارات `/routes`, `/routes/new`, `/routes/:id/edit`, `/routes/:id/debt`, `/distribution-routes`, `/distribution-routes/new` إلى `scripts/check-pages.js` مع فحص RTL والعربية وعدم وجود 500.
+- [ ] T041 [P] مراجعة `views/routes/*.ejs` و`views/layout/header.ejs` على عرض موبايل (≤ 390px): RTL، أزرار لمس، جداول قابلة للتمرير، ورسائل عربية فقط.
+- [ ] T042 مراجعة `models/routeModel.js` و`models/collectionModel.js` و`models/userModel.js` للتأكد من عدم وجود SQL خارج `models/`، وعدم استخدام `parseFloat` للمبالغ، ووجود معاملة صريحة لكل عملية متعددة الجداول.
+- [ ] T043 تشغيل `npm test` و`node scripts/check-architecture.js` والتأكد من نجاحهما دون أخطاء.
+- [ ] T044 تشغيل `scripts/check-pages.js` على سيرفر اختبار بمنفذ بديل وقاعدة `van_sales_test_phase4`، والتأكد من عدم وجود أخطاء 500 أو نصوص إنجليزية ظاهرة.
+- [ ] T045 تنفيذ سيناريوهات `quickstart.md` على قاعدة الاختبار: كود موحد/قفل، تغيير مندوب، مديونية قديمة، تحصيل مكتبي، خطوط توزيع، ونطاق المشرف.
+- [ ] T046 التحقق النهائي من توازن القيود: لكل قيد جديد `SUM(debit)=SUM(credit)`، وإجمالي `journal_lines` متوازن، ورصيد الخزنة الرئيسية زاد بالمبلغ، ولم تتأثر خزنة المندوب الجديد.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: يبدأ فورًا؛ T002/T003 قبل أي كود يعتمد على الجداول.
+- **Foundational (Phase 2)**: يعتمد على Setup ويكتمل قبل أي قصة.
+- **User Stories (Phase 3–7)**: تبدأ بعد Foundational. يمكن تنفيذ US1 ثم US2 ثم US3 ثم US4 ثم US5 (ترتيب الأولوية)، أو US1/US4 بالتوازي عند توفر القدرة.
+- **Polish (Phase 8)**: يعتمد على القصص المطلوبة مكتملة.
+
+### User Story Dependencies
+
+- **US1 (P1)**: لا تعتمد على قصص أخرى؛ أساس MVP.
+- **US2 (P1)**: تعتمد على US1 في وجود الخط وواجهة التعديل، وعلى T006/T009.
+- **US3 (P1)**: تعتمد على US2 في وجود تعيينات المناديب السابقين، وعلى T006 وT023.
+- **US4 (P2)**: تعتمد على US1 في وجود خطوط السير؛ يمكن تنفيذها بالتوازي مع US2/US3 بعد Foundational.
+- **US5 (P3)**: تعتمد على T002/T003 وT009، ويمكن تنفيذها بعد استقرار US1.
+
+### Within Each User Story
+
+- الموديل والتحقق قبل الكنترولر والمسارات.
+- المسارات قبل الواجهات التي تعتمد عليها.
+- التحقق العملي في نهاية كل قصة قبل الانتقال للأولوية التالية.
+
+### Parallel Opportunities
+
+- **Setup**: T004 وT005 بالتوازي بعد T002.
+- **Foundational**: T007 وT009 يمكن أن يتوازيا بعد T006 (ملفات مختلفة).
+- **US1**: T013 وT014 بعد T010–T012 (واجهة وخيارات).
+- **US2**: T019 وT020 بعد T016–T018.
+- **US3**: T025 وT026 بعد T023–T024.
+- **US4**: T030–T033 بعد T029، مع إمكانية توازي T031 وT033 (ملفات مختلفة).
+- **US5**: T036–T039 متسلسلة على نفس ملف الترحيل.
+- **Polish**: T040 وT041 بالتوازي؛ T043–T046 بعد اكتمال التنفيذ.
+
+---
+
+## Parallel Example: User Story 1
+
+```text
+Task: "T010 [US1] تنفيذ routeModel.create ..."
+Task: "T011 [US1] تنفيذ routeModel.update ..." (بعد T010 بسبب نفس الملف)
+Task: "T012 [US1] تنفيذ routesController ..."
+Task: "T013 [US1] إنشاء views/routes/index.ejs و views/routes/form.ejs ..."
+Task: "T014 [US1] ربط خيارات المناديب داخل النطاق ..."
+```
+
+## Parallel Example: User Story 4
+
+```text
+Task: "T029 [US4] تنفيذ دوال خطوط التوزيع في routeModel.js"
+Task: "T030 [US4] تنفيذ routesController ..."
+Task: "T031 [US4] إنشاء views/routes/distribution-index.ejs و distribution-form.ejs"
+Task: "T032 [US4] استعلام جدول اليوم وربطه بـ visitModel.resolveVisitType"
+Task: "T033 [US4] إضافة route_id إلى /api/visits/options"
+Task: "T034 [US4] فرض نطاق المشرف ..."
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (User Story 1 Only)
+
+1. إكمال Setup + Foundational.
+2. إكمال US1 (خطوط السير والكود الموحد والعملاء).
+3. **التوقف والتحقق**: اختبار US1 مستقلًا (كود فريد، 1:1، قفل بعد الحركة، النطاق).
+4. العرض/الدمج الأولي عند الجاهزية.
+
+### Incremental Delivery
+
+1. Setup + Foundational → الأساس جاهز.
+2. US1 → خطوط السير وإدارة العملاء (MVP).
+3. US2 → تغيير المندوب وثبات المديونية.
+4. US3 → التحصيل المكتبي والقيد المتوازن.
+5. US4 → خطوط التوزيع وجدول اليوم.
+6. US5 → ترحيل البيانات الحالية بأمان.
+7. Polish → RTL والموبايل والفحوص النهائية.
+
+### Parallel Team Strategy
+
+1. فريق Setup + Foundational معًا.
+2. بعد Foundational: مطور US1، مطور US4، ومطور US5 للترحيل (مع مراعاة الاعتماديات).
+3. US2 ثم US3 بعد استقرار US1 لأنها تعتمد على الخط والتعيينات.
+4. Polish بعد اكتمال القصص المطلوبة.
+
+---
+
+## Notes
+
+- [P] تعني ملفات مختلفة وبلا اعتماد مباشر على مهمة غير مكتملة.
+- [US1]–[US5] تربط المهمة بقصة المستخدم في `spec.md`.
+- لا تُضاف اختبارات وحدات أو حزم جديدة؛ التحقق عبر السكربتات القائمة وفحوص SQL/HTTP.
+- لا تُعدَّل المستندات المالية المُرحَّلة ولا `rep_id` التاريخي عند تغيير مندوب الخط.
+- كل مبالغ `DECIMAL(18,4)` تُعامل كنصوص عبر `lib/money.js`، وكل كتابة متعددة الجداول داخل معاملة واحدة.

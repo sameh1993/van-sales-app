@@ -1,0 +1,78 @@
+<%- include('../layout/header') %>
+<div class="card-x">
+  <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <div>
+      <h5 class="mb-1">التقارير</h5>
+      <div class="text-muted small">تقارير المحاسبة والتقارير المالية</div>
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-md-4">
+      <a href="/reports/trial-balance" class="text-decoration-none">
+        <div class="card-x h-100" style="cursor:pointer;">
+          <div class="d-flex align-items-center gap-2">
+            <i class="fa-solid fa-scale-balanced fs-4 text-primary"></i>
+            <div>
+              <div class="fw-bold">رصيد الحسابات</div>
+              <div class="text-muted small">ميزان المراجعة (Trial Balance)</div>
+            </div>
+          </div>
+        </div>
+      </a>
+    </div>
+
+    <div class="col-md-4">
+      <a href="/reports/ar-aging" class="text-decoration-none">
+        <div class="card-x h-100" style="cursor:pointer;">
+          <div class="d-flex align-items-center gap-2">
+            <i class="fa-solid fa-clock-rotate-left fs-4 text-warning"></i>
+            <div>
+              <div class="fw-bold">أعمار ديون العملاء</div>
+              <div class="text-muted small">AR Aging Report</div>
+            </div>
+          </div>
+        </div>
+      </a>
+    </div>
+
+    <div class="col-md-4">
+      <a href="/reports/income-statement" class="text-decoration-none">
+        <div class="card-x h-100" style="cursor:pointer;">
+          <div class="d-flex align-items-center gap-2">
+            <i class="fa-solid fa-chart-line fs-4 text-success"></i>
+            <div>
+              <div class="fw-bold">الربح والخسارة</div>
+              <div class="text-muted small">Income Statement (P&L)</div>
+            </div>
+          </div>
+        </div>
+      </a>
+    </div>
+
+    <div class="col-md-4">
+      <div class="card-x h-100">
+        <div class="d-flex align-items-center gap-2">
+          <i class="fa-solid fa-user fs-4 text-info"></i>
+          <div>
+            <div class="fw-bold">كشف حساب عميل</div>
+            <div class="text-muted small">اختر عميل من قائمة العملاء</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-4">
+      <div class="card-x h-100">
+        <div class="d-flex align-items-center gap-2">
+          <i class="fa-solid fa-truck fs-4 text-secondary"></i>
+          <div>
+            <div class="fw-bold">كشف حساب مورد</div>
+            <div class="text-muted small">اختر مورد من قائمة الموردين</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<%- include('../layout/footer') %>

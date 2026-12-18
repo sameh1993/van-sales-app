@@ -144,13 +144,19 @@
         </div>
 
         <div v-else class="invoice-items-scroll">
-          <table class="q-table q-table--dense full-width">
+          <table class="invoice-table invoice-items-table">
+            <colgroup>
+              <col style="width: 40%" />
+              <col style="width: 16%" />
+              <col style="width: 24%" />
+              <col style="width: 20%" />
+            </colgroup>
             <thead>
               <tr>
                 <th class="text-right">الصنف</th>
-                <th style="width: 100px">المتاح</th>
-                <th style="width: 110px">السعر</th>
-                <th style="width: 150px">الكمية</th>
+                <th class="text-center">المتاح</th>
+                <th class="text-center">سعر البيع</th>
+                <th class="text-center">الكمية</th>
               </tr>
             </thead>
             <tbody>
@@ -160,7 +166,7 @@
                 :class="{ 'bg-teal-1': Number(qty[item.item_id]) > 0 }"
               >
                 <td class="text-right">
-                  <div class="text-weight-bold">{{ item.name }}</div>
+                  <div class="item-name">{{ item.name }}</div>
                   <div class="text-caption text-grey-7">
                     {{ item.unit }}
                     <template v-if="saleUnitLabel(item) !== item.unit">
@@ -168,12 +174,15 @@
                     </template>
                   </div>
                 </td>
-                <td class="num">{{ fmtQty(availableSaleQty(item)) }} <span class="text-caption">{{ saleUnitLabel(item) }}</span></td>
-                <td class="num text-weight-bold">
-                  {{ fmtMoney(displayUnitPrice(item)) }}
-                  <span class="text-caption text-grey-7">/ {{ saleUnitLabel(item) }}</span>
+                <td class="text-center">
+                  <span class="num text-weight-bold">{{ fmtQty(availableSaleQty(item)) }}</span>
+                  <div class="text-caption text-grey-7">{{ saleUnitLabel(item) }}</div>
                 </td>
-                <td>
+                <td class="text-center sale-price-cell">
+                  <span class="num price-value">{{ fmtMoney(displayUnitPrice(item)) }}</span>
+                  <div class="text-caption text-grey-7">ج.م / {{ saleUnitLabel(item) }}</div>
+                </td>
+                <td class="text-center">
                   <q-input
                     v-model.number="qty[item.item_id]"
                     type="number"
@@ -182,9 +191,10 @@
                     min="0"
                     :max="availableSaleQty(item)"
                     step="1"
-                    input-class="num"
+                    input-class="num text-center"
                     hide-bottom-space
                     :disable="availableSaleQty(item) < 1"
+                    class="qty-input"
                     @update:model-value="onQtyChange(item)"
                   />
                   <div v-if="availableSaleQty(item) < 1" class="text-caption text-negative">
@@ -226,7 +236,7 @@
             تم تطبيق عرض: <strong>{{ preview.promotion.description }}</strong>
           </q-banner>
 
-          <table class="q-table q-table--dense full-width q-mb-md">
+          <table class="full-width invoice-table q-mb-md">
             <thead>
               <tr>
                 <th class="text-right">الصنف</th>
@@ -656,9 +666,76 @@ onMounted(async () => {
 
 <style scoped>
 .invoice-items-scroll {
-  max-height: 50vh;
+  max-height: 55vh;
   overflow: auto;
+  border: 1px solid #e3ebe9;
+  border-radius: 10px;
 }
+
+/* تنسيق موحّد لجداول الفاتورة (الأصناف + المعاينة) */
+.invoice-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  direction: rtl;
+}
+.invoice-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #eef4f3;
+  color: #2f5c58;
+  font-weight: 700;
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+  padding: 12px 10px;
+  border-bottom: 2px solid #c8dbd8;
+}
+.invoice-table thead th.text-center {
+  text-align: center;
+}
+.invoice-table tbody td {
+  vertical-align: middle;
+  padding: 10px;
+  border-bottom: 1px solid #eef1f1;
+  font-size: 13.5px;
+}
+.invoice-table tbody tr:hover {
+  background: #f6faf9;
+}
+.invoice-table tbody tr.bg-teal-1 {
+  background: #e6f4f1 !important;
+}
+.invoice-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* عمود الصنف */
+.invoice-items-table .item-name {
+  font-weight: 700;
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+
+/* إبراز سعر البيع */
+.invoice-items-table .sale-price-cell .price-value {
+  display: inline-block;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--q-primary, #0d9488);
+  background: #e6f4f1;
+  border: 1px solid #c8dbd8;
+  border-radius: 8px;
+  padding: 3px 10px;
+}
+
+/* حقل الكمية */
+.invoice-items-table .qty-input {
+  max-width: 110px;
+  margin: 0 auto;
+}
+
 .sticky-invoice-bar {
   position: sticky;
   bottom: 12px;

@@ -27,9 +27,14 @@
     </div>
     <h6 class="mt-4">الأدوار والنطاقات</h6>
     <p class="form-text">المستخدم يأخذ صلاحيات الأدوار المسندة فقط. صلاحيات الأدوار تتحد، والنطاق يحدد البيانات التي يراها.</p>
-    <div class="row g-2"><% roles.forEach((r) => { const scope = item && assignedById ? assignedById[r.id] : null; %>
+    <p class="form-text mb-2">دور المشرف يحتاج نطاق «فريقه (team)» لعرض مناديب فريقه، ودور المندوب يحتاج «بياناته (own)».</p>
+    <div class="row g-2"><% roles.forEach((r) => {
+      const assignedScope = item && assignedById ? assignedById[r.id] : null;
+      const defaultScope = r.name === 'مشرف' ? 'team' : (r.name === 'مندوب' ? 'own' : (r.is_preset ? 'all' : 'own'));
+      const scope = assignedScope || defaultScope;
+    %>
       <div class="col-md-6"><div class="border rounded p-3 h-100">
-        <label class="form-check"><input class="form-check-input" type="checkbox" name="role_id" value="<%= r.id %>" <%= scope ? 'checked' : '' %>>
+        <label class="form-check"><input class="form-check-input" type="checkbox" name="role_id" value="<%= r.id %>" <%= assignedScope ? 'checked' : '' %>>
           <span class="form-check-label"><%= r.name %><%= r.is_preset ? ' (جاهز)' : '' %></span></label>
         <label class="form-label small mt-2">النطاق</label>
         <select class="form-select form-select-sm" name="scope_<%= r.id %>">
@@ -44,15 +49,20 @@
       <input type="checkbox" name="is_active" class="form-check-input" id="isActive" <%= item.is_active ? 'checked':'' %>>
       <label class="form-check-label" for="isActive">مفعل</label>
     </div>
+    <div class="mb-3"><label class="form-label">كلمة مرور جديدة (اختياري)</label>
+      <input type="password" name="new_password" class="form-control" minlength="6" autocomplete="new-password">
+      <div class="form-text">اتركه فارغاً للحفاظ على كلمة المرور الحالية. من 6 أحرف على الأقل إذا تم تعبئته.</div>
+    </div>
     <% } %>
     <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> حفظ</button>
     <a href="/users" class="btn btn-outline-secondary px-4">إلغاء</a>
   </form>
   <% if (item) { %>
-  <hr><h6>تغيير كلمة المرور</h6>
+  <hr><h6>تغيير كلمة المرور (من الأدمن)</h6>
+  <p class="form-text small">هذا الحقل يغيّر كلمة المرور للمستخدم <%= item.username %> وينهي جميع جلساته المفتوحة.</p>
   <form method="POST" action="/users/<%= item.id %>/password">
     <div class="mb-3"><label class="form-label">كلمة المرور الجديدة</label>
-      <input type="password" name="password" class="form-control" minlength="6" required autocomplete="new-password">
+      <input type="password" name="new_password" class="form-control" minlength="6" required autocomplete="new-password">
     </div>
     <button class="btn btn-outline-primary">تغيير كلمة المرور</button>
   </form>

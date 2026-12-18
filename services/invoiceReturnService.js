@@ -37,4 +37,7 @@ module.exports = {
   create: invoiceReturnModel.createDraft,
   formData,
   detail,
+  async updateInVisit(data) {
+    return invoiceReturnModel.updateInVisit(data);
+  },
 };
