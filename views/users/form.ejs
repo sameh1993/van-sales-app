@@ -1,5 +1,5 @@
 <%- include('../layout/header') %>
-<div class="card-x" style="max-width:560px;">
+<div class="card-x" style="max-width:560px;" dir="rtl">
   <h5><%= item ? 'تعديل' : 'إضافة' %> مستخدم</h5>
   <form method="POST" action="<%= item ? '/users/'+item.id+'?_method=PUT' : '/users' %>">
     <div class="mb-3"><label class="form-label">الاسم بالكامل</label>

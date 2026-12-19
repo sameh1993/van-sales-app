@@ -1,6 +1,6 @@
 <%- include('../layout/header') %>
 
-<div class="card-x" style="max-width:560px;">
+<div class="card-x" dir="rtl" style="max-width:560px;">
   <h5><%= item ? 'تعديل' : 'إضافة' %> <%= singular %></h5>
   <form method="POST" action="<%= item ? routeBase+'/'+item.id+'?_method=PUT' : routeBase %>">
     <% fields.forEach(f => { %>

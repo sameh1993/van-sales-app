@@ -1,5 +1,5 @@
 <%- include('../layout/header') %>
-<div class="card-x" style="max-width:960px;">
+<div class="card-x" dir="rtl" style="max-width:960px;">
   <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
     <div>
       <h5 class="mb-1">طلب سداد <span class="num"><%= request.request_no %></span></h5>
@@ -25,7 +25,7 @@
           <button type="submit" class="btn btn-success">تنفيذ</button>
         </form>
       <% } %>
-      <% if (request.status === 'approved' && can('supplier_payment.approve') && request.approved_by && request.approved_by != parseInt(<%= req.session.user.id || 0 %>)) { %>
+      <% if (request.status === 'approved' && can('supplier_payment.approve') && request.approved_by && request.approved_by != parseInt(currentUser.id || 0)) { %>
         <form method="POST" action="/supplier-payments/<%= request.id %>/reject" onsubmit="return confirm('سيتم رفض هذا الطلب. هل تريد المتابعة؟');">
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <button type="submit" class="btn btn-danger">رفض</button>

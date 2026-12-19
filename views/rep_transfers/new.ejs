@@ -1,5 +1,5 @@
 <%- include('../layout/header') %>
-<div class="card-x" style="max-width:760px;">
+<div class="card-x" dir="rtl" style="max-width:760px;">
   <h5 class="mb-3"><i class="fa-solid fa-arrows-right-left ms-1"></i> تحويل بين مندوبين</h5>
   <% const flashErr = typeof messages !== 'undefined' ? messages.error : []; %>
   <% if (flashErr && flashErr.length) { %><div class="alert alert-danger py-2"><%= flashErr[0] %></div><% } %>

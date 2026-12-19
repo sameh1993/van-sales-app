@@ -1,6 +1,6 @@
 <%- include('../layout/header') %>
 <% const v = (name, fallback = '') => promotion ? (promotion[name] ?? fallback) : fallback; %>
-<div class="card-x" style="max-width:760px;">
+<div class="card-x" dir="rtl" style="max-width:760px;">
   <h5><%= promotion ? 'تعديل عرض ' + promotion.name : 'إضافة عرض' %></h5>
   <form method="POST" action="<%= promotion ? '/promotions/' + promotion.id : '/promotions' %>" id="promoForm">
     <div class="row g-2 mb-3">

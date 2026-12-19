@@ -1,7 +1,7 @@
 <%- include('../layout/header') %><%
   const activeType = 'customer_statement';
 %>
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <h5 class="mb-3">كشف حساب العميل</h5>
   <% if (error) { %>
     <div class="alert alert-danger small"><%= error %></div>
@@ -10,7 +10,7 @@
     <div class="alert alert-success small"><%= success %></div>
   <% } %>
 
-  <form method="GET" action="/reports/customer-statement/<%= customerId ?>" class="row g-3 mb-3">
+  <form method="GET" action="/reports/customer-statement/<%= customerId %>" class="row g-3 mb-3">
     <input type="hidden" name="customerId" value="<%= customerId %>">
     <div class="col-md-3">
       <label class="form-label">من تاريخ</label>

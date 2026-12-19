@@ -1,5 +1,5 @@
 <%- include('../layout/header') %>
-<div class="card-x" style="max-width:620px;">
+<div class="card-x" dir="rtl" style="max-width:620px;">
   <h5><%= priceList ? 'تعديل شريحة ' + priceList.name : 'إضافة شريحة سعر' %></h5>
   <form method="POST" action="<%= priceList ? '/price-lists/' + priceList.id : '/price-lists' %>">
     <div class="mb-3">
@@ -31,7 +31,7 @@
 </div>
 
 <% if (priceList) { %>
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <h5><i class="fa-solid fa-tags ms-1"></i> أسعار الأصناف في الشريحة</h5>
   <form method="POST" action="/price-lists/<%= priceList.id %>/prices">
     <div class="table-responsive">

@@ -1,6 +1,6 @@
 <%- include('../layout/header') %>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <form method="GET" action="/reports" class="row g-2 align-items-end">
     <input type="hidden" name="page" value="1">
     <div class="col-md-4">
@@ -43,7 +43,7 @@
 </div>
 <% } %>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <div class="table-responsive">
   <table class="table table-x mb-0">
     <thead><tr><% columns.forEach(c => { %><th><%= c.l %></th><% }) %></tr></thead>

@@ -26,7 +26,7 @@
 </style>
 
 <form method="POST" action="/invoices" id="invoiceForm">
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <h5><i class="fa-solid fa-user ms-1"></i> بيانات العميل</h5>
   <select name="customer_id" id="customerSelect" class="form-select mb-3" required>
     <option value="">اختر العميل...</option>
@@ -44,7 +44,7 @@
   </div>
 </div>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <h5><i class="fa-solid fa-location-dot ms-1"></i> الزيارة</h5>
   <select name="visit_id" id="visitSelect" class="form-select">
     <option value="">تلقائي — الزيارة المفتوحة للعميل النهاردة</option>
@@ -55,7 +55,7 @@
   <div class="form-text">لو اخترت زيارة لازم تكون لنفس العميل ومفتوحة، وإلا هنستخدم/نفتح زيارة تلقائياً.</div>
 </div>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <h5><i class="fa-solid fa-boxes-stacked ms-1"></i> الأصناف المتاحة في مخزنك</h5>
   <% if (custody.length === 0) { %>
     <div class="text-center text-muted py-4">لا توجد بضاعة في مخزنك حالياً - راجع إذن الصرف أولاً</div>

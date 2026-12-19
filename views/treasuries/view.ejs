@@ -8,7 +8,7 @@
     </div>
   </div>
   <div class="col-md-8">
-    <div class="card-x h-100">
+    <div class="card-x h-100" dir="rtl">
       <h5 class="mb-1"><%= treasury.name %></h5>
       <div class="text-muted small">
         الكود: <span class="num"><%= treasury.code %></span> ·
@@ -19,7 +19,7 @@
   </div>
 </div>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <h5><i class="fa-solid fa-lock ms-1"></i> إقفال يومي</h5>
   <form method="POST" action="/treasuries/<%= treasury.id %>/close" class="row g-2 align-items-end">
     <div class="col-md-4">
@@ -32,7 +32,7 @@
   </form>
 </div>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <h5>الإقفالات اليومية</h5>
   <table class="table table-x mb-0">
     <thead><tr><th>التاريخ</th><th>افتتاحي</th><th>محصّل</th><th>مدفوع/موّرد</th><th>ختامي</th></tr></thead>
@@ -51,7 +51,7 @@
   </table>
 </div>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <h5>حركات الخزنة</h5>
   <table class="table table-x mb-0">
     <thead><tr><th>التاريخ</th><th>النوع</th><th>من</th><th>إلى</th><th>المبلغ</th><th>البيان</th></tr></thead>

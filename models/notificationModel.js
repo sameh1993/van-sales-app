@@ -1,49 +1,70 @@
-/**
- * نموذج الإشعارات (Notifications) — للمرحلة U4 (إذن الصرف المعلق بين المخزن والمندوب).
- * يُستخدم لإعلام المندوب عند وجود إذن صرف في طريق нему للقبول أو الرفض.
- */
 const { db } = require('./base');
 
-async function create({ userId, type, entityType, entityId, title, body }, conn) {
-  const [result] = await db(conn).query(
-    `INSERT INTO notifications (user_id, type, entity_type, entity_id, title, body, is_read, created_at)
-     VALUES (?,?,?,?,?,?,0,NOW())`,
-    [userId, type, entityType, entityId, title, body || null]
-  );
-  return result.insertId;
-}
+const Notification = {
+  // Create new notification
+  async create(userId, title, message, type, relatedId) {
+    const [result] = await db()
+      .query(
+        'INSERT INTO notifications (user_id, title, message, type, related_id, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())',
+        [userId, title, message, type, relatedId, false]
+      );
+    return { id: result.insertId };
+  },
 
-async function listForUser(userId, { limit = 50, unreadOnly = false } = {}) {
-  let where = 'WHERE n.user_id = ?';
-  const params = [userId];
-  if (unreadOnly) {
-    where += ' AND n.is_read = 0';
+  // Get unread notifications for a user
+  async getUnread(userId) {
+    const [rows] = await db().query(
+      'SELECT * FROM notifications WHERE user_id = ? AND is_read = 0 ORDER BY created_at DESC',
+      [userId]
+    );
+    return rows;
+  },
+
+  // Get all notifications for a user with pagination
+  async getAll(userId, page = 1, limit = 20) {
+    const offset = (page - 1) * limit;
+
+    const [rows] = await db().query(
+      'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?',
+      [userId, limit, offset]
+    );
+
+    const [count] = await db().query(
+      'SELECT COUNT(*) as total FROM notifications WHERE user_id = ?',
+      [userId]
+    );
+
+    return { rows, total: count[0].total };
+  },
+
+  // Mark notification as read
+  async markAsRead(notificationId) {
+    const [result] = await db()
+      .query(
+        'UPDATE notifications SET is_read = 1 WHERE id = ?',
+        [notificationId]
+      );
+    return result.affectedRows > 0;
+  },
+
+  // Mark all notifications as read for a user
+  async markAllAsRead(userId) {
+    const [result] = await db()
+      .query(
+        'UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0',
+        [userId]
+      );
+    return result.affectedRows > 0;
+  },
+
+  // Get unread count for a user
+  async getUnreadCount(userId) {
+    const [rows] = await db().query(
+      'SELECT COUNT(*) as count FROM notifications WHERE user_id = ? AND is_read = 0',
+      [userId]
+    );
+    return rows[0].count;
   }
-  const [rows] = await db(null).query(
-    `SELECT n.id, n.type, n.entity_type, n.entity_id, n.title, n.body,
-            n.is_read, n.read_at, n.created_at
-     FROM notifications n ${where}
-     ORDER BY n.created_at DESC
-     LIMIT ?`,
-    params.concat([Math.min(Math.max(Number(limit) || 50, 1), 200)])
-  );
-  return rows;
-}
+};
 
-async function markRead(notificationId, userId, conn) {
-  const [result] = await db(conn).query(
-    `UPDATE notifications SET is_read=1, read_at=NOW() WHERE id=? AND user_id=?`,
-    [notificationId, userId]
-  );
-  return result.affectedRows;
-}
-
-async function unreadCount(userId, conn) {
-  const [[row]] = await db(conn).query(
-    'SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND is_read=0',
-    [userId]
-  );
-  return Number(row.n);
-}
-
-module.exports = { create, listForUser, markRead, unreadCount };
+module.exports = Notification;

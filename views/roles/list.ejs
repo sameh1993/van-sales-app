@@ -3,7 +3,7 @@
   <p class="text-muted mb-0">الأدوار تجمع الصلاحيات، والنطاق يُحدد عند إسناد الدور للمستخدم.</p>
   <a href="/roles/new" class="btn btn-brand"><i class="fa-solid fa-plus ms-1"></i> دور جديد</a>
 </div>
-<div class="card-x"><div class="table-responsive"><table class="table table-x mb-0">
+<div class="card-x" dir="rtl"><div class="table-responsive"><table class="table table-x mb-0">
   <thead><tr><th>الدور</th><th>النوع</th><th>عدد الصلاحيات</th><th>الحالة</th><th>إجراءات</th></tr></thead>
   <tbody><% rows.forEach((role) => { %><tr>
     <td><%= role.name %></td><td><%= role.is_preset ? 'جاهز قابل للتعديل' : 'مخصص' %></td>

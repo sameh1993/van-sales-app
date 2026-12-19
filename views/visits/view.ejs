@@ -1,6 +1,6 @@
 <%- include('../layout/header') %>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
     <div>
       <h5 class="mb-1"><i class="fa-solid fa-location-dot ms-1"></i> <%= visit.visit_no %> <% if (visit.is_urgent) { %><span class="badge bg-warning text-dark">عاجلة</span><% } %></h5>
@@ -51,7 +51,7 @@
   </div>
 </div>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <div class="d-flex justify-content-between align-items-center mb-2">
     <h5 class="mb-0"><i class="fa-solid fa-file-invoice ms-1"></i> فواتير الزيارة</h5>
     <% if (visit.status === 'open' && role === 'rep') { %>
@@ -104,7 +104,7 @@
   </div>
 </div>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <div class="d-flex justify-content-between align-items-center mb-2">
     <h5 class="mb-0"><i class="fa-solid fa-rotate-left ms-1"></i> مرتجعات الزيارة</h5>
     <% if (visit.status === 'open' && role === 'rep') { %>
@@ -151,7 +151,7 @@
 </div>
 
 <% if (visit.status === 'open' && role === 'rep') { %>
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <h5><i class="fa-solid fa-money-bill-wave ms-1"></i> تحصيل على فواتير محددة</h5>
   <div class="row g-3 mb-3">
     <div class="col-md-4">

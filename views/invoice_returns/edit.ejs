@@ -1,7 +1,7 @@
 <%- include('../layout/header') %>
 
 <% if (!invoice) { %>
-<div class="card-x" style="max-width:680px;">
+<div class="card-x" dir="rtl" style="max-width:680px;">
   <h5><i class="fa-solid fa-pen ms-1"></i> تعديل المرتجع</h5>
   <div class="alert alert-danger py-2 small">
     <i class="fa-solid fa-circle-exclamation ms-1"></i>
@@ -11,7 +11,7 @@
 </div>
 <% } else { %>
 
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
     <div>
       <h5 class="mb-1">تعديل المرتجع على الفاتورة <span class="num"><%= invoice.invoice_no %></span></h5>
@@ -29,7 +29,7 @@
   <input type="hidden" name="invoice_id" value="<%= invoice.id %>">
   <input type="hidden" name="visit_id" value="<%= selectedVisitId || '' %>">
 
-  <div class="card-x">
+  <div class="card-x" dir="rtl">
     <h5><i class="fa-solid fa-location-dot ms-1"></i> الزيارة</h5>
     <select name="visit_id" class="form-select">
       <option value="">تلقائي — الزيارة المفتوحة لنفس العميل النهاردة</option>
@@ -41,7 +41,7 @@
     </select>
   </div>
 
-  <div class="card-x">
+  <div class="card-x" dir="rtl">
     <h5><i class="fa-solid fa-boxes-stacked ms-1"></i> أصناف الفاتورة</h5>
     <div class="table-responsive">
     <table class="table table-x mb-0">
@@ -81,7 +81,7 @@
     </div>
   </div>
 
-  <div class="card-x">
+  <div class="card-x" dir="rtl">
     <div class="mb-2">
       <label class="form-label">ملاحظات (اختياري)</label>
       <input type="text" name="notes" class="form-control" maxlength="255" value="<%= doc.notes || '' %>" placeholder="سبب التعديل على المرتجع">

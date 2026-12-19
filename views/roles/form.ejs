@@ -1,5 +1,5 @@
 <%- include('../layout/header') %>
-<div class="card-x">
+<div class="card-x" dir="rtl">
   <h5><%= role ? 'تعديل الدور' : 'إضافة دور' %></h5>
   <form method="post" action="<%= role ? '/roles/'+role.id+'?_method=PUT' : '/roles' %>">
     <div class="mb-3"><label class="form-label">اسم الدور</label>
