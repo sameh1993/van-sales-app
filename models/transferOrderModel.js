@@ -48,6 +48,34 @@ const TransferOrder = {
     return rows.affectedRows > 0;
   },
 
+  // Edit pending transfer (creator only)
+  async edit(id, newItems, editorUserId) {
+    // Verify transfer exists and is pending
+    const [transfer] = await db().query('SELECT * FROM transfer_orders WHERE id = ?', [id]);
+    if (!transfer || transfer.status !== 'pending') return { affectedRows: 0 };
+
+    // Only the creator may edit
+    if (transfer.sender_id != editorUserId) return { affectedRows: 0 };
+
+    // Revalidate: reserved qty must not exceed original reserved quantity (cannot increase total beyond original)
+    const newReserved = newItems.reduce((sum, i) => sum + (i.qty || 0), 0);
+    const originalReserved = transfer.reserved_qty || 0;
+    if (newReserved > originalReserved) return { affectedRows: 0 };
+
+    // Generate new 6-digit code and invalidate old code (set code to NULL on old, store new code)
+    // We'll update the code field to the new code; old entries checking this code will fail.
+    const newCode = String(Math.floor(100000 + Math.random() * 899999));
+
+    // Reset attempt counter and block duration since code is new
+    const attempts = 0;
+
+    const [rows] = await db().query(
+      'UPDATE transfer_orders SET code = ?, reserved_qty = ?, attempts = ?, items = ? WHERE id = ? AND status = ?',
+      [newCode, newReserved, attempts, JSON.stringify(newItems), id, 'pending']
+    );
+    return { affectedRows: rows.affectedRows, newCode };
+  },
+
   // Get transfer by code
   async findByCode(code) {
     const [rows] = await db().query('SELECT * FROM transfer_orders WHERE code = ? AND status = ?', [code, 'pending']);

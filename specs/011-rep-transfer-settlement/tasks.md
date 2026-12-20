@@ -1,6 +1,7 @@
 # Tasks: Rep Transfer and Settlement Management
 
 **Feature**: 011-rep-transfer-settlement  
+**Scope note (2026-12-20, binding)**: In-scope = transfer-by-code + notifications + audit only. Out-of-scope = day close, settlement/shortage accounting, RBAC changes. Any task conflicting with PROJECT_CONTEXT 1.13.8/1.13.9/1.12.7 is superseded: no accept/reject, no `in_transit/received/rejected/pending_rep`; statuses `pending/completed/cancelled` only; stock moves only on correct code entry in one transaction; code hash only, no expiry, creator-only cancel, 5 failed attempts => 10-min block.
 **Input**: Design documents from `/specs/011-rep-transfer-settlement/`  
 **Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/  
 **Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.  
@@ -32,7 +33,7 @@
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T004 Setup database schema for transfer_orders, settlements, day_closes, notifications, audit_log tables (DECIMAL(18,4) for monetary fields)
+- [ ] T004 Setup database schema/migration for transfer orders (or extend existing transfer model) + notifications/audit needs (DECIMAL(18,4) for monetary fields); no `day_closes/settlements` in this feature
 - [ ] T005 [P] Implement authentication/authorization framework with RBAC (permission codes, not hardcoded role names)
 - [ ] T006 [P] Setup API routing structure under /api/ for JSON API and / for EJS routes
 - [ ] T007 Create base models following MVC pattern (all SQL in models/, services/ zero raw SQL)
@@ -53,11 +54,11 @@
 - [ ] T011 [P] [US1] Create TransferOrder model in models/transferOrderModel.js (fields: code CHAR(6), status ENUM, sender_type, sender_id, receiver_type, receiver_id, items JSON, reserved_qty, attempts, blocked_until, created_at, completed_at)
 - [ ] T012 [P] [US1] Implement transfer order creation service in services/transferService.js (validates qty ≤ sender balance, generates 6-digit code, reserves qty, sets pending status)
 - [ ] T013 [US1] Create POST /api/transfer-orders endpoint in routes/api/transferOrders.js (validates input, checks permission can('warehouse.manage') or can('rep_daily_followup.view'), returns code and transfer ID)
-- [ ] T014 [US1] Create GET /api/transfer-orders/in-transit endpoint in routes/api/transferOrders.js (lists pending incoming transfers for rep, permission can('rep_daily_followup.view'))
-- [ ] T015 [P] [US1] Implement code verification service (validates 6-digit code against transfer order, increments attempts, blocks after 5 failures for 10 min, completes transfer on success)
-- [ ] T016 [P] [US1] Create POST /api/transfer-orders/:id/verify-code endpoint in routes/api/transferOrders.js (code verification, returns success/failure with attempt count and block status)
-- [ ] T017 [US1] Implement frontend code entry component in frontend/src/pages/TransferCodeEntry.vue (rep enters code, shows success/failure, handles 10-min block)
-- [ ] T018 [US1] Implement TransferOrder view in views/issue_vouchers/ (warehouse master sees created transfer with code and reserved qty)
+- [ ] T014 [US1] Create GET endpoint for pending incoming transfers (lists `pending` only; no in_transit state) with existing permission checks
+- [ ] T015 [P] [US1] Implement code verification service (validates 6-digit code hash, increments attempts, blocks after 5 failures for 10 min without cancelling, completes transfer on success; stock out/in only here in one transaction)
+- [ ] T016 [P] [US1] Create POST verify-code endpoint (authorized entering party by direction: main?rep = warehouse master enters; rep?rep = sender enters). Returns success/failure/block status; no code in response/logs
+- [ ] T017 [US1] Implement code display/entry UI per direction (receiver sees code; authorized enterer enters code). Arabic RTL, shows success/failure/10-min block
+- [ ] T018 [US1] Implement back-office transfer view (warehouse master creates/cancels main?rep; sees pending/reserved qty; enters code after rep hands it over). No accept/reject flow
 
 **Checkpoint**: At this point, User Story 1 should be fully functional and testable independently - warehouse master can create transfer, rep can enter code, transfer completes or blocks after 5 failures.
 
@@ -103,12 +104,12 @@
 
 **Independent Test**: Test day closing flow and verify lock prevents further today's modifications.
 
-- [ ] T031 [P] [US4] Implement DayClose model in models/dayCloseModel.js (fields: rep_id, date, activities_summary JSON, locked TINYINT, locked_at, locked_by, created_at)
-- [ ] T032 [US4] Implement POST /api/day-close/rep/:rep_id/close endpoint in routes/api/dayClose.js (closes day, sets locked=true, locked_at, locked_by, notification)
-- [ ] T033 [US4] Implement GET /api/day-close/rep/:rep_id endpoint in routes/api/dayClose.js (returns day close summary with activities)
-- [ ] T034 [US4] Implement visit creation block: if day is locked, POST /visits returns 400 error "لا يمكن إنشاء زيارات جديدة بعد إقفال اليوم"
-- [ ] T035 [US4] Implement today's movements modification block: any attempt to modify today's invoice/return/collection when locked shows error "لا يمكن تعديل movements بعد إقفال اليوم"
-- [ ] T036 [US4] Implement day close view in frontend/src/pages/DayClose.vue (rep sees summary, clicks close, sees lock message)
+- [ ] T031 [OUT OF SCOPE] Day close model ? separate feature
+- [ ] T032 [OUT OF SCOPE] Day close endpoint ? separate feature
+- [ ] T033 [OUT OF SCOPE] Day close summary endpoint ? separate feature
+- [ ] T034 [OUT OF SCOPE] Visit lock after day close ? separate feature
+- [ ] T035 [OUT OF SCOPE] Movement lock after day close ? separate feature
+- [ ] T036 [OUT OF SCOPE] Day close UI ? separate feature
 
 **Checkpoint**: At this point, User Story 4 should be fully functional - rep can close day, summary shown, further modifications blocked with user-friendly message.
 
@@ -120,12 +121,12 @@
 
 **Independent Test**: Test settlement flow from counting to final resolution.
 
-- [ ] T037 [P] [US5] Implement Settlement model in models/settlementModel.js (fields: rep_id, type ENUM(goods|cash), amount DECIMAL(18,4), reason VARCHAR, recorded_by, status ENUM(recorded|reversed), cash_difference_recorded, related_transfer_order_id, created_at, resolved_at)
-- [ ] T038 [US5] Implement POST /api/settlements endpoint in routes/api/settlements.js (records settlement, type=goods → enters rep warehouse without collection, type=cash → records as cash difference not revenue, rep debt at selling price)
-- [ ] T039 [US5] Implement GET /api/settlements/rep/:rep_id endpoint in routes/api/settlements.js (returns rep's settlements, read-only for rep, full for master)
-- [ ] T040 [US5] Implement rep settlement view in frontend/src/pages/RepSettlements.vue (rep sees his differences read-only, list of all settlements)
-- [ ] T041 [P] [US5] Implement "Reps' Debts" account tracking (separate from customer receivables, deductible/surcharge per authorized decision)
-- [ ] T042 [P] [US5] Implement cash difference NOT as revenue: verification that settlement with type=cash does NOT create revenue entry or affect income statement
+- [ ] T037 [OUT OF SCOPE] Settlement model ? separate feature; accounting treatment pending owner/accountant decisions
+- [ ] T038 [OUT OF SCOPE] Settlement endpoint ? separate feature
+- [ ] T039 [OUT OF SCOPE] Settlement list endpoint ? separate feature
+- [ ] T040 [OUT OF SCOPE] Settlement UI ? separate feature
+- [ ] T041 [OUT OF SCOPE] Reps' Debts accounting ? separate feature; requires confirmed accounting decision
+- [ ] T042 [OUT OF SCOPE] Cash difference accounting verification ? separate feature
 
 **Checkpoint**: At this point, User Story 5 should be fully functional - settlement recorded, rep sees difference, cash difference not as revenue, debt tracking working.
 

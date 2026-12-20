@@ -29,10 +29,6 @@
               </q-item-section>
             </q-item>
             <q-separator />
-            <q-item clickable tag="a" href="/dashboard">
-              <q-item-section avatar><q-icon name="dashboard" /></q-item-section>
-              <q-item-section>الواجهة الكلاسيكية</q-item-section>
-            </q-item>
             <q-item clickable @click="logout">
               <q-item-section avatar><q-icon name="logout" /></q-item-section>
               <q-item-section>خروج</q-item-section>
@@ -88,11 +84,6 @@
         </template>
 
         <q-separator dark class="q-my-sm" />
-
-        <q-item clickable tag="a" href="/dashboard">
-          <q-item-section avatar><q-icon name="open_in_new" /></q-item-section>
-          <q-item-section>النسخة الكلاسيكية</q-item-section>
-        </q-item>
 
         <q-item v-if="auth.canViewCustomerDebts" clickable :to="{ name: 'customer-debts' }" exact active-class="bg-primary text-white">
           <q-item-section avatar><q-icon name="request_quote" /></q-item-section>

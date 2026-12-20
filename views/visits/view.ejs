@@ -1,5 +1,10 @@
-<%- include('../layout/header') %>
-
+<!DOCTYPE html>
+<html dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>زيارة</title>
+</head>
+<body>
 <div class="card-x" dir="rtl">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
     <div>
@@ -20,7 +25,7 @@
       <% if (visit.status === 'scheduled' && role === 'rep') { %>
       <form method="POST" action="/visits/<%= visit.id %>/start" class="mt-2">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-        <button class="btn btn-sm btn-brand"><i class="fa-solid fa-play ms-1"></i> بدء الزيارة</button>
+        <button class="btn btn-sm btn-brand d-flex gap-2"><i class="fa-solid fa-play ms-1"></i> بدء الزيارة</button>
       </form>
       <% } %>
       <% if (canSchedule && visit.status === 'scheduled') { %>
@@ -35,8 +40,7 @@
         <form method="POST" action="/visits/<%= visit.id %>/close" class="d-inline">
           <button class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-lock ms-1"></i> قفل الزيارة</button>
         </form>
-        <form method="POST" action="/visits/<%= visit.id %>/cancel" class="d-inline"
-              onsubmit="return confirm('إلغاء الزيارة؟')">
+        <form method="POST" action="/visits/<%= visit.id %>/cancel" class="d-inline" onsubmit="return confirm('إلغاء الزيارة؟')">
           <button class="btn btn-sm btn-outline-danger"><i class="fa-solid fa-ban ms-1"></i> إلغاء</button>
         </form>
       </div>
@@ -55,44 +59,43 @@
   <div class="d-flex justify-content-between align-items-center mb-2">
     <h5 class="mb-0"><i class="fa-solid fa-file-invoice ms-1"></i> فواتير الزيارة</h5>
     <% if (visit.status === 'open' && role === 'rep') { %>
-    <a href="/invoices/new?visit_id=<%= visit.id %>&customer_id=<%= visit.customer_id %>" class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-plus ms-1"></i> فاتورة جديدة</a>
+    <a href="/invoices/new?visit_id=<%= visit.id %>&customer_id=<%= visit.customer_id %>" class="btn btn-sm btn-brand-outline d-flex gap-2"><i class="fa-solid fa-plus ms-1"></i> فاتورة جديدة</a>
     <% } %>
   </div>
   <div class="table-responsive">
-  <table class="table table-x mb-0">
-    <thead><tr><th>رقم الفاتورة</th><th>نوع الدفع</th><th>الإجمالي</th><th>التاريخ</th><th>الأصناف</th><th></th></tr></thead>
+  <table class="table table-hover table-striped mb-0">
+    <thead>
+      <tr>
+        <th class="text-end">رقم الفاتورة</th>
+        <th class="text-end">نوع الدفع</th>
+        <th class="text-end">الإجمالي</th>
+        <th class="text-end">التاريخ</th>
+        <th class="text-start">الأصناف</th>
+        <th class="text-end">إجراءات</th>
+      </tr>
+    </thead>
     <tbody>
       <% if (invoices.length === 0) { %><tr><td colspan="6" class="text-center text-muted py-4">لا توجد فواتير في الزيارة</td></tr><% } %>
       <% invoices.forEach(inv => { %>
-      <tr>
+      <tr class="<%= inv.status === 'active' && visit.status === 'open' && role === 'rep' ? 'table-active' : '' %>">
         <td class="num"><%= inv.invoice_no %></td>
-        <td><span class="badge-status <%= inv.payment_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= inv.payment_type === 'cash' ? 'نقدي' : 'آجل' %></span></td>
+        <td><span class="badge-status <%= inv.payment_type === 'cash' ? 'badge-approved' : 'badge-proposed' %> d-block"><%= inv.payment_type === 'cash' ? 'نقدي' : 'آجل' %></span></td>
         <td class="num fw-bold"><%= format.formatCurrency(inv.grand_total) %></td>
         <td class="num"><%= format.formatDate(inv.invoice_date) %></td>
-        <td>
+        <td class="text-start">
           <% if (inv.lines && inv.lines.length) { %>
-          <table class="table table-sm mb-0">
-            <thead><tr><th class="text-start">الصنف</th><th>الكمية</th><th>السعر</th><th>الخصم</th><th>الضريبة</th><th>الإجمالي</th></tr></thead>
-            <tbody>
-              <% inv.lines.forEach(line => { %>
-              <tr>
-                <td class="text-start"><%= line.item_name %><%= line.is_bonus ? ' (مجاني)' : '' %></td>
-                <td class="num"><%= line.qty %></td>
-                <td class="num"><%= format.formatMoney(line.unit_price) %></td>
-                <td class="num"><%= format.formatMoney(line.discount) %></td>
-                <td class="num"><%= format.formatMoney(line.tax_total) %></td>
-                <td class="num fw-bold"><%= format.formatMoney(line.line_total) %></td>
-              </tr>
-              <% }) %>
-            </tbody>
-          </table>
+          <div class="fw-small">
+            <% inv.lines.forEach(line => { %>
+              <span class="badge bg-light text-dark me-1"><%= line.item_name %><%= line.is_bonus ? ' (مجاني)' : '' %></span>
+            <% }) %>
+          </div>
           <% } else { %>
           <span class="text-muted small">لا توجد أصناف</span>
           <% } %>
         </td>
         <td>
           <% if (inv.status === 'active' && visit.status === 'open' && role === 'rep') { %>
-          <a href="/invoice-returns/new?invoice_id=<%= inv.id %>&visit_id=<%= visit.id %>" class="btn btn-sm btn-brand-outline">
+          <a href="/invoice-returns/new?invoice_id=<%= inv.id %>&visit_id=<%= visit.id %>" class="btn btn-sm btn-outline-secondary d-flex gap-1">
             <i class="fa-solid fa-rotate-left ms-1"></i> مرتجع
           </a>
           <% } %>
@@ -108,41 +111,45 @@
   <div class="d-flex justify-content-between align-items-center mb-2">
     <h5 class="mb-0"><i class="fa-solid fa-rotate-left ms-1"></i> مرتجعات الزيارة</h5>
     <% if (visit.status === 'open' && role === 'rep') { %>
-    <a href="/invoice-returns/new?visit_id=<%= visit.id %>" class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-plus ms-1"></i> مرتجع جديد</a>
+    <a href="/invoice-returns/new?visit_id=<%= visit.id %>" class="btn btn-sm btn-brand-outline d-flex gap-1"><i class="fa-solid fa-plus ms-1"></i> مرتجع جديد</a>
     <% } %>
   </div>
   <div class="table-responsive">
-  <table class="table table-x mb-0">
-    <thead><tr><th>رقم المرتجع</th><th>الفاتورة الأصلية</th><th>نوع الاسترداد</th><th>القيمة</th><th>التاريخ</th><th>الأصناف</th><th></th></tr></thead>
+  <table class="table table-bordered table-striped mb-0">
+    <thead>
+      <tr>
+        <th class="text-end">رقم المرتجع</th>
+        <th class="text-end">الفاتورة الأصلية</th>
+        <th class="text-end">نوع الاسترداد</th>
+        <th class="text-end">القيمة</th>
+        <th class="text-end">التاريخ</th>
+        <th class="text-start">الأصناف</th>
+        <th class="text-end">إجراءات</th>
+      </tr>
+    </thead>
     <tbody>
       <% if (returns.length === 0) { %><tr><td colspan="7" class="text-center text-muted py-4">لا توجد مرتجعات في الزيارة</td></tr><% } %>
       <% returns.forEach(r => { %>
-      <tr>
+      <tr class="<%= r.status === 'active' ? 'table-active' : '' %>">
         <td class="num"><%= r.return_no %></td>
         <td class="num"><%= r.invoice_no %></td>
-        <td><span class="badge-status <%= r.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>"><%= r.refund_type === 'cash' ? 'نقدي' : 'خصم آجل' %></span></td>
+        <td><span class="badge-status <%= r.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %> d-block"><%= r.refund_type === 'cash' ? 'نقدي' : 'خصم آجل' %></span></td>
         <td class="num fw-bold"><%= format.formatCurrency(r.grand_total) %></td>
         <td class="num"><%= format.formatDate(r.return_date) %></td>
-        <td>
+        <td class="text-start">
           <% if (r.lines && r.lines.length) { %>
-          <table class="table table-sm mb-0">
-            <thead><tr><th class="text-start">الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
-            <tbody>
-              <% r.lines.forEach(line => { %>
-              <tr>
-                <td class="text-start"><%= line.item_name %></td>
-                <td class="num"><%= line.qty %></td>
-                <td class="num"><%= format.formatMoney(line.unit_price) %></td>
-                <td class="num fw-bold"><%= format.formatMoney(line.line_total) %></td>
-              </tr>
-              <% }) %>
-            </tbody>
-          </table>
+          <div class="fw-small">
+            <% r.lines.forEach(line => { %>
+              <span class="badge bg-light text-dark me-1"><%= line.item_name %><%= line.is_bonus ? ' (مجاني)' : '' %></span>
+            <% }) %>
+          </div>
           <% } else { %>
           <span class="text-muted small">لا توجد أصناف</span>
           <% } %>
         </td>
-        <td><a href="/invoice-returns/<%= r.id %>" class="btn btn-sm btn-brand-outline">عرض</a></td>
+        <td>
+          <a href="/invoice-returns/<%= r.id %>" class="btn btn-sm btn-brand-outline"><i class="fa-solid fa-eye ms-1"></i> عرض</a>
+        </td>
       </tr>
       <% }) %>
     </tbody>
@@ -171,13 +178,19 @@
   <form method="POST" action="/visits/<%= visit.id %>/collections" id="collectionForm">
     <input type="hidden" name="customer_id" value="<%= visit.customer_id %>">
     <div class="table-responsive">
-    <table class="table table-x mb-0">
+    <table class="table table-column-shadow mb-0">
       <thead>
-        <tr><th>الفاتورة</th><th>المتبقي قبل</th><th>المبلغ المحصل</th><th>المتبقي بعد</th><th></th></tr>
+        <tr>
+          <th class="text-end">الفاتورة</th>
+          <th class="text-end fw-bold" style="max-width:120px">المتبقي قبل</th>
+          <th style="max-width:140px">المبلغ المحصل</th>
+          <th class="text-end fw-bold" style="max-width:120px">المتبقي بعد</th>
+          <th></th>
+        </tr>
       </thead>
       <tbody>
         <% openInvoices.forEach((inv) => { %>
-        <tr>
+        <tr class="table-row-hover">
           <td class="num"><%= inv.invoice_no %></td>
           <td class="num fw-bold" id="before-<%= inv.id %>"><%= Number(inv.remaining_amount).toFixed(4) %></td>
           <td style="max-width:160px">
@@ -192,15 +205,25 @@
     </table>
     </div>
     <div class="d-flex gap-2">
-      <button class="btn btn-brand"><i class="fa-solid fa-check ms-1"></i> تسجيل التحصيل</button>
-      <a href="/visits/<%= visit.id %>" class="btn btn-outline-secondary">إلغاء والرجوع</a>
+      <button class="btn btn-brand d-flex gap-2"><i class="fa-solid fa-check ms-1"></i> تسجيل التحصيل</button>
+      <a href="/visits/<%= visit.id %>" class="btn btn-outline-secondary d-flex gap-1"><i class="fa-solid fa-arrow-left ms-1"></i> إلغاء والرجوع</a>
     </div>
-  </form>
   <% } else { %><div class="text-muted">لا توجد فواتير آجلة مفتوحة لهذا العميل.</div><% } %>
 </div>
 <% } %>
 
 <script>
+  // Table row hover effect
+  document.querySelectorAll('.table tbody tr').forEach(row => {
+    row.addEventListener('mouseenter', function() {
+      this.style.backgroundColor = 'rgba(0,123,255,0.03)';
+    });
+    row.addEventListener('mouseleave', function() {
+      this.style.backgroundColor = '';
+    });
+  });
+
+  // Collection calculation script
   (() => {
     const inputs = document.querySelectorAll('.alloc-amount');
     const beforeCells = document.querySelectorAll('[id^="before-"]');
@@ -232,3 +255,6 @@
 </script>
 
 <%- include('../layout/footer') %>
+</div>
+</body>
+</html>

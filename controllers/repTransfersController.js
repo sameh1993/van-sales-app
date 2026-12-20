@@ -9,13 +9,18 @@ const { safeMessage } = require('../middleware/asyncHandler');
 
 async function index(req, res) {
   const scope = req.session.user.repId ? { repId: req.session.user.repId } : {};
-  const rows = await repTransferModel.list(scope);
-  res.render('rep_transfers/list', {
-    pageTitle: 'تحويلات المناديب',
-    active: 'rep_transfers',
-    rows,
-    userRepId: req.session.user.repId,
-  });
+  const conn = await pool.getConnection();
+  try {
+    const rows = await repTransferModel.list(scope, conn);
+    res.render('rep_transfers/list', {
+      pageTitle: 'تحويلات المناديب',
+      active: 'rep_transfers',
+      rows,
+      userRepId: req.session.user.repId,
+    });
+  } finally {
+    conn.release();
+  }
 }
 
 async function newForm(req, res) {
@@ -89,7 +94,7 @@ async function view(req, res) {
     }
 
     // التحقق من الصلاحية: يمكن للمرسل أو المستقبل أو admin رؤية التحويل
-    const userRepId = req.session.user.repId;
+    const userRepId = req.session.user.repId || 0;
     if (userRepId && Number(transfer.from_rep_id) !== Number(userRepId) && Number(transfer.to_rep_id) !== Number(userRepId)) {
       req.flash('error', 'ليس لديك صلاحية لعرض هذا التحويل');
       return res.redirect('/rep-transfers');

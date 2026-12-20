@@ -172,6 +172,9 @@
           <q-icon name="inventory_2" size="26px" />
           <div>لا يوجد رصيد مخزون حالي.</div>
         </div>
+        <div class="q-py-md text-center">
+          <q-btn @click="openTransferStock" color="primary" label="تحويل للصنديد" />
+        </div>
       </q-card>
 
       <!-- مديونية العملاء -->
@@ -189,10 +192,12 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import http, { apiError } from '@/api/http';
 
 const auth = useAuthStore();
+const router = useRouter();
 const summary = ref(null);
 const loading = ref(false);
 const error = ref('');
@@ -237,7 +242,12 @@ async function load() {
     loading.value = false;
   }
 }
+
 onMounted(load);
+
+function openTransferStock() {
+  router.push({ name: 'rep-to-rep-transfer' });
+}
 </script>
 
 <style scoped>

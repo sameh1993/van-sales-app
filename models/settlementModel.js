@@ -62,6 +62,11 @@ const Settlement = {
     return result.affectedRows > 0;
   },
 
+  // List settlements (alias for getPaginated with default filters)
+  async list(repId = null, status = null) {
+    return await this.getPaginated(repId, status);
+  },
+
   // Get settlements with pagination and filtering
   async getPaginated(repId = null, status = null, startDate = null, endDate = null, page = 1, limit = 20) {
     let query = 'SELECT * FROM settlements WHERE 1=1';

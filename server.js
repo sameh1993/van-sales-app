@@ -84,6 +84,7 @@ app.use('/urgent-visits', require('./routes/urgentVisits'));
 app.use('/targets', require('./routes/targets'));
 app.use('/settings', require('./routes/settings'));
 app.use('/invoice-returns', require('./routes/invoiceReturns'));
+app.use('/api', require('./routes/api'));
 app.use('/settlements', require('./routes/settlements'));
 app.use('/cash-remittances', require('./routes/cashRemittances'));
 app.use('/supplier-payments', require('./routes/supplier-payments'));

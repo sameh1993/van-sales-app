@@ -1,51 +1,60 @@
-<%- include('../layout/header') %>
+<!DOCTYPE html>
+<html dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>تحويل</title>
+</head>
+<body>
+<div dir="rtl">
+<% include ../layout/header %>
+
 <div class="card-x" dir="rtl">
-  <h5><i class="fa-solid fa-arrows-right-left ms-1"></i> تحويل <%= transfer.transfer_no %></h5>
+  <h5><i class="fa-solid fa-arrows-right-left ms-1"></i> <%= transfer.transfer_no %></h5>
   <div class="row g-3 mb-3">
     <div class="col-md-4">
-      <label class="form-label">من مندوب</label>
+      <label class="form-label">?? ?????</label>
       <div class="form-control readonly"><%= transfer.from_rep_name %></div>
     </div>
     <div class="col-md-4">
-      <label class="form-label">إلى مندوب</label>
+      <label class="form-label">??? ?????</label>
       <div class="form-control readonly"><%= transfer.to_rep_name %></div>
     </div>
     <div class="col-md-4">
-      <label class="form-label">الحالة</label>
-      <span class="badge-status badge-<%= transfer.status %>"><%= {pending:'قيد الانتظار', confirmed:'تم التأكيد', rejected:'مرفوض', expired:'منتهي الصلاحية', locked:'مُقفل'}[transfer.status] || transfer.status %></span>
-    </div>
-    <div class="col-md-4">
-      <label class="form-label">تاريخ الإنشاء</label>
-      <div class="form-control readonly"><%= transfer.created_at ? String(transfer.created_at).slice(0,16) : '—' %></div>
-    </div>
-    <div class="col-md-4">
-      <label class="form-label">انتهاء الصلاحية</label>
-      <div class="form-control readonly"><%= transfer.expires_at ? String(transfer.expires_at).slice(0,16) : '—' %></div>
-    </div>
-    <div class="col-md-4">
-      <label class="form-label">محاولات خاطئة</label>
-      <div class="form-control readonly"><%= transfer.failed_attempts || 0 %></div>
+      <label class="form-label">??????</label>
+      <span class="badge-status badge-<%= transfer && transfer.status ? transfer.status : 'pending' %>"><%= {pending:'??? ????????', confirmed:'?? ???????', rejected:'?????', expired:'????? ????????', locked:'?????'}[transfer.status || 'pending'] || transfer.status || 'pending' %></span>
     </div>
   </div>
+  <div class="col-md-4">
+    <label class="form-label">????? ???????</label>
+    <div class="form-control readonly"><%= transfer.created_at ? String(transfer.created_at).slice(0,16) : '-' %></div>
+  </div>
+  <div class="col-md-4">
+    <label class="form-label">?????? ????????</label>
+    <div class="form-control readonly"><%= transfer.expires_at ? String(transfer.expires_at).slice(0,16) : '-' %></div>
+  </div>
+  <div class="col-md-4">
+    <label class="form-label">??????? ?????</label>
+    <div class="form-control readonly"><%= transfer.failed_attempts || 0 %></div>
+  </div>
 
-  <% if (transfer.notes) { %>
   <div class="mb-3">
-    <label class="form-label">ملاحظات</label>
+    <label class="form-label">???????</label>
+    <% if (transfer.notes) { %>
     <div class="form-control readonly bg-light"><%= transfer.notes %></div>
+    <% } %>
   </div>
-  <% } %>
 
-  <% if (showSecretCode && transfer.secret_code_plain) { %>
+  <% if (showSecretCode && transfer && transfer.secret_code_plain) { %>
   <div class="alert alert-warning py-2 mb-3">
-    <strong>الكود السري:</strong> <span class="fs-5 fw-bold text-monospace"><%= transfer.secret_code_plain %></span>
-    <div class="small mt-1">أرسل هذا الكود للمندوب المستلم ليقوم بتأكيد الاستلام. لا تشاركه مع أي شخص آخر.</div>
+    <strong>????? ?????:</strong> <span class="fs-5 fw-bold text-monospace"><%= transfer.secret_code_plain %></span>
+    <div class="small mt-1">???? ??? ????? ??????? ??????? ????? ?????? ????????. ??  ?????? ?? ?? ??? ???.</div>
   </div>
   <% } %>
 
   <div class="mb-3">
-    <label class="form-label">الأصناف المحولة</label>
+    <label class="form-label">??????? ???????</label>
     <table class="table table-x">
-      <thead><tr><th>الصنف</th><th>الكود</th><th>الكمية</th></tr></thead>
+      <thead><tr><th>?????</th><th>?????</th><th>??????</th></tr></thead>
       <tbody>
         <% if (transfer.items && transfer.items.length) { %>
         <% transfer.items.forEach(it => { %>
@@ -56,7 +65,7 @@
         </tr>
         <% }) %>
         <% } else { %>
-        <tr><td colspan="3" class="text-center text-muted py-3">لا توجد أصناف</td></tr>
+        <tr><td colspan="3" class="text-center text-muted py-3">?? ???? ?????</td></tr>
         <% } %>
       </tbody>
     </table>
@@ -65,26 +74,28 @@
   <% if (transfer.status === 'pending') { %>
   <div class="d-flex gap-2 flex-wrap">
     <% if (canConfirm) { %>
-    <form method="POST" action="/rep-transfers/<%= transfer.id %>/confirm" onsubmit="return confirm('تأكيد استلام البضاعة؟')">
+    <form method="POST" action="/rep-transfers/<%= transfer.id %>/confirm" onsubmit="return confirm('????? ?????? ????????')">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div class="input-group flex-nowrap">
-        <input name="secret_code" class="form-control" type="text" maxlength="6" placeholder="أدخل الكود السري" required>
-        <button class="btn btn-success"><i class="fa-solid fa-check ms-1"></i> تأكيد</button>
+        <input name="secret_code" class="form-control" type="text" maxlength="6" placeholder="???? ????? ?????" required>
+        <button class="btn btn-success"><i class="fa-solid fa-check ms-1"></i> ????</button>
       </div>
     </form>
     <% } %>
     <% if (canReject) { %>
-    <form method="POST" action="/rep-transfers/<%= transfer.id %>/reject" onsubmit="return confirm('رفض التحويل وإعادة البضاعة؟')">
+    <form method="POST" action="/rep-transfers/<%= transfer.id %>/reject" onsubmit="return confirm('??? ??????? ?????? ????????')">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <input name="reason" class="form-control" type="text" placeholder="سبب الرفض">
-      <button class="btn btn-danger"><i class="fa-solid fa-ban ms-1"></i> رفض</button>
+      <input name="reason" class="form-control" type="text" placeholder="??? ?????">
+      <button class="btn btn-danger"><i class="fa-solid fa-ban ms-1"></i> ???</button>
     </form>
     <% } %>
-    <a href="/rep-transfers" class="btn btn-outline-secondary">رجوع للقائمة</a>
   </div>
-  <% } else {
-  %>
-  <a href="/rep-transfers" class="btn btn-outline-secondary">رجوع للقائمة</a>
+  <% } else { %>
+  <a href="/rep-transfers" class="btn btn-outline-secondary">???? ???????</a>
   <% } %>
 </div>
-<%- include('../layout/footer') %>
+
+<% include ../layout/footer %>
+</div>
+</body>
+</html>

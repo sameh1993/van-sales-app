@@ -129,4 +129,37 @@ router.post('/:id/verify-code', authService.hasPermission, async (req, res) => {
   }
 });
 
+router.post('/:id/edit', authService.hasPermission, async (req, res) => {
+  try {
+    const { newItems } = req.body;
+    const editorUserId = req.session.user.id;
+
+    const edited = await transferService.editTransferOrder(
+      req.params.id,
+      newItems,
+      editorUserId
+    );
+    if (!edited.affectedRows) {
+      return res.status(400).json({
+        success: false,
+        error: 'Transfer not found, not in pending status, or not authorized to edit'
+      });
+    }
+    return res.json({
+      success: true,
+      transferOrderId: edited.id,
+      newCode: edited.newCode,
+      status: 'pending',
+      reservedQty: edited.reserved_qty,
+      message: 'Transfer edited successfully. A new code has been generated and sent to the other party.',
+    });
+  } catch (error) {
+    console.error('Error editing transfer order:', error);
+    return res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to edit transfer order'
+    });
+  }
+});
+
 module.exports = router;

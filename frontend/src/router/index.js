@@ -17,6 +17,7 @@ import CashRemittance from '@/pages/CashRemittance.vue';
 import Treasury from '@/pages/Treasury.vue';
 import TeamFollowup from '@/pages/TeamFollowup.vue';
 import NotFound from '@/pages/NotFound.vue';
+import RepToRepTransfer from '@/pages/RepToRepTransfer.vue';
 
 const router = createRouter({
   history: createWebHistory('/app'),
@@ -42,6 +43,7 @@ const router = createRouter({
         { path: 'visits', name: 'visits', component: Visits, meta: { visitAccess: true } },
         { path: 'visits/:id', name: 'visit-detail', component: VisitDetail, props: true, meta: { visitAccess: true } },
         { path: 'visits/urgent', name: 'urgent-visits', component: UrgentVisits, meta: { repOnly: true } },
+    { path: 'rep-to-rep-transfer', name: 'rep-to-rep-transfer', component: RepToRepTransfer, meta: { repOnly: true } },
         { path: ':pathMatch(.*)*', name: 'not-found', component: NotFound },
       ],
     },
