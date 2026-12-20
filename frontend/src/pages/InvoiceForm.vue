@@ -134,6 +134,20 @@
             <q-input v-model="search" label="بحث في الأصناف" outlined dense clearable>
               <template #prepend><q-icon name="search" /></template>
             </q-input>
+            <q-select
+              v-model="selectedCategoryId"
+              :options="categoryOptions"
+              option-value="id"
+              option-label="name"
+              fill-input
+              use-input
+              map-options
+              emit-value
+              dense
+              outlined
+              label="فئة الصنف"
+              @filter="filterCategories"
+            />
           </div>
         </q-card-section>
 
@@ -143,7 +157,7 @@
           لا توجد بضاعة في مخزنك حالياً — راجع إذن الصرف أولاً
         </div>
 
-        <div v-else class="invoice-items-scroll">
+        <div>
           <table class="invoice-table invoice-items-table">
             <colgroup>
               <col style="width: 40%" />
@@ -161,7 +175,7 @@
             </thead>
             <tbody>
               <tr
-                v-for="item in visibleCustody"
+                v-for="item in custody.value"
                 :key="item.item_id"
                 :class="{ 'bg-teal-1': Number(qty[item.item_id]) > 0 }"
               >
@@ -202,7 +216,7 @@
                   </div>
                 </td>
               </tr>
-              <tr v-if="visibleCustody.length === 0">
+              <tr v-if="custody.value.length === 0">
                 <td colspan="4" class="text-center text-grey-7 q-pa-md">
                   لا توجد أصناف مطابقة للبحث
                 </td>
@@ -345,6 +359,8 @@ const openVisits = ref([]);
 const search = ref('');
 const qty = reactive({});
 
+const selectedCategoryId = ref(null);
+
 const preview = ref(null);
 const previewLoading = ref(false);
 const previewError = ref('');
@@ -478,17 +494,36 @@ const visitOptions = computed(() =>
     })),
 );
 
-const visibleCustody = computed(() => {
-  const term = search.value.trim();
-  if (!term) return custody.value;
-  return custody.value.filter((item) => item.name.includes(term));
-});
+const visibleCustody = computed(() => custody.value);
 
 const selectedItems = computed(() =>
   custody.value
     .filter((item) => Number(qty[item.item_id]) > 0)
-    .map((item) => ({ item_id: item.item_id, qty: Number(qty[item.item_id]) })),
+    .map((item) => ({
+      item_id: item.item_id,
+      qty: Number(qty[item.item_id]),
+      category_id: item.category_id || null,
+    })),
 );
+
+const categoryOptions = computed(() => {
+  // categories from meta or default empty
+  const cats = (meta.value && meta.value.categories) || [];
+  return cats.map((c) => ({ id: c.id, name: c.name }));
+});
+
+function filterCategories(val, update) {
+  update(() => {
+    const term = val.trim();
+    if (!term) {
+      selectedCategoryId.value = null;
+    } else {
+      const cat = categories.value.find((c) => c.name.includes(term));
+      if (cat) selectedCategoryId.value = cat.id;
+      else selectedCategoryId.value = null;
+    }
+  });
+}
 
 const canSubmit = computed(
   () =>

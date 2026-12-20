@@ -154,6 +154,7 @@ router.post(
         paymentType: req.body.payment_type,
         itemIds: items.map((i) => i.item_id),
         qtys: items.map((i) => i.qty),
+        categoryIds: items.map((i) => i.category_id || null),
       });
       return res.json(result);
     } catch (err) {
@@ -183,6 +184,7 @@ router.post(
         itemIds: items.map((i) => i.item_id),
         qtys: items.map((i) => i.qty),
         clientUuid: req.body.client_uuid,
+        categoryIds: items.map((i) => i.category_id || null),
       });
 
       return res.status(201).json({

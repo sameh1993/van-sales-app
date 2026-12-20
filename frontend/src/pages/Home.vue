@@ -128,7 +128,7 @@
         <div v-if="auth.canAccessSettlements" class="col-6 col-md-3">
           <router-link class="action-tile" :to="{ name: 'settlements' }">
             <div class="action-icon action-icon--green"><q-icon name="fact_check" size="22px" aria-hidden="true" /></div>
-            <div class="action-title">تسوية اليوم</div>
+            <div class="action-title">إقفال اليوم</div>
             <div class="action-caption">جرد العربية ومطابقة الخزنة</div>
           </router-link>
         </div>
@@ -173,7 +173,7 @@
           <div>لا يوجد رصيد مخزون حالي.</div>
         </div>
         <div class="q-py-md text-center">
-          <q-btn @click="openTransferStock" color="primary" label="تحويل للصنديد" />
+          <q-btn @click="openTransferStock" color="primary" label="تحويل لمندوب" />
         </div>
       </q-card>
 

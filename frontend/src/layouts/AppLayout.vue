@@ -89,6 +89,11 @@
           <q-item-section avatar><q-icon name="request_quote" /></q-item-section>
           <q-item-section>مديونية العملاء</q-item-section>
         </q-item>
+
+        <q-item v-if="auth.canAccessSettlements" clickable :to="{ name: 'settlements' }" exact active-class="bg-primary text-white">
+          <q-item-section avatar><q-icon name="fact_check" /></q-item-section>
+          <q-item-section>إقفال اليوم</q-item-section>
+        </q-item>
       </q-list>
     </q-drawer>
 

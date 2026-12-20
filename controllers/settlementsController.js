@@ -160,12 +160,22 @@ async function apiCreate(req, res) {
       clientUuid: req.body.client_uuid || null,
     });
 
-    return res.status(result.duplicated ? 200 : 201).json({
+    //Handling different return scenarios from model
+    if (result.error) {
+      return res.status(400).json({ error: result.error, code: 'VISIT_OPEN' });
+    }
+    if (result.duplicated) {
+      return res.status(200).json({
+        id: Number(result.id),
+        duplicated: true,
+        message: 'تم إقفال هذا اليوم بالفعل — لم يتم تسجيل إقفال جديد',
+      });
+    }
+
+    return res.status(201).json({
       id: Number(result.id),
-      duplicated: Boolean(result.duplicated),
-      message: result.duplicated
-        ? 'التسوية دي محفوظة بالفعل — لم يتم ترحيل أي حركة جديدة'
-        : 'تم حفظ التسوية ومطابقة المخزن والخزنة',
+      duplicated: false,
+      message: 'تم إقفال اليوم وتسوية المخزن والخزنة بنجاح',
     });
   } catch (err) {
     return apiFail(res, err);

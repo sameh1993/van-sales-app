@@ -93,7 +93,7 @@ const TITLES = {
   'visit-detail': 'تفاصيل الزيارة',
   home: 'الرئيسية',
   'customer-debts': 'مديونية العملاء',
-  settlements: 'تسوية اليوم',
+  settlements: 'إقفال اليوم',
   'cash-remittances': 'التوريد النقدي',
   treasury: 'خزنتي',
   'team-followup': 'متابعة الفريق',

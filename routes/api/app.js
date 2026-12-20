@@ -77,13 +77,135 @@ router.use('/cash-remittances', require('./cashRemittances'));
 router.use('/supervisor', require('./supervisor'));
 router.use('/batches', require('./batches'));
 
-// مخزون مندوب لنموذج تحويل بين مندوبين (U5)
-router.get('/reps/:repId/stock', async (req, res, next) => {
+// ---- تحويل بين المناديب (U5) لنطبيق /app — نفس نموذج الواجهة الإدارية ----
+const pool = require('../../config/db');
+const repTransferModel = require('../../models/repTransferModel');
+
+router.get('/reps', can('rep_transfer.create'), async (req, res, next) => {
   try {
-    const repTransferModel = require('../../models/repTransferModel');
+    res.json({ reps: await repTransferModel.listActiveReps() });
+  } catch (err) { next(err); }
+});
+
+router.get('/reps/:repId/stock', can('rep_transfer.create'), async (req, res, next) => {
+  try {
     const stock = await repTransferModel.getRepStock(req.params.repId);
     res.json(stock);
   } catch (err) { next(err); }
+});
+
+router.get('/rep-transfers', can('rep_transfer.view'), async (req, res, next) => {
+  const conn = await pool.getConnection();
+  try {
+    const scope = req.session.user.repId ? { repId: req.session.user.repId } : {};
+    const rows = await repTransferModel.list(scope, conn);
+    // لا نُرسل الكود السري ولا تجزئته في القائمة
+    const transfers = rows.map((r) => ({
+      id: r.id,
+      transfer_no: r.transfer_no,
+      from_rep_id: r.from_rep_id,
+      to_rep_id: r.to_rep_id,
+      from_rep_name: r.from_rep_name,
+      to_rep_name: r.to_rep_name,
+      status: r.status,
+      notes: r.notes,
+      created_at: r.created_at,
+      completed_at: r.completed_at,
+      cancelled_at: r.cancelled_at,
+    }));
+    res.json({ transfers });
+  } catch (err) { next(err); }
+  finally { conn.release(); }
+});
+
+router.get('/rep-transfers/:id', can('rep_transfer.view'), async (req, res, next) => {
+  const conn = await pool.getConnection();
+  try {
+    const transfer = await repTransferModel.findById(req.params.id, conn);
+    if (!transfer) return res.status(404).json({ error: 'التحويل غير موجود' });
+    const userRepId = Number(req.session.user.repId || 0);
+    if (userRepId && Number(transfer.from_rep_id) !== userRepId && Number(transfer.to_rep_id) !== userRepId) {
+      return res.status(403).json({ error: 'ليس لديك صلاحية لعرض هذا التحويل' });
+    }
+    const showSecretCode = transfer.status === 'pending' && Number(transfer.from_rep_id) === userRepId;
+    const canConfirm = transfer.status === 'pending' && Number(transfer.to_rep_id) === userRepId;
+    const canReject = transfer.status === 'pending' && Number(transfer.from_rep_id) === userRepId;
+    const { code_hash, secret_code_plain, ...safeTransfer } = transfer;
+    return res.json({
+      transfer: showSecretCode ? { ...safeTransfer, secret_code_plain } : safeTransfer,
+      showSecretCode,
+      canConfirm,
+      canReject,
+    });
+  } catch (err) { next(err); }
+  finally { conn.release(); }
+});
+
+router.post('/rep-transfers', can('rep_transfer.create'), async (req, res, next) => {
+  const conn = await pool.getConnection();
+  try {
+    const userRepId = Number(req.session.user.repId || 0);
+    const fromRepId = Number(req.body.fromRepId || userRepId);
+    if (userRepId && fromRepId !== userRepId) {
+      return res.status(403).json({ error: 'لا يمكنك التحويل من مخزن مندوب آخر' });
+    }
+    const toRepId = Number(req.body.toRepId);
+    const items = (Array.isArray(req.body.items) ? req.body.items : [])
+      .map((it) => ({ itemId: Number(it.itemId || it.id), qty: Number(it.qty) }))
+      .filter((it) => it.itemId > 0 && it.qty > 0);
+    if (!toRepId || !items.length) {
+      return res.status(400).json({ error: 'يجب اختيار المندوب المستلم وصنف واحد على الأقل بكمية صحيحة' });
+    }
+    const result = await repTransferModel.create({
+      fromRepId,
+      toRepId,
+      items,
+      userId: req.session.user.id,
+      notes: req.body.notes || null,
+      clientUuid: req.body.clientUuid || null,
+    }, conn);
+    return res.status(201).json({ transfer: result });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  } finally { conn.release(); }
+});
+
+router.post('/rep-transfers/:id/confirm', can('rep_transfer.confirm'), async (req, res, next) => {
+  const conn = await pool.getConnection();
+  try {
+    const transfer = await repTransferModel.findById(req.params.id, conn);
+    if (!transfer) return res.status(404).json({ error: 'التحويل غير موجود' });
+    if (Number(transfer.to_rep_id) !== Number(req.session.user.repId || 0)) {
+      return res.status(403).json({ error: 'هذا التحويل ليس لك' });
+    }
+    const result = await repTransferModel.confirm({
+      transferId: Number(req.params.id),
+      secretCode: String(req.body.secret_code || ''),
+      userId: req.session.user.id,
+    }, conn);
+    return res.json({ transfer: result, message: 'تم تأكيد التحويل ونقل الأصناف لمخزنك' });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  } finally { conn.release(); }
+});
+
+router.post('/rep-transfers/:id/reject', can('rep_transfer.reject'), async (req, res, next) => {
+  const conn = await pool.getConnection();
+  try {
+    const transfer = await repTransferModel.findById(req.params.id, conn);
+    if (!transfer) return res.status(404).json({ error: 'التحويل غير موجود' });
+    if (Number(transfer.from_rep_id) !== Number(req.session.user.repId || 0)) {
+      return res.status(403).json({ error: 'هذا التحويل ليس لك' });
+    }
+    const result = await repTransferModel.reject({
+      transferId: Number(req.params.id),
+      userId: req.session.user.id,
+      reason: req.body.reason,
+    }, conn);
+    return res.json({ transfer: result, message: 'تم إلغاء التحويل وإعادة الأصناف لمخزنك' });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  } finally { conn.release(); }
 });
 
 module.exports = router;

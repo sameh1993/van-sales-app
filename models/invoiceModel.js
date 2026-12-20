@@ -216,7 +216,7 @@ async function formData(repId) {
 async function prepareInvoice(conn, input) { return invoicePreparationModel.prepareInvoice(conn, input, { repAssets, findActiveItems, currentDate }); }
 
 /** معاينة الفاتورة على السيرفر بدون أي كتابة في قاعدة البيانات */
-async function preview({ repId, customerId, visitId, paymentType, itemIds, qtys }) {
+async function preview({ repId, customerId, visitId, paymentType, itemIds, qtys, categoryIds }) {
   const conn = await pool.getConnection();
   try {
     const prep = await prepareInvoice(conn, {
@@ -226,6 +226,7 @@ async function preview({ repId, customerId, visitId, paymentType, itemIds, qtys 
       paymentType,
       itemIds,
       qtys,
+      categoryIds,
       lock: false,
     });
 
@@ -283,7 +284,7 @@ async function preview({ repId, customerId, visitId, paymentType, itemIds, qtys 
   }
 }
 
-async function create({ repId, userId, customerId, visitId, paymentType, itemIds, qtys, clientUuid }) {
+async function create({ repId, userId, customerId, visitId, paymentType, itemIds, qtys, clientUuid, categoryIds }) {
   if (clientUuid && !UUID_RE.test(String(clientUuid))) throw new Error('معرّف طلب الفاتورة غير صالح');
   const conn = await pool.getConnection();
   try {
@@ -296,7 +297,7 @@ async function create({ repId, userId, customerId, visitId, paymentType, itemIds
       }
       await conn.commit();
       return {
-        invoiceId: Number(replay.id), invoiceNo: replay.invoice_no, status: replay.status,
+        invoiceId: Number(replay.invoiceId), invoiceNo: replay.invoice_no, status: replay.status,
         visitId: replay.visit_id ? Number(replay.visit_id) : null,
         totals: {
           subtotal: money.round(replay.subtotal, 4),

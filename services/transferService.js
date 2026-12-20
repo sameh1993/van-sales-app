@@ -49,12 +49,7 @@ const transferService = {
     const transfer = await TransferOrder.findById(transferId);
     if (!transfer) throw new Error('Transfer not found');
     
-    // Get sender and receiver names
-    const [senderRows] = await TransferOrder.query(
-      'SELECT u.name FROM users u JOIN reps r ON r.id = ? AND r.user_id = u.id',
-      [transfer.sender_id]
-    );
-    // Note: simplified - in production would query proper names
+    // أسماء الأطراف تُشتق من نوع التحويل (بدون SQL في طبقة الخدمة)
     
     // Create notifications for both parties
     const senderName = transfer.sender_type === 'rep' ? 'مندوب' : 'أmino المخزن';

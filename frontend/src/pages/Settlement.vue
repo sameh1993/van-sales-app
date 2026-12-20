@@ -2,10 +2,10 @@
   <div>
     <div class="row items-center justify-between q-mb-md q-gutter-sm">
       <div>
-        <div class="text-h5 text-weight-bold">تسوية اليوم</div>
+        <div class="text-h5 text-weight-bold">إقفال اليوم</div>
         <div class="text-caption text-grey-7">
-          <template v-if="auth.canSubmitSettlement">جرد مخزن العربية ومطابقة الخزنة قبل إنهاء اليوم</template>
-          <template v-else>متابعة تسويات المناديب</template>
+          <template v-if="auth.canSubmitSettlement">جرد مخزن العربية ومطابقة الخزنة لإقفال اليوم</template>
+          <template v-else>متابعة إقفالات المناديب</template>
           <span v-if="meta?.warehouse_name">· {{ meta.warehouse_name }}</span>
         </div>
       </div>
@@ -15,6 +15,14 @@
     <q-banner v-if="error" rounded class="bg-red-1 text-negative q-mb-md">
       <template #avatar><q-icon name="error" color="negative" /></template>
       {{ error }}
+    </q-banner>
+
+    <q-banner v-if="todayClosed" rounded class="bg-green-1 text-positive q-mb-md">
+      <template #avatar><q-icon name="check_circle" color="positive" size="28px" /></template>
+      <div class="text-weight-bold">تم إقفال اليوم بنجاح</div>
+      <div class="text-caption">
+        تم تسوية المخزن والخزنة — الكميات والتوريد النقدي <span class="text-negative">مش قابل للتعديل</span>
+      </div>
     </q-banner>
 
     <div v-if="loading && !meta && !history.length" class="q-pa-xl text-center">
@@ -79,6 +87,8 @@
                   outlined
                   label="الفعلي"
                   class="num"
+                  :disabled="todayClosed"
+                  :style="{ opacity: todayClosed ? 0.5 : 1 }"
                 />
               </q-item-section>
               <q-item-section side style="min-width: 76px" class="items-center">
@@ -105,6 +115,8 @@
                   dense
                   label="النقدية الفعلية"
                   class="num"
+                  :disabled="todayClosed"
+                  :style="{ opacity: todayClosed ? 0.5 : 1 }"
                 />
               </div>
               <div class="col-12 col-sm-8">
@@ -126,7 +138,7 @@
             <q-btn
               color="primary"
               icon="task_alt"
-              label="حفظ التسوية"
+              label="إقفال اليوم"
               no-caps
               class="text-weight-bold"
               :loading="saving"
@@ -142,7 +154,7 @@
 
       <q-card flat bordered>
         <q-card-section class="row items-center justify-between">
-          <div class="text-subtitle1 text-weight-bold">آخر التسويات</div>
+          <div class="text-subtitle1 text-weight-bold">آخر الإقفالات</div>
           <q-btn flat color="primary" no-caps icon="list" label="تحديث" :loading="loading" @click="load" />
         </q-card-section>
         <q-separator />
@@ -199,6 +211,14 @@ let clientUuid = uuid();
 const items = computed(() => meta.value?.items || []);
 const cash = computed(() => meta.value?.cash || {});
 const canWrite = computed(() => Boolean(auth.canSubmitSettlement));
+
+const todayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const todayClosed = computed(() => history.value.some(
+  (row) => String(row.settlement_date || '').slice(0, 10) === todayKey() && row.status === 'closed',
+));
 
 /** وحدات بأربع خانات عشرية (BigInt) — بدون أي حساب عائم للمبالغ */
 function toUnits(value) {
@@ -257,7 +277,7 @@ const hasVariance = computed(() => cashVariance.value !== 0n || items.value.some
 const cashVarianceClass = computed(() => varianceClassOf(cashVariance.value));
 
 const canSubmit = computed(() => {
-  if (!canWrite.value || saving.value || !meta.value) return false;
+  if (!canWrite.value || saving.value || !meta.value || todayClosed.value) return false;
   if (String(actualCash.value).trim() === '') return false;
   if (hasVariance.value && !notes.value.trim()) return false;
   return true;
@@ -287,7 +307,7 @@ async function load() {
     history.value = listResponse.data.rows || [];
     if (metaResponse) applyMeta(metaResponse.data);
   } catch (err) {
-    error.value = apiError(err, 'تعذر تحميل بيانات التسوية');
+    error.value = apiError(err, 'تعذر تحميل بيانات إقفال اليوم');
   } finally {
     loading.value = false;
   }
@@ -304,11 +324,26 @@ async function submit() {
       client_uuid: clientUuid,
       items: items.value.map((item) => ({ item_id: item.item_id, actual_qty: item.actual })),
     });
-    Notify.create({ type: data.duplicated ? 'info' : 'positive', message: data.message });
+    // التعامل مع حالات العودة المختلفة من الموديل
+    if (data.error) {
+      // caso: الزيارة ouverte - لا يمكن الإقفال
+      if (data.code === 'VISIT_OPEN') {
+        error.value = data.error;
+        Notify.create({ type: 'negative', message: 'لا يمكن إقفال اليوم بينما هناك زيارات مفتوحة، أغلق الزيارات أولاً ثم حاول مرة أخرى' });
+        return;
+      }
+      // otros casos duplicados أو generic
+      Notify.create({ type: 'info', message: data.message || 'حدث خطأ' });
+      return;
+    }
+    Notify.create({
+      type: data.duplicated ? 'info' : 'positive',
+      message: data.message || (data.duplicated ? 'تم إقفال هذا اليوم بالفعل' : 'تم إقفال اليوم بنجاح'),
+    });
     notes.value = '';
     await load();
   } catch (err) {
-    error.value = apiError(err, 'تعذر حفظ التسوية');
+    error.value = apiError(err, 'تعذر إقفال اليوم');
     Notify.create({ type: 'negative', message: error.value });
   } finally {
     saving.value = false;

@@ -12,7 +12,7 @@ const stockModel = require('./stockModel');
 
 const SECRET_CODE_LENGTH = 6;
 const MAX_FAILED_ATTEMPTS = 5;
-const LOCK_DURATION_MINUTES = 5;
+const LOCK_DURATION_MINUTES = 10;
 
 /** إنشاء كود سري عشوائي 6 أرقام */
 function generateSecretCode() {
@@ -73,17 +73,18 @@ async function create({ fromRepId, toRepId, items, userId, notes, clientUuid }, 
   const secretCode = generateSecretCode();
   const secretCodeHash = await hashSecretCode(secretCode);
 
-  // رقم التحويل
+  // رقم التحويل وصالحية الكود (24 ساعة)
   const transferNo = await documentSequenceModel.nextNumber(conn, 'REPTR');
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
   const [result] = await conn.query(
     `INSERT INTO rep_transfers
       (transfer_no, from_rep_id, to_rep_id, from_warehouse_id, to_warehouse_id,
-       code_hash, secret_code_plain,
-       status, created_by, notes, created_at)
-     VALUES (?,?,?,?,?,?,?,?,'pending',?,?,NOW())`,
+       code_hash, secret_code_plain, client_uuid,
+       status, created_by, notes, created_at, expires_at)
+     VALUES (?,?,?,?,?,?,?,?,'pending',?,?,NOW(),?)`,
     [transferNo, fromRepId, toRepId, fromRep.warehouse_id, toRep.warehouse_id,
-     secretCodeHash, secretCode, clientUuid || null, userId, notes || null]
+     secretCodeHash, secretCode, clientUuid || null, userId, notes || null, expiresAt]
   );
   const transferId = result.insertId;
 
@@ -173,9 +174,26 @@ async function confirm({ transferId, secretCode, userId }, conn) {
   const transfer = await findById(transferId, conn);
   if (!transfer) throw new Error('التحويل غير موجود');
 
+  // فتح القفل تلقائياً بعد انتهاء مدة الحظر (10 دقائق) دون إلغاء التحويل
+  if (transfer.status === 'locked') {
+    const [unlocked] = await conn.query(
+      `UPDATE rep_transfers SET status='pending', code_attempts=0, code_locked_until=NULL
+       WHERE id=? AND status='locked' AND code_locked_until IS NOT NULL AND code_locked_until <= NOW()`,
+      [transferId]
+    );
+    if (unlocked.affectedRows) {
+      transfer.status = 'pending';
+      transfer.code_attempts = 0;
+      transfer.code_locked_until = null;
+    }
+  }
+
   // التحقق من القفل
   if (transfer.status === 'locked') {
-    throw new Error('التحويل مقفل مؤقتًا بسبب محاولات خاطئة متكررة');
+    const remaining = transfer.code_locked_until
+      ? Math.max(1, Math.ceil((new Date(transfer.code_locked_until).getTime() - Date.now()) / 60000))
+      : LOCK_DURATION_MINUTES;
+    throw new Error(`الإدخال مقفل مؤقتاً بسبب محاولات خاطئة متكررة — حاول بعد ${remaining} دقيقة`);
   }
   if (transfer.status !== 'pending') {
     throw new Error(`التحويل ليس في حالة انتظار (الحالة الحالية: ${transfer.status})`);
@@ -265,6 +283,17 @@ async function getRepStock(repId) {
   return { stock: rows };
 }
 
+/** قائمة المناديب النشطين لاختيار المندوب المستلم في تطبيق /app */
+async function listActiveReps() {
+  const [rows] = await db(null).query(
+    `SELECT r.id, u.name AS name
+     FROM reps r JOIN users u ON u.id = r.user_id
+     WHERE r.is_active = 1 AND u.is_active = 1
+     ORDER BY u.name`
+  );
+  return rows;
+}
+
 /** البحث عن تحويل بمعرّف الطلب (idempotency) */
 async function findByClientUuid(clientUuid, conn) {
   if (!clientUuid) return null;
@@ -282,6 +311,7 @@ module.exports = {
   reject,
 
   getRepStock,
+  listActiveReps,
   findByClientUuid,
   generateSecretCode,
   SECRET_CODE_LENGTH,

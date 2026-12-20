@@ -258,9 +258,12 @@ CREATE TABLE IF NOT EXISTS items (
     avg_cost        DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'متوسط التكلفة المتحرك على مستوى الشركة (FR-026)',
     tax_code        VARCHAR(30) NOT NULL DEFAULT 'STANDARD',
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    category_id     INT UNSIGNED NULL COMMENT 'فئة الصنف (يرتبط بـ item_categories)',
     supplier_payment_approval_limit DECIMAL(18,4) NULL DEFAULT NULL COMMENT 'حد اعتماد سداد المورد (NULL/0 = لا يمكنه الاعتماد)',
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (category_id) REFERENCES item_categories(id) ON DELETE SET NULL,
+    UNIQUE KEY uq_items_category (category_id, name)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS suppliers (
@@ -274,7 +277,20 @@ CREATE TABLE IF NOT EXISTS suppliers (
 ) ENGINE=InnoDB;
 
 -- ============================================================
--- 3.5 شرائح الأسعار والعروض (قسم 1.6)
+-- 1.12.12 تصنيف الأصناف (للفاتورة)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS item_categories (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name            VARCHAR(100) NOT NULL,
+    sort_order      INT UNSIGNED NOT NULL DEFAULT 0,
+    is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_item_categories_name (name)
+) ENGINE=InnoDB;
+
+-- ============================================================
+-- 4. الفوركاست (مقترح من المندوب -> معتمد من المدير)
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS price_lists (
