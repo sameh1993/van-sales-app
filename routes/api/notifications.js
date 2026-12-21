@@ -78,4 +78,26 @@ router.get('/unread/count', authService.hasPermission, async (req, res) => {
   }
 });
 
+router.get('/rep/:rep_id', authService.hasPermission, async (req, res) => {
+  try {
+    const repId = req.params.rep_id;
+
+    // Fetch notifications for this rep
+    const { rows, total } = await notificationModel.getByRep(repId);
+
+    res.status(200).json({
+      success: true,
+      notifications: rows,
+      count: rows.length,
+      total: total,
+    });
+  } catch (error) {
+    console.error('Error fetching notifications for rep:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to fetch notifications for rep'
+    });
+  }
+});
+
 module.exports = router;

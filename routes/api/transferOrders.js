@@ -5,12 +5,31 @@ const authService = require('../../services/authService');
 
 router.post('/', authService.hasPermission, async (req, res) => {
   try {
-    const { senderType, senderId, receiverType, receiverId, items } = req.body;
+    // Support both warehouse→rep and rep→rep transfer types
+    // Warehouse→rep: senderType='warehouse_master', senderId=warehouseId, receiverType='rep', receiverId=repId
+    // Rep→rep: sender_rep_id and receiver_rep_id fields provided
+    let senderType, senderId, receiverType, receiverId, items;
+
+    if (req.body.sender_rep_id && req.body.receiver_rep_id) {
+      // Rep-to-rep transfer variant
+      senderType = 'rep';
+      senderId = req.body.sender_rep_id;
+      receiverType = 'rep';
+      receiverId = req.body.receiver_rep_id;
+      items = req.body.items;
+    } else {
+      // Warehouse→rep transfer (original format)
+      senderType = req.body.senderType;
+      senderId = req.body.senderId;
+      receiverType = req.body.receiverType;
+      receiverId = req.body.receiverId;
+      items = req.body.items;
+    }
 
     if (!senderType || !senderId || !receiverType || !receiverId || !items || !items.length) {
       return res.status(400).json({
         success: false,
-        error: 'Invalid input: senderType, senderId, receiverType, receiverId, and items are required'
+        error: 'Invalid input: required fields are missing'
       });
     }
 
@@ -21,9 +40,6 @@ router.post('/', authService.hasPermission, async (req, res) => {
       receiverId,
       items
     );
-
-    // Generate notification for the receiver
-    // Note: In full implementation, would create notification
 
     res.status(201).json({
       success: true,
@@ -65,66 +81,32 @@ router.get('/in-transit', authService.hasPermission, async (req, res) => {
   }
 });
 
-router.post('/:id/verify-code', authService.hasPermission, async (req, res) => {
+router.post('/:id/confirm', authService.hasPermission, async (req, res) => {
   try {
-    const { code } = req.body;
     const { id } = req.params;
 
-    if (!code) {
-      // Count current attempts from the transfer order
-      const transfer = await TransferOrder.findById(id);
-      const attempts = transfer ? transfer.attempts + 1 : 1;
-
-      // After 5 failed attempts, block input for 10 minutes without canceling
-      let blocked_until = null;
-      if (attempts >= 5) {
-        const blockMinutes = 10;
-        blocked_until = new Date(Date.now() + blockMinutes * 60 * 1000);
-      }
-
-      return res.status(422).json({
-        success: false,
-        error: 'Invalid code',
-        attempts,
-        blocked_until: blocked_until ? blocked_until.toISOString() : null,
-        message: attempts >= 5 ? 'تم حظر المدخلات مؤقتاً، سيعود الإدخال خلال 10 دقائق دون إلغاء التحويل' : 'كود خاطئ'
-      });
-    }
-
-    // Verify code and complete transfer
-    const completed = await transferService.verifyCodeAndComplete(id, code);
+    // Confirm transfer - no code required per decision 1
+    // The system verifies the user is the receiver and completes the transfer
+    const completed = await transferService.confirmTransfer(id);
     if (completed) {
       return res.status(200).json({
         success: true,
         completed: true,
-        message: 'Transfer completed successfully. Code verified.',
+        message: 'Transfer completed successfully.',
         attempts: 0,
-        blocked_until: null,
       });
     }
 
-    // Code was invalid
-    const transfer = await TransferOrder.findById(id);
-    const newAttempts = (transfer ? transfer.attempts : 0) + 1;
-
-    let blocked_until = null;
-    if (newAttempts >= 5) {
-      const blockMinutes = 10;
-      blocked_until = new Date(Date.now() + blockMinutes * 60 * 1000);
-    }
-
-    return res.status(422).json({
+    return res.status(400).json({
       success: false,
-      error: 'Invalid code',
-      attempts: newAttempts,
-      blocked_until: blocked_until ? blocked_until.toISOString() : null,
-      message: newAttempts >= 5 ? 'تم حظر المدخلات مؤقتاً، سيعود الإدخال خلال 10 دقائق دون إلغاء التحويل' : 'كود خاطئ'
+      error: 'Failed to confirm transfer',
+      attempts: 0,
     });
   } catch (error) {
-    console.error('Error verifying code:', error);
+    console.error('Error confirming transfer:', error);
     return res.status(500).json({
       success: false,
-      error: error.message || 'Failed to verify code'
+      error: error.message || 'Failed to confirm transfer'
     });
   }
 });

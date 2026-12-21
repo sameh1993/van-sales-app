@@ -3,7 +3,7 @@
     <div class="row items-center justify-between q-mb-md q-gutter-sm">
       <div>
         <div class="text-h5 text-weight-bold">التحويل بين المناديب</div>
-        <div class="text-caption text-grey-7">نقل أصناف من مخزن عربتك إلى مندوب آخر بكود سري</div>
+        <div class="text-caption text-grey-7">نقل أصناف من مخزنك إلى مندوب آخر، ويؤكد المستلم من صفحته</div>
       </div>
       <q-btn flat round icon="refresh" :loading="loading" aria-label="تحديث" @click="load" />
     </div>
@@ -97,16 +97,16 @@
               :key="t.id"
               clickable
               v-ripple
-              :class="{ 'transfer-success': t.status === 'confirmed' }"
+              :class="{ 'transfer-confirmed': t.status === 'completed' }"
               @click="openTransfer(t.id)"
             >
               <q-item-section avatar>
-                <q-icon :name="t.status === 'confirmed' ? 'check_circle' : 'swap_horiz'" :color="statusColor(t.status)" />
+                <q-icon :name="t.status === 'completed' ? 'check_circle' : 'swap_horiz'" :color="statusColor(t.status)" />
               </q-item-section>
               <q-item-section>
                 <q-item-label class="text-weight-bold">
                   {{ t.transfer_no }}
-                  <q-icon v-if="t.status === 'confirmed'" name="verified" color="positive" size="16px" class="q-ml-xs" />
+                  <q-icon v-if="t.status === 'completed'" name="verified" color="positive" size="16px" class="q-ml-xs" />
                 </q-item-label>
                 <q-item-label caption>{{ t.from_rep_name }} ← {{ t.to_rep_name }}</q-item-label>
               </q-item-section>
@@ -130,7 +130,7 @@
           </q-badge>
         </q-card-section>
         <q-separator />
-        <q-banner v-if="detail?.transfer?.status === 'confirmed'" rounded class="bg-green-1 text-positive q-ma-md q-mb-none">
+        <q-banner v-if="detail?.transfer?.status === 'completed'" rounded class="bg-green-1 text-positive q-ma-md q-mb-none">
           <template #avatar><q-icon name="check_circle" color="positive" size="28px" /></template>
           <div class="text-weight-bold">تم الإتمام بنجاح</div>
           <div class="text-caption">تم نقل الأصناف إلى مخزن المندوب المستلم</div>
@@ -147,45 +147,29 @@
             <div class="text-caption text-grey-7">من / إلى</div>
             <div>{{ detail?.transfer?.from_rep_name }} ← {{ detail?.transfer?.to_rep_name }}</div>
           </div>
-          <div v-if="detail?.showSecretCode" class="bg-amber-1 text-dark q-pa-sm rounded-borders q-mb-md">
-            الكود السري: <b class="num">{{ detail.transfer.secret_code_plain }}</b> — أرسله للمندوب المستلم
+          <div v-if="detail?.transfer?.status === 'pending'" class="bg-yellow-1 text-dark q-pa-sm rounded-borders q-mb-md">
+            <div class="text-weight-bold">التحويل pending - سيتم نقل المخزون عند التأكيد</div>
+            <div class="text-caption text-grey-7">اضغط على "تأكيد الاستلام" لإتمام التحويل</div>
           </div>
-
-          <div class="text-subtitle2 text-weight-bold q-mb-sm">الأصناف</div>
-          <q-list dense separator bordered class="rounded-borders">
-            <q-item v-for="it in detail?.transfer?.items || []" :key="it.id">
-              <q-item-section>{{ it.item_name }}</q-item-section>
-              <q-item-section side><span class="num">{{ fmtQty(it.qty) }}</span></q-item-section>
-            </q-item>
-          </q-list>
-
-          <template v-if="detail?.canConfirm">
-            <q-input v-model="secretCodeInput" outlined dense maxlength="6" label="الكود السري (6 أرقام)" class="q-mt-md" />
-          </template>
-          <template v-if="detail?.canReject">
-            <q-input v-model="rejectReason" outlined dense label="سبب الإلغاء" class="q-mt-md" />
-          </template>
+          <div v-if="detail?.transfer?.status === 'cancelled'" class="bg-red-1 text-negative q-pa-sm rounded-borders q-mb-none">
+            <div class="text-weight-bold">تم إلغاء التحويل</div>
+            <div class="text-caption">لم يتم نقل أي أصناف</div>
+          </div>
+          <q-card-section>
+            <div class="text-caption text-grey-7">الأصناف</div>
+            <q-list dense separator bordered class="rounded-borders">
+              <q-item v-for="it in detail?.transfer?.items || []" :key="it.id">
+                <q-item-section>{{ it.item_name }}</q-item-section>
+                <q-item-section side><span class="num">{{ fmtQty(it.qty) }}</span></q-item-section>
+                </q-item>
+            </q-list>
+          </q-card-section>
+          <q-card-actions align="left" class="q-pa-md">
+            <q-btn v-if="detail?.canConfirm" unelevated color="positive" no-caps label="تأكيد الاستلام" :loading="saving" @click="confirmTransfer" />
+            <q-btn v-if="detail?.canCancel" unelevated color="negative" no-caps label="إلغاء التحويل" :loading="saving" @click="rejectTransfer" />
+            <q-btn flat no-caps color="grey-7" label="إغلاق" v-close-popup />
+          </q-card-actions>
         </q-card-section>
-        <q-card-actions align="left" class="q-pa-md">
-          <q-btn v-if="detail?.canConfirm" unelevated color="positive" no-caps label="تأكيد الاستلام" :loading="saving" @click="confirmTransfer" />
-          <q-btn v-if="detail?.canReject" unelevated color="negative" no-caps label="إلغاء التحويل" :loading="saving" @click="rejectTransfer" />
-          <q-btn flat no-caps color="grey-7" label="إغلاق" v-close-popup />
-        </q-card-actions>
-      </q-card>
-    </q-dialog>
-
-    <!-- عرض الكود مرة واحدة بعد الإنشاء -->
-    <q-dialog v-model="showSecret">
-      <q-card style="min-width: 320px">
-        <q-card-section class="text-center">
-          <q-icon name="check_circle" color="positive" size="48px" />
-          <div class="text-h6 q-mt-sm">تم إنشاء التحويل</div>
-          <div class="text-caption text-grey-7">أرسل هذا الكود للمندوب المستلم لتأكيد الاستلام</div>
-          <div class="text-h4 text-weight-bold num q-mt-md">{{ secretCode }}</div>
-        </q-card-section>
-        <q-card-actions align="center" class="q-pb-md">
-          <q-btn unelevated color="primary" no-caps label="تم" v-close-popup />
-        </q-card-actions>
       </q-card>
     </q-dialog>
   </div>
@@ -213,21 +197,6 @@ const error = ref('');
 
 const showDetail = ref(false);
 const detail = ref(null);
-const secretCodeInput = ref('');
-const rejectReason = ref('');
-
-const showSecret = ref(false);
-const secretCode = ref('');
-
-const receiverOptions = computed(() => reps.value.filter((r) => Number(r.id) !== myRepId.value));
-
-const selectedRows = computed(() =>
-  stockItems.value
-    .filter((it) => Number(selected.value[it.item_id]) > 0)
-    .map((it) => ({ itemId: Number(it.item_id), qty: Number(selected.value[it.item_id]) }))
-);
-const selectedCount = computed(() => selectedRows.value.length);
-
 const lockMinutes = computed(() => {
   const until = detail.value?.transfer?.code_locked_until;
   if (!until) return 10;
@@ -279,12 +248,9 @@ async function createTransfer() {
       notes: notes.value || null,
       clientUuid: uuid(),
     });
-    secretCode.value = data.transfer?.secretCode || '';
-    showSecret.value = true;
-    notes.value = '';
+    Notify.create({ type: 'positive', message: 'تم إنشاء التحويل وحجز الكميات' });
     tab.value = 'list';
     await load();
-    Notify.create({ type: 'positive', message: 'تم إنشاء التحويل وحجز الكميات' });
   } catch (err) {
     error.value = apiError(err, 'تعذر إنشاء التحويل');
     Notify.create({ type: 'negative', message: error.value });
@@ -299,8 +265,7 @@ async function openTransfer(id) {
   try {
     const { data } = await http.get(`/rep-transfers/${id}`);
     detail.value = data;
-    secretCodeInput.value = '';
-    rejectReason.value = '';
+    // Clear code input - no code needed
     showDetail.value = true;
   } catch (err) {
     error.value = apiError(err, 'تعذر تحميل تفاصيل التحويل');
@@ -311,15 +276,10 @@ async function openTransfer(id) {
 }
 
 async function confirmTransfer() {
-  if (!String(secretCodeInput.value).trim()) {
-    Notify.create({ type: 'warning', message: 'أدخل الكود السري' });
-    return;
-  }
+  if (!detail.value) return;
   saving.value = true;
   try {
-    const { data } = await http.post(`/rep-transfers/${detail.value.transfer.id}/confirm`, {
-      secret_code: String(secretCodeInput.value).trim(),
-    });
+    const { data } = await http.post(`/rep-transfers/${detail.value.transfer.id}/confirm`, {});
     Notify.create({ type: 'positive', message: data.message || 'تم الإتمام بنجاح' });
     showDetail.value = false;
     await load();
@@ -331,15 +291,10 @@ async function confirmTransfer() {
 }
 
 async function rejectTransfer() {
-  if (!String(rejectReason.value).trim()) {
-    Notify.create({ type: 'warning', message: 'سبب الإلغاء مطلوب' });
-    return;
-  }
+  if (!detail.value) return;
   saving.value = true;
   try {
-    const { data } = await http.post(`/rep-transfers/${detail.value.transfer.id}/reject`, {
-      reason: rejectReason.value,
-    });
+    const { data } = await http.post(`/rep-transfers/${detail.value.transfer.id}/reject`, { reason: 'تم الإلغاء من قبل المندهوب' });
     Notify.create({ type: 'positive', message: data.message || 'تم إلغاء التحويل' });
     showDetail.value = false;
     await load();
@@ -355,6 +310,11 @@ onMounted(load);
 
 <style scoped>
 /* التحويل المكتمل يظهر بصرياً كعملية ناجحة */
+.transfer-confirmed {
+  background: #e8f5e9 !important;
+  border-right: 3px solid #2e7d32;
+  color: #1b5e20;
+}
 .transfer-success {
   background: #e8f5e9 !important;
   border-right: 3px solid #2e7d32;

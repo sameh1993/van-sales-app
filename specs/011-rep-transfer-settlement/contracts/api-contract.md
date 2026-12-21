@@ -8,6 +8,11 @@
 - 401 → redirect to `/login` on the Vue screen
 - 403 → display permission error message
 
+**Permission Codes (Constants for Future RBAC Migration)**:
+- `issue_voucher.create` — constant for issue voucher creation permission; to be added to `permissions` table and `role_permissions` junction table in future migration
+- `issue_voucher.receive` — constant for issue voucher receive/confirm permission; to be added to `permissions` table and `role_permissions` junction table in future migration
+- Existing RBAC uses `requireRole` pattern; new codes gracefully handled by `hasPermission()` until migration
+
 ---
 
 ## 1. Transfer Orders API
@@ -57,7 +62,7 @@
 - 400: "يجب أن يكون الكود 6 أرقام" (code must be 6 digits)
 - 403: "غير مصرح لك بإنشاء تحويل" (not authorized)
 
-**Permissions**: `can('warehouse.manage')` or `can('rep_daily_followup.view')`
+**Permissions**: `can('warehouse.manage')` or `can('rep_daily_followup.view')`. Note: new permission codes `issue_voucher.create` and `issue_voucher.receive` defined as constants for future RBAC migration (see data-model.md).
 
 
 ### POST /api/transfer-orders/:id/verify-code

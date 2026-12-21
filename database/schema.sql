@@ -1256,6 +1256,75 @@ CREATE TABLE IF NOT EXISTS manual_journal_docs (
     CONSTRAINT fk_mjd_journal FOREIGN KEY (journal_entry_id) REFERENCES journal_entries(id),
     CONSTRAINT fk_mjd_created_by FOREIGN KEY (created_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
+
+-- ============================================================
+-- 7.5 OU,U?U^O�U�OO3O� OU,U.O�O�Oc U,U,U.U+O_U^O" (Transfer Orders)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS transfer_orders (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    code            CHAR(6) NOT NULL COMMENT 'كود temporarY 6 أرقام للتVerify',
+    code_hash       VARCHAR(64) NOT NULL COMMENT 'SHA256 hash of the code; plain shown once to receiver only',
+    code_attempts   INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Counter of failed entries; after 5, input blocked 10 min',
+    code_blocked_until DATETIME NULL COMMENT 'حتى متى يكون الإدخال محجوب (10 min after 5 failures)',
+    status          ENUM('pending','completed','cancelled') NOT NULL DEFAULT 'pending' COMMENT 'No in_transit/rejected/pending_rep: only pending→completed/cancelled',
+    direction       ENUM('warehouse→rep','rep→rep') NOT NULL COMMENT 'Direction of transfer',
+    sender_id       INT UNSIGNED NOT NULL COMMENT 'User ID (warehouse_master) or Rep ID who created',
+    receiver_id     INT UNSIGNED NOT NULL COMMENT 'Rep ID or Warehouse ID who receives',
+    items_json      JSON NOT NULL COMMENT 'Array of {item_id, qty, unit_cost_snapshotted}',
+    reserved_qty    DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'Total qty reserved on sender during pending',
+    document_ref    VARCHAR(100) NULL COMMENT 'Reference to related document (invoice #, voucher #)',
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at    DATETIME NULL,
+    cancelled_at    DATETIME NULL,
+    created_by      INT UNSIGNED NOT NULL COMMENT 'Who created the transfer',
+    updated_at      DATETIME NULL ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_status (status),
+    INDEX sender_receiver (sender_id, receiver_id),
+    INDEX code (code),
+    UNIQUE KEY uq_code_hash (code_hash)
+) ENGINE=InnoDB COMMENT='أوامر نقل المخزون بين المخزن والمناديب أو بين المناديب. الحالة: pending/completed/cancelled فقط. No in_transit/rejected/pending_rep.';
+
+-- ============================================================
+-- 7.5 OU,U?U^O�U�OO3O� OU,U.O�O�Oc U,U,U.U+O_U^O" (Transfer Notifications)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS transfer_notifications (
+    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    transfer_order_id INT UNSIGNED NOT NULL COMMENT 'الإشارة للتحويل المرتبط',
+    recipient_type  ENUM('rep','warehouse_master') NOT NULL COMMENT 'from: rep or warehouse_master',
+    recipient_id    INT UNSIGNED NOT NULL COMMENT 'ID of the recipient rep or warehouse_master',
+    title           VARCHAR(100) NOT NULL COMMENT 'Arabic title',
+    message_body    TEXT NOT NULL COMMENT 'Arabic message; MUST NOT contain the secret code',
+    is_read         TINYINT(1) NOT NULL DEFAULT 0 COMMENT '0=unread, 1=read',
+    read_at         DATETIME NULL COMMENT 'When mark-as-read occurred',
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_transfer (transfer_order_id),
+    INDEX idx_recipient (recipient_type, recipient_id),
+    INDEX idx_read (is_read)
+) ENGINE=InnoDB COMMENT='Notifications for transfer events. MUST NOT contain the secret code. Triggers on create/complete/cancel/edit.';
+
+-- ============================================================
+-- 7.5 OU,U?U^O�U�OO3O� OU,U.O�O�Oc U,U,U.U+O_U^O" (Settlements for Transfer)
+-- Note: Existing 'settlements' table (from separate feature) tracks goods/cash settlements.
+-- This table tracks transfer-specific settlement state (e.g., cash difference for a transfer).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS transfer_settlements (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    transfer_order_id INT UNSIGNED NOT NULL COMMENT 'التحويل المرتبط',
+    rep_id          INT UNSIGNED NOT NULL COMMENT ' rep involved',
+    type            ENUM('goods','cash') NOT NULL DEFAULT 'goods' COMMENT 'Type of settlement',
+    description     VARCHAR(255) NOT NULL COMMENT 'Reason for settlement',
+    value           DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT 'Value at settlement price (selling price snapshotted)',
+    cash_difference DECIMAL(18,4) NULL DEFAULT 0 COMMENT 'Difference between selling price and cost, recorded separately from revenue',
+    status          ENUM('pending','recorded') NOT NULL DEFAULT 'pending' COMMENT 'Settlement status',
+    recorded_by     INT UNSIGNED NULL COMMENT 'Who recorded the settlement',
+    recorded_at     DATETIME NULL COMMENT 'When the settlement was finalized',
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_transfer_rep (transfer_order_id, rep_id),
+    INDEX idx_transfer (transfer_order_id),
+    INDEX idx_rep (rep_id),
+    INDEX idx_status (status)
+) ENGINE=InnoDB COMMENT='Settlement tracking for transfer orders. Separate from the existing settlements feature.';
+
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ============================================================

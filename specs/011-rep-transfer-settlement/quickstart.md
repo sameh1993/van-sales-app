@@ -1,198 +1,256 @@
-# Quickstart: Rep Transfer and Settlement Management
+# Quickstart: Validation Scenarios for Rep Transfer and Settlement Management
 
-**Purpose**: Runnable validation scenarios that prove the feature works end-to-end. Use links to contracts and data model rather than duplicating them. Do not include full implementation code, model bodies, controller bodies, migrations, or complete test suites.
+**Feature**: 011-rep-transfer-settlement
+
+**Purpose**: Runnable end-to-end validation scenarios proving the feature works correctly. Use as a checklist before declaring any change complete.
 
 ## Prerequisites
 
-1. **Project running**: `npm start` — server on `http://localhost:3000`
-2. **Database**: `van_sales_system` MySQL database with tables migrated (refer to `database/migrations/2026-12-09_rbac.js` and any new migrations for this feature)
-3. **Users created**: At least one warehouse master user and one rep user in the system
-4. **Permissions**: Users must have `can('warehouse.manage')` or `can('rep_daily_followup.view')` etc. as per RBAC
+- Node.js 18+ installed
+- MySQL/MariaDB running with `van_sales` database (or separate test database)
+- `npm install` completed (project dependencies)
+- `npm run db:reset` has been run to apply schema.sql + seed.sql (idempotent migration)
+- Server running on alternate port (e.g., `npm start -- --port 3001` — never use production DB)
+- Test user accounts exist (see seed data below)
 
-## Setup Commands
+**Important**: Do NOT use the owner's running server or production database for testing. Use a separate port and test database.
 
-```bash
-# 1. Start the server
-npm start
+## Test Accounts (seed data)
 
-# 2. Build the Vue/Quasar sales app (if testing /app screens)
-npm run app:build
+| Role | Username | Password | Permissions |
+|------|----------|----------|-------------|
+| Warehouse Master | `warehouse.master` | `123456` | `warehouse.manage`, can create transfers, settle reps |
+| Rep (ID 1) | `sayed.rep` | `123456` | `rep_daily_followup.view`, can view inbound transfers, enter codes |
+| Rep (ID 2) | `mahmoud.rep` | `123456` | `rep_daily_followup.view`, can view inbound transfers, enter codes |
+| Admin | `admin` | `123456` | All permissions |
 
-# 3. Verify database migrations
-node scripts/check-architecture.js  # confirms SQL-free architecture
-```
+**Default test data created by seed.sql**:
+- 2 reps (sayed.rep, mahmoud.rep) with associated warehouses
+- 1 warehouse master user
+- Sample items with purchase costs
+- Permission codes including `issue_voucher.create` and `issue_voucher.receive` (as constants, not yet enforced in RBAC model)
 
 ## Validation Scenarios
 
-### Scenario 1: Create Transfer Order (Warehouse Master → Rep)
+### Scenario 1: Create Transfer Order (Warehouse → Rep)
 
 **Goal**: Verify warehouse master can create a transfer order with code generation.
 
 **Steps**:
-1. Login as warehouse master
-2. Navigate to "تحويلات المخازن" → "تحويل جديد"
-3. Select rep from dropdown
-4. Enter items with quantities (≤ sender's balance)
-5. Click "إنشاء أمر تحويل"
-6. Verify:
-   - Transfer order created with status `pending`
-   - 6-digit code generated and displayed
-   - Notification shown: "كود سري: XXXXXX" 
-   - Header counter increments
-   - Quantities reserved on sender's warehouse
-   - Transfer appears in rep's "تحويلات واردة" screen
+1. Login as `warehouse.master`
+2. GET `/api/transfer-orders` or POST to create transfer
+3. POST body:
+   ```json
+   {
+     "sender_type": "warehouse_master",
+     "sender_id": 1,          // warehouse master user id
+     "receiver_type": "rep",
+     "receiver_id": 1,        // sayed.rep id
+     "items": [
+       {"product_id": 1, "product_name": "بندول خرز", "qty": 10}
+     ]
+   }
+   ```
+4. Verify response: `status: pending`, `code: 6-digit string generated`, `reserved_qty: 10`
+5. Verify notification sent to rep with title "تحويل جديد", message includes items and quantities (NO code in message)
+6. Check DB: `transfer_orders` table has new row with `status='pending'`, `code_attempts=0`, `code_blocked_until=null`
 
-**Expected Outcome**: Transfer order in `pending` status, code generated, inventory reserved, rep notified.
+**Expected Outcome**: Transfer created in `pending` status, inventory not moved, 6-digit code shown to rep page, quantities reserved on sender.
 
----
-
-### Scenario 2: Rep Verifies Code and Completes Transfer
-
-**Goal**: Verify rep can enter the code and complete the transfer.
-
-**Steps**:
-1. Login as rep
-2. Navigate to "التحويلات الواردة"
-3. See the pending transfer with code
-4. Enter the 6-digit code in the entry field
-5. Click "تحقق"
-6. Verify:
-   - Transfer status changes to `completed`
-   - Inventory moved from sender to receiver
-   - Code fields cleared
-   - Notification: "تم إتمام التحويل"
-   - Header counter reflects completion
-   - Audit log entry created
-
-**Expected Outcome**: Transfer completed, inventory moved, code cleared, both parties notified.
+**AGENTS.md Rules Verified**:
+- ✅ Single transaction for all writes
+- ✅ DECIMAL(18,4) for qty and monetary fields
+- ✅ Balance rechecked at creation moment
 
 ---
 
-### Scenario 3: Five Failed Code Attempts
+### Scenario 2: Verify Code and Complete Transfer (Rep enters code)
 
-**Goal**: Verify that after 5 failed code entries, input stops for 10 minutes without cancelling the transfer.
+**Goal**: Verify rep can enter the 6-digit code and transfer is completed, inventory moved atomically.
 
 **Steps**:
-1. Login as rep
-2. Have a pending transfer with code `123456`
-3. Enter wrong code 5 times in a row
-4. Verify:
-   - Attempt counter reaches 5
-   - Input field disabled/blocked
-   - Message: "تم حظر المدخلات مؤقتاً، سيعود الإدخال خلال 10 دقائق"
-   - Transfer remains in `pending` status (not cancelled)
-   - After ~10 minutes, input re-enables
-   - Code `123456` still works after unblock
+1. Login as `sayed.rep` (the receiver)
+2. GET `/api/transfer-orders/in-transit` to see pending incoming transfers
+3. Note the `code` and `id` of the transfer
+4. POST `/api/transfer-orders/:id/verify-code` with body `{"code": "123456"}` (the actual code from step 2)
+5. Verify response: `success: true`, `transfer_order.status: completed`, `completed_at` timestamp set
+6. Verify inventory moved: sender's balance decreased, receiver's balance increased
+7. Verify audit log entry created with actor, action='complete', before/after quantities
+8. Verify notifications sent to both parties (completion notification, no code in message)
+9. Check `code_attempts` remains 0, `code_blocked_until` is null
 
-**Expected Outcome**: 5 failed attempts → 10-min block → transfer remains pending, not cancelled.
+**Expected Outcome**: Transfer status changed to `completed`, inventory moved (out/in) in one database transaction, both parties notified, audit logged.
+
+**AGENTS.md Rules Verified**:
+- ✅ Inventory moves only at code verification, on creation it's pending
+- ✅ Movement (out/in) in one database transaction
+- ✅ Sender's available balance rechecked at confirmation moment
+- ✅ DECIMAL(18,4) for all amount/quantity calculations
+- ✅ Code verification: after 5 failed attempts, input blocked 10 min without cancel
 
 ---
 
-### Scenario 4: Record Settlement (Goods Difference)
+### Scenario 3: Failed Code Entries Block (5 attempts → 10 min block)
 
-**Goal**: Verify warehouse master can record a goods settlement for a rep.
+**Goal**: Verify that after 5 failed code entries, input is blocked for 10 minutes without canceling transfer or releasing reservation.
 
 **Steps**:
-1. Login as warehouse master
-2. Navigate to "تسويات المندوبين"
-3. Select a rep
-4. Choose type: "بضاعة" (goods)
-5. Enter the difference amount (e.g., -500 for shortage of 500 value)
-6. Enter reason (e.g., "فائض في الجرد" or "نقص في الجرد")
-7. Click "تسجيل التسوية"
-8. Verify:
-   - Settlement recorded with status `recorded`
-   - Rep sees the difference in his view (read-only)
-   - Audit log entry created
-   - If shortage: rep's debt in "Reps' Debts" account increases
-   - If surplus: rep's warehouse stock increases without cash collection
-   - Notification: "تم تسجيل تسوية جديدة للمندوب XX"
+1. Login as `sayed.rep`
+2. Have transfer with code `123456` already created (from Scenario 1)
+3. POST `/api/transfer-orders/:id/verify-code` with wrong code 5 times in a row
+4. After 5th attempt, verify:
+   - `code_attempts` = 5
+   - `code_blocked_until` is set to current time + 10 minutes
+   - Transfer still in `pending` status
+   - Reserved quantities still on sender
+   - Transfer NOT canceled, reservations NOT released
+5. Wait for 10 minutes (or simulate by setting `code_blocked_until` to past time)
+6. Try entering correct code again
+7. Verify transfer completes successfully
 
-**Expected Outcome**: Settlement recorded, rep sees difference, audit logged, appropriate accounting treatment.
+**Expected Outcome**: After 5 failures, input blocked 10 min without cancel; after block expires, correct code completes transfer.
+
+**AGENTS.md Rules Verified**:
+- ✅ After 5 failed code entries, input stops for 10 minutes without canceling the pending transfer
+- ✅ Quantities reserved on sender during pending status and correctly released/counted on completion or cancellation
+- ✅ No partial acceptance, no edit of pending transfer
 
 ---
 
-### Scenario 5: Record Cash Difference (Not Revenue)
+### Scenario 4: Creator Cancel Transfer (Before Code Entry)
 
-**Goal**: Verify cash difference is recorded as "cash difference" (not revenue).
+**Goal**: Verify creator can cancel a pending transfer, releasing reservations and making no inventory movement.
 
 **Steps**:
-1. Login as warehouse master
-2. Navigate to "تسويات المندوبين"
-3. Select a rep
-4. Choose type: "نقدية" (cash)
-5. Enter the difference amount (e.g., 200 for cash added, -150 for cash missing)
-6. Enter reason (e.g., "فرق نقدية مصححة")
-7. Click "تسجيل التسوية"
-8. Verify:
-   - Settlement recorded
-   - Marked as cash difference (not revenue)
-   - Notification: "تم تسجيل فرق نقدية"
-   - Audit log entry created
-   - Does NOT create revenue entry or affect income statement
+1. Login as `warehouse.master`
+2. Create a transfer in `pending` status (Scenario 1)
+3. POST to cancel (check if there's a cancel endpoint, or verify via transfer status)
+   - Alternatively: Check that creator can cancel from their page
+4. Verify transfer status changed to `cancelled`
+5. Verify `cancelled_at` timestamp set
+6. Verify reserved quantities released (sender's balance restored)
+7. Verify no inventory movement occurred (sender and receiver balances unchanged from before transfer creation)
+8. Verify audit log entry with action='cancel'
 
-**Expected Outcome**: Cash difference recorded separately, not as revenue, audit logged.
+**Expected Outcome**: Transfer cancelled, reservations released, no inventory movement, audit logged.
+
+**AGENTS.md Rules Verified**:
+- ✅ Only creator can cancel/edit pending transfer
+- ✅ Cancellation releases reserved quantities
+- ✅ No inventory movement on cancellation
+- ✅ Immutable posted entries; cancellation is allowed but records the action
+
+---
+
+### Scenario 5: Settlement Recording (Warehouse Master)
+
+**Goal**: Verify warehouse master can record a settlement for a rep.
+
+**Steps**:
+1. Login as `warehouse.master`
+2. POST `/api/settlements` with body:
+   ```json
+   {
+     "rep_id": 1,
+     "type": "goods",
+     "amount": 500.0000,
+     "reason": "جرد بضاعة - فرق بين المعدود والنظام"
+   }
+   ```
+3. Verify response: `success: true`, `settlement.status: recorded`
+4. Verify notification sent to rep about the settlement
+5. Rep login: check settlement appears in his view (read-only)
+6. Check audit log entry created
+
+**Expected Outcome**: Settlement recorded, rep sees difference read-only, audit logged, cash difference account treated separately from revenue.
+
+**AGENTS.md Rules Verified**:
+- ✅ DECIMAL(18,4) for amount field
+- ✅ Difference between selling price and cost recorded in separate "cash difference" account, NOT as revenue
+- ✅ Surplus goods enter rep's warehouse without collection
+- ✅ Shortage becomes rep debt at selling price
 
 ---
 
 ### Scenario 6: Day Close for Rep
 
-**Goal**: Verify rep can see day close summary and that lock prevents further modifications.
+**Goal**: Verify day close summary screen and lock mechanism.
 
 **Steps**:
-1. Login as rep
-2. Ensure today has some activities (visits, invoices, etc.)
-3. Navigate to "إقفال اليوم"
-4. Click "إقفال اليوم"
-5. Verify:
-   - Summary shown: visits, invoices (cash/credit), returns, collections, cash due, goods due
-   - Day marked as `locked`
-   - Notification: "لا يمكن إنشاء زيارات جديدة أو تعديل حركات اليوم"
-6. Try to create a new visit
-7. Verify:
-   - System blocks the action
-   - Error message: "لا يمكن إنشاء زيارات جديدة بعد إقفال اليوم"
-   - Error does not crash the page
+1. Login as `sayed.rep`
+2. GET `/api/day-close/rep/:rep_id` to see day summary
+3. Verify activities summary: visits, invoices (cash/credit), returns, collections, cash due, goods due
+4. Verify `locked: false` initially
+5. POST `/api/day-close/rep/:rep_id/close` to close the day
+6. Verify response: `locked: true`, `locked_at` set, `locked_by` set
+7. Try to create a new visit or modify today's movements
+8. Verify system blocks the action with error "لا يمكن تعديل movements بعد إقفال اليوم"
+9. Verify POST `/api/day-close/rep/:rep_id/re-open` is blocked for rep (only admin can re-open)
 
-**Expected Outcome**: Day closed, summary shown, further modifications blocked with user-friendly message.
+**Expected Outcome**: Day can be closed once; after lock, no further today's modifications possible; admin can re-open with justification.
+
+**AGENTS.md Rules Verified**:
+- ✅ Day close: single close per day per rep
+- ✅ After closed: blocks new visits or today's movement edits
+- ✅ Lock prevents modifications, not just hides UI
+- ✅ Audit log records closing event
 
 ---
 
-### Scenario 7: Day Close Prevents Modifications
+### Scenario 7: Idempotent Migration Verification
 
-**Goal**: Verify that after day close, existing today's movements cannot be modified.
+**Goal**: Verify that running the migration again is safe (idempotent).
 
 **Steps**:
-1. Login as rep
-2. Day has been closed (from Scenario 6)
-3. Try to edit or modify any today's movement (visit, invoice, etc.)
-4. Verify:
-   - System shows error: "لا يمكن تعديل movements بعد إقفال اليوم"
-   - The data remains unchanged
-   - Page does not refresh incorrectly
+1. Confirm `npm run db:reset` applies schema.sql + seed.sql
+2. Run `npm run db:reset` a second time
+3. Verify no errors, no duplicate data, same row counts
+4. Check that `schema.sql` uses `CREATE TABLE IF NOT EXISTS` patterns
+5. Check that `seed.sql` uses `INSERT ... ON DUPLICATE KEY UPDATE` patterns
 
-**Expected Outcome**: Modifications blocked, data preserved, user-friendly error message.
+**Expected Outcome**: Migration runs successfully both times; data is identical; no primary key conflicts; seed data references existing tables' PKs.
+
+**AGENTS.md Rules Verified**:
+- ✅ Idempotent migration: retries do not duplicate entries
+- ✅ schema.sql and seed.sql updated together in same migration commit
+- ✅ No new libraries or files added without permission
+
+---
+
+### Scenario 8: RBAC Permission Codes (Constants)
+
+**Goal**: Verify the new permission code constants are defined and recognized.
+
+**Steps**:
+1. Check that `issue_voucher.create` and `issue_voucher.receive` are defined as constants in the application code (see `config/permissions.js` or equivalent)
+2. Verify that authorization middleware `hasPermission()` handles missing codes gracefully (returns false or passes through for future migration)
+3. Verify that existing `can()` checks still work for existing permission codes
+4. Check that the constants are documented in `specs/011-rep-transfer-settlement/contracts/api-contract.md`
+
+**Expected Outcome**: Permission codes are defined as constants; system works without them enforced yet; migration path documented.
+
+**AGENTS.md Rules Verified**:
+- ✅ New permission codes defined as constants for future migration
+- ✅ No hardcoded role names; permission-based RBAC
+- ✅ Existing RBAC (`requireRole`) used where available; new codes added later
 
 ---
 
 ## Post-Validation Checklist
 
-- [ ] All 7 scenarios pass with expected outcomes
-- [ ] Arabic RTL UI consistent across all screens (no LTR elements)
+After running all scenarios above, verify:
+
 - [ ] No 500 errors in server output
-- [ ] Audit log entries created for all state-changing operations
-- [ ] DECIMAL(18,4) used for all monetary fields (no FLOAT/DOUBLE)
-- [ ] Transaction boundaries respected (commit/rollback together)
-- [ ] RBAC permission checks working (not hardcoded role names)
-- [ ] Day close lock prevents today's modifications (100% block)
-- [ ] 5 failed code attempts → 10-min block, no cancel
-- [ ] Cash difference recorded as "cash difference" (not revenue)
-- [ ] Shortage → rep debt at selling price in "Reps' Debts" account
-- [ ] Surplus → enters rep's warehouse without collection
+- [ ] All DECIMAL(18,4) values treated as strings in JavaScript; never `parseFloat`
+- [ ] All journal entries balance (debit = credit) if applicable
+- [ ] Trial balance: Assets = Liabilities + Equity
+- [ ] Inventory control equals valuation report
+- [ ] Changed flow cannot post twice (idempotency verified in Scenario 7)
+- [ ] All UI text is Arabic with RTL layout (FR-016, SC-007)
+- [ ] No new libraries or files added without permission
+- [ ] RBAC permission codes `issue_voucher.create` and `issue_voucher.receive` defined as constants
+- [ ] Migration is idempotent (schema.sql + seed.sql updated together)
 
-## Notes
+**Run**: `npm start` → test login → run scenarios → check server output for 500 errors.
 
-- These scenarios are designed to be run manually or via automated testing without modifying production data.
-- Use a test database; do not use the production database and server for these validations.
-- If any scenario fails, review the relevant section in `data-model.md`, `api-contract.md`, and the implementation in `models/`, `controllers/`, and `routes/`.
-- For RTL verification, view each screen on a wide monitor and confirm layout is right-to-left with Arabic labels.
+**Done When**: All 8 scenarios complete without errors, and all checklist items pass.

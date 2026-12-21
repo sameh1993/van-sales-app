@@ -37,6 +37,16 @@ const Notification = {
     return { rows, total: count[0].total };
   },
 
+  // Get notifications for a specific rep
+  async getByRep(repId) {
+    const [rows] = await db().query(
+      'SELECT * FROM notifications WHERE recipient_id = ? AND recipient_type = ? ORDER BY created_at DESC',
+      [repId, 'rep']
+    );
+
+    return rows;
+  },
+
   // Mark notification as read
   async markAsRead(notificationId) {
     const [result] = await db()

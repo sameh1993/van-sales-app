@@ -11,6 +11,7 @@ const money = require('./money');
 const documentSequenceModel = require('../models/documentSequenceModel');
 const accountingModel = require('../models/accountingModel');
 const warehouseModel = require('../models/warehouseModel');
+const notificationService = require('../services/notificationService');
 
 /** خريطة نوع المرتجع → disposition ونوع الحركة (زي السلوك الأصلي) */
 const RETURN_TYPES = {
@@ -102,6 +103,11 @@ async function create({ warehouseId, returnType, supplierId, notes, userId, line
     }
 
     await conn.commit();
+
+    // إرسال إشعار بإنشاء مرتجع فيoucher
+    const recipientType = 'rep'; // Will be rep or warehouse based on configuration
+    await notificationService.emitVoucherCreate(voucherId, recipientType, `مرتجع مخزني ${voucherNo}`, `تم إنشاء مرتجع مخزني برقم ${voucherNo}. عدد الأصناف: ${lines.length}. القيمة: ${returnValue}`);
+
     return voucherNo;
   } catch (err) {
     await conn.rollback();

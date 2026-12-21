@@ -1,187 +1,166 @@
 # Data Model: Rep Transfer and Settlement Management
 
-## Entity: TransferOrder (Transfer Order)
+**Feature**: Rep Transfer and Settlement Management (011-rep-transfer-settlement)
 
-**Description**: Inventory transfer request between warehouse and representative, or between representatives. Holds a temporary 6-digit verification code and reserves quantities during `pending` status.
+**Generated**: 2026-12-20
 
-**Fields**:
-- `id`: BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY
-- `code`: CHAR(6) NOT NULL — temporary 6-digit verification code
-- `status`: ENUM('pending', 'completed', 'cancelled') NOT NULL DEFAULT 'pending'
-- `sender_type`: ENUM('warehouse_master', 'rep') NOT NULL — who initiated the transfer
-- `sender_id`: BIGINT UNSIGNED NOT NULL — ID of the sender (warehouse_master user id or rep id)
-- `receiver_type`: ENUM('rep', 'warehouse') NOT NULL — who receives the transfer
-- `receiver_id`: BIGINT UNSIGNED NOT NULL — ID of the receiver (rep id or warehouse id)
-- `items`: JSON NOT NULL — array of {product_id, product_name, qty, unit} — items with quantities
-- `reserved_qty`: DECIMAL(18,4) NOT NULL DEFAULT 0 — total quantity reserved on sender during pending
-- `attempts`: INT UNSIGNED NOT NULL DEFAULT 0 — failed code entry attempt counter
-- `blocked_until`: DATETIME — until when code input is blocked (after 5 failed attempts)
-- `created_at`: DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-- `completed_at`: DATETIME — when transfer was completed (null if pending/cancelled)
-- `cancelled_at`: DATETIME — when transfer was cancelled (null if pending/completed)
-- `audit_log_ref`: BIGINT UNSIGNED — reference to audit log entry for creation
+## Entity: Transfer Order
 
-**Relationships**:
-- FK to users (sender_id when sender_type=rep, or created_by)
-- FK to reps (sender_id when sender_type=rep, receiver_id when receiver_type=rep)
-- FK to warehouses (receiver_id when receiver_type=warehouse)
+Transfer orders represent inventory movement requests between warehouses and reps, or between reps. All monetary/quantity fields use `DECIMAL(18,4)` per AGENTS.md accounting rules.
 
-**Indexations**:
-- INDEX idx_code (code) — for code lookup during verification
-- INDEX idx_sender_status (sender_id, status) — for finding pending transfers by sender
-- INDEX idx_receiver_status (receiver_id, status) — for finding incoming transfers by receiver
-- INDEX idx_created_at (created_at) — for chronological queries
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `id` | INT | PRIMARY KEY, AUTO_INCREMENT | Unique transfer order ID |
+| `code` | CHAR(6) | NULLable, UNIQUE when not null | 6-digit temporary code for verification (plain text shown once to receiver, stored hashed) |
+| `code_hash` | VARCHAR(64) | NULLable | SHA256 hash of the 6-digit code; never stored in plain text |
+| `code_attempts` | INT | DEFAULT 0, INDEX | Failed code entry attempt counter; after 5 attempts, input blocked for 10 min |
+| `code_blocked_until` | DATETIME | NULLable | Timestamp until which code input is blocked; null if not blocked |
+| `status` | ENUM('pending','completed','cancelled') | NOT NULL DEFAULT 'pending' | Transfer status; only: pending → completed/cancelled (no in_transit/rejected/pending_rep) |
+| `sender_id` | INT | INDEX, FK → users.id (warehouse master) or reps.id | ID of the transfer creator/sender |
+| `receiver_id` | INT | INDEX, FK → reps.id or warehouses.id | ID of the intended receiver (warehouse or rep) |
+| `direction` | ENUM('warehouse→rep','rep→rep') | NOT NULL | Direction of transfer |
+| `items_json` | JSON | NOT NULL | Array of `{item_id, quantity, unit_cost}` - snapshotted cost at creation time |
+| `reserved_qty` | DECIMAL(18,4) | DEFAULT 0, INDEX | Total quantity reserved on sender during pending status |
+| `document_ref` | VARCHAR(100) | NULLable | Reference to related document (invoice #, voucher #, etc.) |
+| `created_at` | DATETIME | NOT NULL | Creation timestamp |
+| `completed_at` | DATETIME | NULLable | Completion timestamp |
+| `cancelled_at` | DATETIME | NULLable | Cancellation timestamp |
+| `created_by` | INT | INDEX, FK → users.id | User who created the transfer |
+| `updated_at` | DATETIME | NULLauto-on-update | Last update timestamp |
+
+**Indexes**: PRIMARY KEY(id), UNIQUE(code_hash), INDEX(status), INDEX(sender_id), INDEX(receiver_id), INDEX(code_attempts), INDEX(code_blocked_until)
 
 **Validation Rules**:
-- Qty in items must be > 0
-- Qty must not exceed sender's current balance (checked at creation)
-- Code must be exactly 6 digits (validated at entry)
-- After 5 failed attempts, input blocked for 10 minutes (not cancelled)
-- Quantities reserved on sender during `pending` status; released on completion or cancellation
+- Quantities in items_json MUST NOT exceed sender's current available balance at creation
+- `status` can only be: pending, completed, cancelled
+- `code_attempts` incremented on each failed entry; blocked if ≥ 5 and `code_blocked_until` > now
+- `reserved_qty` recomputed on creator edit, revalidated against available balance
+- Cost snapshotted from `item_prices` at creation; never derived from selling price later
 
-## Entity: Settlement (Settlement Record)
+## Entity: Settlement
 
-**Description**: Record of difference between physical count and system balance for a rep's goods, and the accounting treatment thereof.
+Settlements represent goods or cash differences recorded for reps. Separate feature, out of scope for transfer-by-code but referenced here.
 
-**Fields**:
-- `id`: BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY
-- `rep_id`: BIGINT UNSIGNED NOT NULL — the rep this settlement applies to
-- `type`: ENUM('goods', 'cash') NOT NULL — whether goods or cash difference
-- `amount`: DECIMAL(18,4) NOT NULL — the difference amount
-- `reason`: VARCHAR(255) NOT NULL — reason for shortage/surplus (e.g., "stock take discrepancy", "unrecorded return", "damage")
-- `recorded_by`: BIGINT UNSIGNED NOT NULL — user id who recorded the settlement
-- `status`: ENUM('recorded', 'reversed') NOT NULL DEFAULT 'recorded'
-- `related_transfer_order_id`: BIGINT UNSIGNED — optional reference to related transfer order
-- `cash_difference_recorded`: TINYINT(1) NOT NULL DEFAULT 0 — whether cash difference was separately recorded
-- `created_at`: DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-- `resolved_at`: DATETIME — when settlement was resolved/reversed (null if still recorded)
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `id` | INT | PRIMARY KEY, AUTO_INCREMENT | Unique settlement ID |
+| `rep_id` | INT | INDEX, FK → reps.id | Rep the settlement is for |
+| `type` | ENUM('goods','cash') | NOT NULL | Type of settlement |
+| `description` | VARCHAR(255) | NOT NULL | Reason/description for settlement |
+| `quantity` | DECIMAL(18,4) | NULLable | Goods quantity (for 'goods' type) |
+| `value` | DECIMAL(18,4) | NOT NULL | Value at settlement price (selling price from price list) |
+| `cash_difference` | DECIMAL(18,4) | NULLable | Cash difference amount (for 'cash' type) |
+| `reason` | VARCHAR(255) | NOT NULL | Why the settlement was recorded |
+| `recorded_by` | INT | INDEX, FK → users.id | Who recorded the settlement |
+| `status` | ENUM('pending','recorded') | NOT NULL DEFAULT 'pending' | Settlement status |
+| `created_at` | DATETIME | NOT NULL | Creation timestamp |
+| `recorded_at` | DATETIME | NULLable | When the settlement was finalized |
 
-**Relationships**:
-- FK to reps (rep_id)
-- FK to users (recorded_by)
-- Optional FK to transfer_orders (related_transfer_order_id)
-
-**Indexations**:
-- INDEX idx_rep_status (rep_id, status) — for finding rep's settlements
-- INDEX idx_type (type) — for filtering by goods/cash
-- INDEX idx_created_at (created_at) — for chronological queries
+**Indexes**: PRIMARY KEY(id), INDEX(rep_id), INDEX(type), INDEX(status)
 
 **Validation Rules**:
-- Amount can be positive (surplus) or negative (shortage)
-- If type='goods': enters rep's warehouse without cash collection (per spec A3)
-- If type='cash': recorded as "cash difference" (not revenue), per spec A3
-- Shortage (negative) → creates rep debt in dedicated "Reps' Debts" account
-- Surplus (positive) → enters rep's warehouse without collection, per spec A3
-- Must have valid reason (non-empty string)
+- `value` snapshotted from customer's price list (`price_list_id` → `item_prices`) at settlement time
+- Difference between selling price and cost recorded in separate "cash difference" account, NOT as revenue
+- Surplus goods enter rep's warehouse without collection/harvesting
+- Shortage becomes rep debt at selling price, collectible per sales manager/accountant decision
 
-## Entity: DayClose (Day Close for Rep)
+## Entity: Transfer Notification
 
-**Description**: Daily summary and lock for a rep's activities. Once closed, no new visits or today's movements may be modified.
+Instant notifications for transfer events. MUST NOT contain the secret code.
 
-**Fields**:
-- `id`: BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY
-- `rep_id`: BIGINT UNSIGNED NOT NULL — the rep this day close belongs to
-- `date`: DATE NOT NULL — the calendar date being closed
-- `activities_summary`: JSON — summary of today's activities:
-  - `visits_count`: INT — number of visits today
-  - `invoices_cash`: DECIMAL(18,4) — cash sales today
-  - `invoices_credit`: DECIMAL(18,4) — credit sales today
-  - `returns`: DECIMAL(18,4) — returns/merchandise returned today
-  - `collections`: DECIMAL(18,4) — collections/today's payments received
-  - `cash_due`: DECIMAL(18,4) — cash amount still due from rep today
-  - `goods_due`: DECIMAL(18,4) — goods amount still with rep today
-- `locked`: TINYINT(1) NOT NULL DEFAULT 0 — whether the day is closed
-- `locked_at`: DATETIME — when the day was closed (null if not closed)
-- `locked_by`: BIGINT UNSIGNED — user id who closed the day (null if not closed)
-- `created_at`: DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `id` | INT | PRIMARY KEY, AUTO_INCREMENT | Unique notification ID |
+| `transfer_order_id` | INT | INDEX, FK → transfer_orders.id | Related transfer order |
+| `recipient_type` | ENUM('rep','warehouse_master') | NOT NULL | Who receives the notification |
+| `recipient_id` | INT | INDEX | ID of the recipient rep or warehouse master |
+| `title` | VARCHAR(100) | NOT NULL | Notification title (Arabic) |
+| `message_body` | TEXT | NOT NULL | Notification message (Arabic, may include voucher #, items, quantities - NO code) |
+| `is_read` | TINYINT | DEFAULT 0, INDEX | Read status (0=unread, 1=read) |
+| `read_at` | DATETIME | NULLable | When mark-as-read occurred |
+| `created_at` | DATETIME | NOT NULL | Creation timestamp |
 
-**Relationships**:
-- FK to reps (rep_id)
-- FK to users (locked_by)
+**Indexes**: PRIMARY KEY(id), INDEX(transfer_order_id), INDEX(recipient_type, recipient_id), INDEX(is_read)
 
-**Indexations**:
-- INDEX idx_rep_date (rep_id, date) — for finding day close by rep and date (unique constraint)
-- INDEX idx_date (date) — for finding day close by date across all reps
+**Notification Triggers**:
+- On transfer creation: title="تحويل جديد", message includes voucher #, sender, items, quantities
+- On transfer completion: title="تم إتمام تحويل", message includes transfer #, both parties notified, no code
+- On transfer cancellation: title="إلغاء تحويل", message includes transfer #, reserved quantities released
+- On code entry attempt: no notification (internal flow only)
+- On creator edit: update notification to other party with updated items/quantities, no code
 
-**Validation Rules**:
-- Unique (rep_id, date) — each rep has one day close per date
-- Cannot unlock once closed without explicit admin action
-- After lock: blocks new visit creation and modification of today's movements
-- Summary cannot be modified after lock
+## Entity: Permission Code (RBAC)
 
-## Entity: Notification (Instant Notification)
+Permission codes used by the RBAC system. These are constants defined in application code for future migration.
 
-**Description**: Instant alert sent to the relevant party when a transfer, settlement, or other event occurs. Shows in header counter and screen-specific notifications.
+| Code | Description | Current Usage |
+|------|-------------|---------------|
+| `issue_voucher.create` | Permission to create issue vouchers (warehouse → rep) | Defined as constant, not yet enforced in RBAC model |
+| `issue_voucher.receive` | Permission to receive/confirm issue vouchers | Defined as constant, not yet enforced in RBAC model |
+| (other existing codes) | ... | Existing RBAC uses `requireRole` pattern; new codes to be added to `permissions` table via migration |
 
-**Fields**:
-- `id`: BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY
-- `entity_type`: ENUM('transfer_order', 'settlement', 'voucher', 'return_voucher') NOT NULL — what entity triggered the notification
-- `entity_id`: BIGINT UNSIGNED NOT NULL — the ID of the triggering entity
-- `recipient_type`: ENUM('rep', 'warehouse_master') NOT NULL — who should receive the notification
-- `recipient_id`: BIGINT UNSIGNED NOT NULL — the ID of the recipient (rep id or warehouse_master user id)
-- `title`: VARCHAR(100) NOT NULL — short title (e.g., "إذن صرف جديد", "تحويل وارد", "تسوية جديدة")
-- `message`: TEXT NOT NULL — detailed message in Arabic
-- `is_read`: TINYINT(1) NOT NULL DEFAULT 0 — whether the recipient has read it
-- `read_at`: DATETIME — when it was read (null if unread)
-- `related_entity_id`: BIGINT UNSIGNED — optional reference to related entity (e.g., transfer order id)
-- `created_at`: DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+**Constants Definition** (in `config/permissions.js` or similar, as application constants):
 
-**Relationships**:
-- FK to reps (recipient_id when recipient_type=rep)
-- FK to users (recipient_id when recipient_type=warehouse_master)
+```js
+// Permission codes - defined as constants for RBAC and future migration
+export const PERMISSIONS = {
+  ISSUE_VOUCHER_CREATE: 'issue_voucher.create',
+  ISSUE_VOUCHER_RECEIVE: 'issue_voucher.receive',
+  // ... other existing permission codes
+};
+```
 
-**Indexations**:
-- INDEX idx_recipient_unread (recipient_id, is_read) — for finding unread notifications
-- INDEX idx_entity_type (entity_type, entity_id) — for finding notifications by entity
-- INDEX idx_created_at (created_at) — for chronological queries
+**Migration Note**: These codes should be added to the `permissions` table and `role_permissions` junction table in a future migration. Until then, authorization checks use `hasPermission(code)` which gracefully handles missing codes.
 
-**Validation Rules**:
-- Title must be Arabic text
-- Message must be Arabic text
-- Either read or unread (not both)
-- created_at must be set automatically
+## Entity: Audit Log
 
-## Entity: AuditLog (Audit Log)
+All transfer/settlement actions recorded in audit log.
 
-**Description**: Record of all transfer, settlement, and day-close actions for compliance and debugging. Required by constitution Principle III and VII.
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `id` | INT | PRIMARY KEY, AUTO_INCREMENT | Unique audit log ID |
+| `entity_type` | VARCHAR(50) | NOT NULL | e.g., 'transfer_order', 'settlement', 'code_entry' |
+| `entity_id` | INT | NOT NULL | FK to the affected entity |
+| `action` | VARCHAR(50) | NOT NULL | e.g., 'create', 'complete', 'cancel', 'code_enter', 'edit' |
+| `actor_id` | INT | INDEX, FK → users.id | Who performed the action |
+| `details_json` | JSON | NULLable | Before/after state, code attempts, etc. |
+| `created_at` | DATETIME | NOT NULL | Timestamp |
 
-**Fields**:
-- `id`: BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY
-- `actor_user_id`: BIGINT UNSIGNED NOT NULL — user who performed the action
-- `action`: ENUM('transfer_order_create', 'transfer_order_complete', 'transfer_order_cancel', 'settlement_record', 'settlement_reverse', 'day_close', 'day_unlock') NOT NULL — the action type
-- `entity_type`: ENUM('transfer_order', 'settlement', 'rep', 'user') NOT NULL — what entity was acted upon
-- `entity_id`: BIGINT UNSIGNED — the ID of the entity acted upon
-- `before_data`: JSON — state before the action (nullable)
-- `after_data`: JSON — state after the action (nullable)
-- `ip_address`: VARCHAR(45) — request IP address (nullable)
-- `user_agent`: TEXT — request user agent (nullable)
-- `created_at`: DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+**Indexes**: PRIMARY KEY(id), INDEX(entity_type, entity_id), INDEX(actor_id), INDEX(created_at)
 
-**Relationships**:
-- FK to users (actor_user_id)
+## DECIMAL(18,4) Usage Summary
 
-**Indexations**:
-- INDEX idx_actor (actor_user_id) — for finding all actions by user
-- INDEX idx_entity (entity_type, entity_id) — for finding actions on entity
-- INDEX idx_action (action) — for finding all actions of type
-- INDEX idx_created_at (created_at) — for chronological queries
+All monetary and quantity fields across all entities use `DECIMAL(18,4)` per AGENTS.md rules. Never use FLOAT or DOUBLE. In JavaScript, treat DECIMAL values as strings or integer minor units; never use parseFloat for ledger totals.
 
-**Validation Rules**:
-- actor_user_id must reference existing user
-- action must be one of the defined enum values
-- either before_data or after_data must be present (usually both)
-- ip_address and user_agent captured for security auditing
+**Key areas where DECIMAL(18,4) is applied**:
+- `transfer_orders.reserved_qty`, `items_json` quantities
+- `settlements.value`, `settlements.quantity`
+- `settlements.cash_difference`
+- All audit log financial details
+- Invoice item prices (snapshotted at creation)
+- Customer balance calculations (read as string/integer minor units in JS)
 
-## Summary of Entities
+## Relationships
 
-| Entity | Key Fields | Primary Use |
-|--------|-----------|-------------|
-| TransferOrder | code, status, sender_id, receiver_id, items | Code-based transfer verification, pending status with quantity reservation |
-| Settlement | rep_id, type, amount, reason, recorded_by | Goods/cash difference recording, rep debt at selling price, cash difference (not revenue) |
-| DayClose | rep_id, date, activities_summary, locked | Daily summary, lock prevents today's modifications |
-| Notification | entity_type, entity_id, recipient_type, title, message | Instant notifications to reps and warehouse masters |
-| AuditLog | actor_user_id, action, entity_type, entity_id | Complete audit trail for all operations (constitution Principles III & VII) |
+- **Transfer Order ↔ User**: created_by → users.id (warehouse master who created)
+- **Transfer Order ↔ Rep**: sender_id → reps.id (rep who sent), receiver_id → reps.id (rep who receives)
+- **Transfer Order ↔ Warehouse**: receiver_id → warehouses.id (for warehouse→rep direction)
+- **Settlement ↔ Rep**: rep_id → reps.id
+- **Transfer Notification ↔ Transfer Order**: transfer_order_id → transfer_orders.id
+- **Audit Log ↔ All entities**: entity_type + entity_id references any affected entity
 
-**Naming Convention**: All table names and column names in snake_case. Monetary fields DECIMAL(18,4). Enums use descriptive string values in Arabic where applicable (or English for code consistency, with Arabic UI labels separate).
+## Idempotency Considerations
 
-**Relationship Pattern**: All entities use foreign keys to established tables (users, reps, warehouses). No circular dependencies. Soft deletes via status fields instead of hard deletes. Audit trail on all state-changing operations.
+- Transfer creation uses `code_hash` for idempotency protection so retries do not duplicate entries
+- On retry of transfer creation: check if transfer with same `code_hash` exists; if so, return existing transfer ID instead of creating new
+- Settlement recording should also have idempotency: check if settlement for same `rep_id` + `type` + `reason` already exists; if so, return existing record
+- All multi-table writes use `pool.getConnection()` with explicit `beginTransaction` / `commit` / `rollback`
+- Connection pool from `config/db.js` is reused; no second connection configuration
+
+## Migration: schema.sql + seed.sql
+
+- New tables added to `database/schema.sql` in existing style
+- Seed data updates in `database/seed.sql` include any default permission codes or status values
+- Migration is idempotent: `CREATE TABLE IF NOT EXISTS` patterns for new tables; `INSERT ... ON DUPLICATE KEY UPDATE` for seed data
+- Both `schema.sql` and `seed.sql` updated together in the same migration commit
+- No orphan seed data; every seed entry references existing tables' primary keys

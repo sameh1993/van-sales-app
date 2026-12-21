@@ -12,7 +12,7 @@ const itemModel = require('../models/itemModel');
 const stock = require('./stockService');
 const accountingModel = require('../models/accountingModel');
 const money = require('./money');
-const notificationModel = require('../models/notificationModel');
+const notificationService = require('../services/notificationService');
 
 /**
  * @param {number|string} voucherId
@@ -60,14 +60,7 @@ async function issue(voucherId, userId) {
     // إرسال إشعار للمندوب بوجود إذن في طريقه للقبول/الرفض
     const repUser = await getRepUserId(voucher.rep_id, conn);
     if (repUser) {
-      await notificationModel.create({
-        userId: repUser,
-        type: 'issue_voucher_in_transit',
-        entityType: 'issue_voucher',
-        entityId: voucher.id,
-        title: `إذن صرف معلق بين المخزن والمندوب: ${voucher.voucher_no}`,
-        body: `هناك إذن صرف جديد بانتظار قبولك أو رفضك. عدد الأصناف: ${items.length}.`,
-      }, conn);
+      await notificationService.emitVoucherCreate(voucher.id, 'rep', `إذن صرف معلق بين المخزن والمندوب: ${voucher.voucher_no}`, `هناك إذن صرف جديد بانتظار قبولك أو رفضك. عدد الأصناف: ${items.length}.`);
     }
 
     if (money.gt(transferValue, '0')) {

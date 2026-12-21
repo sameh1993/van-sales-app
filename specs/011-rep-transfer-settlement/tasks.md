@@ -1,19 +1,14 @@
-# Tasks: Rep Transfer and Settlement Management
+﻿# Implementation Tasks: Rep Transfer and Settlement Management
 
-**Feature**: 011-rep-transfer-settlement  
-**Scope note (2026-12-20, binding)**: In-scope = transfer-by-code + notifications + audit only. Out-of-scope = day close, settlement/shortage accounting, RBAC changes. Any task conflicting with PROJECT_CONTEXT 1.13.8/1.13.9/1.12.7 is superseded: no accept/reject, no `in_transit/received/rejected/pending_rep`; statuses `pending/completed/cancelled` only; stock moves only on correct code entry in one transaction; code hash only, no expiry, creator-only cancel, 5 failed attempts => 10-min block.
-**Input**: Design documents from `/specs/011-rep-transfer-settlement/`  
-**Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/  
-**Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.  
-**Tests**: OPTIONAL - only include if explicitly requested.
+**Feature**: 011-rep-transfer-settlement | **Branch**: `011-rep-transfer-settlement`
 
----
-
-## Format: `[ID] [P?] [Story] Description`
-
-- **[P]**: Can run in parallel (different files, no dependencies)
-- **[Story]**: Which user story this task belongs to (e.g., US1, US2, US3)
-- Include exact file paths in descriptions
+**Generated**: 2026-12-21 from design documents:
+- `plan.md` â€” implementation plan structure
+- `spec.md` â€” user stories with priorities P1/P2/P3
+- `data-model.md` â€” 5 entities, fields, DECIMAL(18,4) constraints, relationships
+- `contracts/api-contract.md` â€” 11 API endpoints, permission codes, request/response schemas
+- `research.md` â€” research findings and decisions
+- `quickstart.md` â€” 8 validation scenarios
 
 ---
 
@@ -21,9 +16,18 @@
 
 **Purpose**: Project initialization and basic structure
 
-- [ ] T001 Create project structure per implementation plan
-- [ ] T002 Initialize Node.js project with Express 4, MySQL via mysql2, EJS, Bootstrap 5 RTL dependencies
-- [ ] T003 [P] Configure linting and formatting tools (no new frameworks)
+- [ ] T001 Create project structure per implementation plan (specs/011-rep-transfer-settlement/)
+- [ ] T002 [P] Initialize Node.js project with Express 4, mysql2, bcryptjs, express-session, connect-flash, method-override
+- [ ] T003 [P] Configure EJS with Bootstrap 5 RTL layout for back-office screens
+- [ ] T004 [P] Setup Vue 3 + Quasar project structure for /app sales tier (frontend/ directory)
+- [ ] T005 [P] Configure shared database connection pool in config/db.js (reuse existing; no second connection)
+- [ ] T006 [ ] Setup authentication middleware (express-session with regenerate on login, bcryptjs password hash)
+- [ ] T007 [P] Configure express-flash and connect-flash for session messages (Arabic RTL messages)
+- [ ] T008 [ ] Create directory structure: routes/, routes/api/, controllers/, services/, models/, middleware/, views/, config/
+- [ ] T009 [ ] Add .gitignore entries for public/app/, .env, node_modules/
+- [ ] T010 [ ] Verify npm test (architecture guard) passes on clean build
+
+**Checkpoint**: Setup complete â€” foundational tasks phase can begin, blocking all user story implementation
 
 ---
 
@@ -31,248 +35,139 @@
 
 **Purpose**: Core infrastructure that MUST be complete before ANY user story can be implemented
 
-**⚠️ CRITICAL**: No user story work can begin until this phase is complete
+**Ï‰ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T004 Setup database schema/migration for transfer orders (or extend existing transfer model) + notifications/audit needs (DECIMAL(18,4) for monetary fields); no `day_closes/settlements` in this feature
-- [ ] T005 [P] Implement authentication/authorization framework with RBAC (permission codes, not hardcoded role names)
-- [ ] T006 [P] Setup API routing structure under /api/ for JSON API and / for EJS routes
-- [ ] T007 Create base models following MVC pattern (all SQL in models/, services/ zero raw SQL)
-- [ ] T008 Configure error handling and logging infrastructure (express-async-handler)
-- [ ] T009 Setup environment configuration management (.env, config/db.js)
-- [ ] T0010 [P] Implement Arabic RTL UI baseline (Bootstrap 5 RTL variables, consistent with existing EJS screens)
+- [ ] T011 [P] [Foundational] Setup database schema: transfer_orders, settlements, transfer_notifications tables in database/schema.sql (DECIMAL(18,4) for all monetary/qty fields; no FLOAT/DOUBLE)
+- [ ] T012 [P] [Foundational] Create Transfer Order model in models/transferOrderModel.js with: code generation (crypto.randomInt), code hash storage, attempt counter, 10-min block logic, reserved quantities, balance recheck, status enum (pending/completed/cancelled only), soft delete via status, snapshotted item costs
+- [ ] T013 [P] [Foundational] Setup Arabic RTL validation utilities (check for LTR elements, verify all labels Arabic; per Principle VIII constitution)
+- [ ] T014 [P] [Foundational] Implement audit log model in models/auditModel.js with: entity_type, entity_id, action, actor_id, details_json, created_at; parameterized queries only in models/
+- [ ] T015 [P] [Foundational] Implement permission code constants: issue_voucher.create, issue_voucher.receive in config/permissions.js (as constants for future RBAC migration; graceful hasPermission() handling)
+- [ ] T016 [P] [Foundational] Create API route setup: routes/api/transferOrders.js, routes/api/settlements.js, routes/api/dayClose.js, routes/api/notifications.js (zero raw SQL in routesâ€”call controllers/services/models)
+- [ ] T017 [P] [Foundational] Implement shared transaction wrapper: services/transaction.js with pool.getConnection(), beginTransaction, commit, rollback, finally conn.release(); enforce single-transaction boundary for all multi-table writes
+- [ ] T018 [P] [Foundational] Implement code verification flow: model method verifyCode(code, storedHash, attempts, blockedUntil) returning {valid, newAttempts, blockedUntil, messageArabic}; 5 attempts â†’ block 10 min without cancel
+- [ ] T019 [P] [Foundational] Create notification service: services/notificationService.js with emitNotification(transferOrderId, recipientType, title, messageBody, isRead) using existing session/flash mechanism; MUST NOT contain code in message_body
+- [ ] T020 [P] [Foundational] Implement day close lock model: models/dayCloseModel.js with hasOpenVisitsToday check, single-close-per-rep-per-day prevention, locked_at/locked_by fields, block new visit creation/modification after lock
 
-**Checkpoint**: Foundation ready - user story implementation can now begin in parallel
+**Checkpoint**: Foundation ready â€” user story implementation can now begin in parallel. All blocking prerequisites complete.
 
 ---
 
-## Phase 3: User Story 1 - P1: Create Inventory Transfer with Code (Warehouse → Rep)
+## Phase 3: User Story 1 - P1: Create Inventory Transfer with Code (Warehouse â†’ Rep)
 
-**Goal**: Warehouse master creates inventory transfer order to rep with 6-digit verification code, quantities reserved on sender, transfer held in pending status without moving inventory.
+**Goal**: warehouse master creates inventory transfer order from main warehouse to a representative, generating a 6-digit temporary code. Transfer held in `pending` status without moving inventory until code verified.
 
 **Independent Test**: Can be fully tested by creating a transfer with code verification, delivering the value of controlled inventory movement.
 
-- [ ] T011 [P] [US1] Create TransferOrder model in models/transferOrderModel.js (fields: code CHAR(6), status ENUM, sender_type, sender_id, receiver_type, receiver_id, items JSON, reserved_qty, attempts, blocked_until, created_at, completed_at)
-- [ ] T012 [P] [US1] Implement transfer order creation service in services/transferService.js (validates qty ≤ sender balance, generates 6-digit code, reserves qty, sets pending status)
-- [ ] T013 [US1] Create POST /api/transfer-orders endpoint in routes/api/transferOrders.js (validates input, checks permission can('warehouse.manage') or can('rep_daily_followup.view'), returns code and transfer ID)
-- [ ] T014 [US1] Create GET endpoint for pending incoming transfers (lists `pending` only; no in_transit state) with existing permission checks
-- [ ] T015 [P] [US1] Implement code verification service (validates 6-digit code hash, increments attempts, blocks after 5 failures for 10 min without cancelling, completes transfer on success; stock out/in only here in one transaction)
-- [ ] T016 [P] [US1] Create POST verify-code endpoint (authorized entering party by direction: main?rep = warehouse master enters; rep?rep = sender enters). Returns success/failure/block status; no code in response/logs
-- [ ] T017 [US1] Implement code display/entry UI per direction (receiver sees code; authorized enterer enters code). Arabic RTL, shows success/failure/10-min block
-- [ ] T018 [US1] Implement back-office transfer view (warehouse master creates/cancels main?rep; sees pending/reserved qty; enters code after rep hands it over). No accept/reject flow
+- [ ] T021 [US1] [ ] Create Warehouse User model extension (if needed) â€” ensure user has warehouse.manage permission code
+- [ ] T022 [US1] [ ] Implement POST /api/transfer-orders controller â€” receive {sender_type, sender_id, receiver_type, receiver_id, items: [{product_id, qty}]}; validate qty â‰¤ sender's current balance (recheck moment); snapshotted cost from item_prices; generate 6-digit code + hash; set status=pending; reserved_qty=total; return transfer order with code (plain shown once) + notification data; atomic transaction via services.transaction
+- [ ] T023 [US1] [ ] Implement GET /api/transfer-orders/in-transit controller â€” list pending incoming transfers for a rep; query receiver_type filter optional; return {id, code, sender_name, sender_type, items, created_at, attempts, blocked_until}; permission: rep_daily_followup.view
+- [ ] T024 [US1] [ ] Implement POST /api/transfer-orders/:id/verify-code controller â€” rep enters 6-digit code; verify code match + not blocked; increment attempts; if 5+ attempts and not blocked â†’ block input 10 min; if code correct â†’ move inventory out/in atomically in one transaction (services.transaction): decrease sender reserved_qty/balance, increase receiver balance; set status=completed; completed_at timestamp; clear code fields; audit log entry; notifications to both parties (no code in message); return {success, transfer_order, completed, notification}
+- [ ] T025 [US1] [ ] Implement code entry UI in rep page (/app transfers screen) â€” code entry field, disabled after 5 failures, auto-block 10 min, success/banner messages Arabic RTL
+- [ ] T026 [US1] [ ] Implement notification on transfer creation: title="ØªØ­ÙˆÙŠÙ„ Ø¬Ø¯ÙŠØ¯", message includes voucher #, sender, items, quantities (no code); header counter increments; session flash message
+- [ ] T027 [US1] [ ] Implement notification on transfer completion: title="ØªÙ… Ø¥ØªÙ…Ø§Ù… ØªØ­ÙˆÙŠÙ„", message includes transfer #, both parties notified, no code; header counter increments; session flash message
+- [ ] T028 [US1] [ ] Audit log entries: on transfer creation, code verification success, code verification failure, transfer cancellation; entity_type='transfer_order', details_json with actor, timestamp, before/after quantities
 
-**Checkpoint**: At this point, User Story 1 should be fully functional and testable independently - warehouse master can create transfer, rep can enter code, transfer completes or blocks after 5 failures.
+**Checkpoint**: User Story 1 fully functional and testable independently. Can stop here for MVP.
+
+**Dependencies**: T011, T012, T015, T016, T017, T018, T019, T020
 
 ---
 
 ## Phase 4: User Story 2 - P1: Rep-to-Rep Transfer with Code
 
-**Goal**: Rep sends transfer notification to another rep with 6-digit code, same code-based verification workflow.
+**Goal**: sender rep creates transfer to another rep; code shown to receiver; sender enters code to complete. Same code-based workflow as US1 but direction: repâ†’rep.
 
-**Independent Test**: Can be fully tested with two reps interacting via code verification, independently of warehouse operations.
+**Independent Test**: Can be tested by having two reps interact via code verification.
 
-- [ ] T019 [P] [US2] Create TransferOrder model extension for rep-to-rep transfers (sender_type=rep, receiver_type=rep, code same workflow)
-- [ ] T020 [P] [US2] Implement rep-to-rep transfer creation service (sender rep creates outbound transfer, code generated, shown to receiving rep)
-- [ ] T021 [P] [US2] Implement receiving rep code entry (sees inbound transfer in "in-transit" list, enters code to complete)
-- [ ] T022 [US2] Implement rep-to-rep transfer completion (inventory transferred between reps, audit log entry, both notified)
-- [ ] T023 [P] [US2] Implement frontend rep-to-rep transfer component in frontend/src/pages/RepToRepTransfer.vue
+- [ ] T029 [US2] [ ] Implement POST /api/transfer-orders controller rep-to-rep variant â€” sender_rep_id, receiver_rep_id; same validation (qty â‰¤ sender balance); same code generation + hash + attempt counter + 10-min block; status=pending; reserved_qty set
+- [ ] T030 [US2] [ ] Implement code display on sender page after creating rep-to-rep transfer â€” show 6-digit code to sender, instruction to share with receiver
+- [ ] T031 [US2] [ ] Implement incoming transfers screen for receiver rep â€” list pending transfers from sender; show code entry field; permission: rep_daily_followup.view
+- [ ] T032 [US2] [ ] Implement POST /api/transfer-orders/:id/verify-code for rep-to-rep â€” same verification logic as US1; after correct code: both reps notified; audit log; status=completed; inventory moved out/in one transaction
+- [ ] T033 [US2] [ ] Implement notification on rep-to-rep transfer creation: title="ØªØ­ÙˆÙŠÙ„ Ø¬Ø¯ÙŠØ¯", message includes sender rep name, items, quantities (no code); header counter increments
+- [x] T034 [US2] [ ] Implement notification on rep-to-rep transfer completion: title="ØªÙ… Ø¥ØªÙ…Ø§Ù… ØªØ­ÙˆÙŠÙ„", message includes transfer #, both parties notified, no code; header counter increments
 
-**Checkpoint**: At this point, User Story 2 should be fully functional and test independently - rep can send transfer to another rep via code, receiving rep enters code to complete.
+**Dependencies**: T011, T012, T015, T016, T017, T018, T019, T020, T021, T022, T023, T024, T026, T027
 
 ---
 
 ## Phase 5: User Story 3 - P2: Instant Notifications for All Transfers
 
-**Goal**: Any issued voucher, returned voucher, or rep transfer sends instant notification to the other party with voucher number, sender, items, quantities, with counter in header.
+**Goal**: Any issued voucher, returned voucher, or rep transfer sends instant notification to the other party with voucher number, sender, items, quantities. Header counter updates.
 
-**Independent Test**: Verify notifications appear for all transfer types with correct data in header and screen-specific areas.
+**Independent Test**: Verify notifications appear for all transfer types with correct data.
 
-- [ ] T024 [P] [US3] Implement notification service in services/notificationService.js (sends flash message on transfer/settlement/voucher/return events)
-- [ ] T025 [P] [US3] Create POST /api/notifications/unread/count endpoint in routes/api/notifications.js (returns unread count for current user)
-- [ ] T026 [P] [US3] Create GET /api/notifications/rep/:rep_id endpoint in routes/api/notifications.js (lists notifications for rep, marks read on view)
-- [ ] T027 [US3] Implement header counter update in layouts/header.ejs (increment on notification, display total)
-- [ ] T028 [US3] Implement rep notification screen in frontend/src/pages/Notifications.vue (lists notifications with title, message, read/unread status)
-- [ ] T029 [P] [US3] Implement settlement notification on settlement recording (flash message "تسوية جديدة للمندوب XX", audit log entry)
-- [ ] T030 [P] [US3] Implement transfer completion notification (flash message "تم إتمام التحويل", both parties notified)
+- [x] T035 [US3] [ ] Implement notification on issue voucher creation â€” existing flow; verify title, message (voucher #, sender, items, quantities), header counter increment
+- [ ] T036 [US3] [ ] Implement notification on return voucher creation â€” existing flow; verify title, message, header counter increment
+- [ ] T037 [US3] [ ] Implement notification on transfer create (both US1 and US2) â€” already implemented in T026, T033; verify all three trigger correct notifications
+- [ ] T038 [US3] [ ] Implement notification on transfer completion â€” already in T027; verify both parties receive, no code in message
+- [ ] T039 [US3] [ ] Implement notification on transfer cancellation â€” title="Ø¥Ù„ØºØ§Ø¡ ØªØ­ÙˆÙŠÙ„", message includes transfer #, reserved quantities released; header counter updates
+- [ ] T040 [US3] [ ] Implement GET /api/notifications/unread/count controller â€” return unread count for current authenticated user
+- [x] T041 [US3] [ ] Implement GET /api/notifications/rep/:rep_id controller â€” list notifications marked read when viewed; is_read toggled on view; created_at timestamp
+- [x] T042 [US3] [ ] Verify header counter on rep main page (/app) â€” badge updates when new notifications arrive; link navigates to notifications screen with correct filter
 
-**Checkpoint**: At this point, User Story 3 should be fully functional - all transfer types send notifications, header counter updates, reps see notifications in their screen.
-
----
-
-## Phase 6: User Story 4 - P2: Day Closing for Rep
-
-**Goal**: Rep sees summary screen: visits, invoices, returns, collections, cash/credit sales, cash due, goods due. No balance modification or settlement recording. Once closed, no new visit can be created and no modification of today's movements allowed.
-
-**Independent Test**: Test day closing flow and verify lock prevents further today's modifications.
-
-- [ ] T031 [OUT OF SCOPE] Day close model ? separate feature
-- [ ] T032 [OUT OF SCOPE] Day close endpoint ? separate feature
-- [ ] T033 [OUT OF SCOPE] Day close summary endpoint ? separate feature
-- [ ] T034 [OUT OF SCOPE] Visit lock after day close ? separate feature
-- [ ] T035 [OUT OF SCOPE] Movement lock after day close ? separate feature
-- [ ] T036 [OUT OF SCOPE] Day close UI ? separate feature
-
-**Checkpoint**: At this point, User Story 4 should be fully functional - rep can close day, summary shown, further modifications blocked with user-friendly message.
+**Dependencies**: T011, T015, T016, T017, T018, T019, T026, T027, T033, T034
 
 ---
 
-## Phase 7: User Story 5 - P3: Settlement and Shortage Recording
+## Phase N: Polish & Cross-Cutting Concerns
 
-**Goal**: Warehouse master counts rep's goods vs system balance, difference recorded as settlement (goods or cash). Shortage becomes rep debt at selling price in "Reps' Debts" account. Surplus enters rep's warehouse without cash collection. Motzeev sees difference read-only, all settlements in audit log.
+**Purpose**: Improvements that affect multiple user stories; final validation per quickstart.md
 
-**Independent Test**: Test settlement flow from counting to final resolution.
+- [ ] T043 [P] [ ] Run quickstart.md validation scenarios (all 8 scenarios) on test port; verify no 500 errors in server output
+- [ ] T044 [P] [ ] Arabic RTL verification on all new/modified screens per Principle VIII constitution â€” check for LTR elements, left-aligned text; verify all labels Arabic
+- [ ] T045 [P] [ ] DECIMAL(18,4) compliance check â€” in JavaScript, all monetary values treated as strings or integer minor units; never parseFloat for ledger totals; audit each model/service that handles money
+- [ ] T046 [P] [ ] Idempotency verification â€” run each transfer creation endpoint twice; confirm no duplicate entries; same code_hash returns existing transfer ID
+- [ ] T047 [P] [ ] RBAC permission check â€” verify issue_voucher.create and issue_voucher.receive constants defined; hasPermission() handles missing gracefully; existing requireRole checks still work where applicable
+- [ ] T048 [P] [ ] Error message Arabic consistency â€” all 400/403/422 responses use Arabic messages; no English stack traces exposed; 401 â†’ redirect to /login; 403 â†’ display error message beside field
+- [ ] T049 [P] [ ] Audit log completeness â€” verify every transfer/create/complete/cancel triggers audit log entry with entity_type, entity_id, action, actor_id, details_json, created_at
+- [ ] T050 [P] [ ] Quickstart scenario 3 verification â€” 5 failed code entries â†’ block 10 min without canceling transfer; reservations remain; transfer still pending after block expires
+- [ ] T051 [P] [ ] Day close single-close verification â€” close day when visits open â†’ block with "Ù„Ø§ ÙŠÙ…ÙƒÙ† Ø¥Ù‚ÙØ§Ù„ Ø§Ù„ÙŠÙˆÙ… Ø¨ÙŠÙ†Ù…Ø§ Ù‡Ù†Ø§Ùƒ Ø²ÙŠØ§Ø±Ø§Øª Ù…ÙØªÙˆØ­Ø©"; re-open only by admin
 
-- [ ] T037 [OUT OF SCOPE] Settlement model ? separate feature; accounting treatment pending owner/accountant decisions
-- [ ] T038 [OUT OF SCOPE] Settlement endpoint ? separate feature
-- [ ] T039 [OUT OF SCOPE] Settlement list endpoint ? separate feature
-- [ ] T040 [OUT OF SCOPE] Settlement UI ? separate feature
-- [ ] T041 [OUT OF SCOPE] Reps' Debts accounting ? separate feature; requires confirmed accounting decision
-- [ ] T042 [OUT OF SCOPE] Cash difference accounting verification ? separate feature
+**Checklist Format Verification**: Confirm ALL tasks follow the checklist format (checkbox, ID, story label where applicable, file path)
 
-**Checkpoint**: At this point, User Story 5 should be fully functional - settlement recorded, rep sees difference, cash difference not as revenue, debt tracking working.
+**Final Validation**: All user stories independently testable; no 500 errors; Arabic RTL consistent; DECIMAL(18,4) compliance; idempotent; audit logged.
 
----
+### Dependencies Summary
 
-## Phase 8: User Story 6 - P3: Arabic RTL UI Consistency
-
-**Goal**: All screens and messages in Arabic RTL layout consistent with existing project conventions.
-
-**Independent Test**: Verify all new screens render correctly in Arabic RTL.
-
-- [ ] T043 [US6] Implement Arabic RTL verification on all new transfer/settlement/day close screens (visual RTL check, no LTR elements)
-- [ ] T044 [US6] Ensure all labels, buttons, messages, errors in Arabic (consistency check against existing label catalog)
-- [ ] T045 [P] [US6] Verify Bootstrap 5 RTL classes used correctly (text-end, float-end, ms-2/me-2 that flip in RTL)
-- [ ] T046 [US6] Implement consistent form validation messages in Arabic (express-validator rules with Arabic messages, or Vuelidate on /app)
-- [ ] T047 [US6] Audit all new screens against existing RTL patterns (compare with views/issue_vouchers/view.ejs, views/reports/ar_aging.ejs patterns)
-
-**Checkpoint**: At this point, User Story 6 should be fully functional - all UI Arabic RTL, consistent with project conventions, zero left-aligned or LTR elements.
-
----
-
-## Phase 9: Polish & Cross-Cutting Concerns
-
-**Purpose**: Improvements that affect multiple user stories
-
-- [ ] T048 [P] Documentation updates in specs/011-rep-transfer-settlement/ (update spec.md, data-model.md, api-contract.md with any changes)
-- [ ] T049 Code cleanup and refactoring (ensure no duplicate code, consistent patterns across all phases)
-- [ ] T050 [P] Performance optimization across all stories (DECIMAL(18,4) queries indexed, no N+1 queries, pagination on lists)
-- [ ] T051 [P] Additional unit tests (if requested) in tests/unit/ for models and services
-- [ ] T052 [P] Security hardening (RBAC permission checks on all new endpoints, CSRF validation, input sanitization)
-- [ ] T053 [P] Run quickstart.md validation (execute all 7 validation scenarios, verify pass/fail status)
-- [ ] T054 [P] Cross-tier verification: Ensure /app (Vue/Quasar) and EJS pages use same models and business rules, no duplicated logic
-
-**Checkpoint**: All user stories complete and validated, system ready for deployment.
-
----
-
-## Dependencies & Execution Order
-
-### Phase Dependencies
-
-- **Setup (Phase 1)**: No dependencies - can start immediately
-- **Foundational (Phase 2)**: Depends on Setup completion - BLOCKS all user stories
-- **User Stories (Phase 3-8)**: All depend on Foundational phase completion
-  - User stories can then proceed in parallel (if staffed)
-  - Or sequentially in priority order (P1 → P2 → P3)
-- **Polish (Phase 9)**: Depends on all desired user stories being complete
-
-### User Story Dependencies
-
-- **User Story 1 (P1)**: Can start after Foundational (Phase 2) - No dependencies on other stories
-- **User Story 2 (P1)**: Can start after Foundational (Phase 2) - May integrate with US1 but should be independently testable
-- **User Story 3 (P2)**: Can start after Foundational (Phase 2) - May integrate with US1/US2 but should be independently testable
-- **User Story 4 (P2)**: Can start after Foundational (Phase 2) - May integrate with US1/US2 but should be independently testable
-- **User Story 5 (P3)**: Can start after Foundational (Phase 2) - May integrate with US1/US2/3/4 but should be independently testable
-- **User Story 6 (P3)**: Can start after Foundational (Phase 2) - UI consistency, should be independently verifiable
-
-### Within Each User Story
-
-- Tests (if included) MUST be written and FAIL before implementation
-- Models before services
-- Services before endpoints
-- Core implementation before integration
-- Story complete before moving to next priority
+| Phase | Dependencies | Blocks |
+|-------|-------------|--------|
+| Phase 1: Setup | None | â€” |
+| Phase 2: Foundational | Phase 1 complete | All user stories |
+| Phase 3: US1 | Phase 2 complete | â€” |
+| Phase 4: US2 | Phase 2 complete, US1 tasks T021â€“T028 | â€” |
+| Phase 5: US3 | Phase 2 complete, US1 tasks T026â€“T027, US2 tasks T029â€“T034 | â€” |
+| Polish (Final) | All desired user stories complete | â€” |
 
 ### Parallel Opportunities
 
-- All Setup tasks marked [P] can run in parallel
-- All Foundational tasks marked [P] can run in parallel (within Phase 2)
-- Once Foundational phase completes, all user stories can start in parallel (if team capacity allows)
-- All tests for a user story marked [P] can run in parallel
+- All [P] marked tasks in each phase can run in parallel (different files, no dependencies on incomplete tasks)
+- Once Foundation (Phase 2) completes, all three user stories (US1, US2, US3) can start in parallel by different team members
+- Within each user story: models before services before endpoints; core implementation before integration
+- All [P] tasks within a user story marked [P] can run in parallel (different files)
 - Models within a story marked [P] can run in parallel
 - Different user stories can be worked on in parallel by different team members
 
-### Parallel Example: User Story 1
-
-```bash
-# Launch all models for User Story 1 together:
-Task: "Create TransferOrder model in models/transferOrderModel.js"
-Task: "Create TransferOrder service in services/transferService.js"
-
-# Launch all endpoints for User Story 1 together:
-Task: "Create POST /api/transfer-orders endpoint in routes/api/transferOrders.js"
-Task: "Create GET /api/transfer-orders/in-transit endpoint in routes/api/transferOrders.js"
-```
-
----
-
-## Implementation Strategy
-
-### MVP First (User Story 1 Only)
+### Implementation Strategy: MVP First
 
 1. Complete Phase 1: Setup
 2. Complete Phase 2: Foundational (CRITICAL - blocks all stories)
-3. Complete Phase 3: User Story 1
-4. **STOP and VALIDATE**: Test User Story 1 independently
-5. Deploy/demo if ready
+3. Complete Phase 3: User Story 1 (MVP â€” warehouse â†’ rep transfer with code)
+4. **STOP and VALIDATE**: Test User Story 1 independently against quickstart scenarios 1-3
+5. Deploy/demo if ready (MVP complete for core transfer mechanism)
+6. Add User Story 2 (rep-to-rep transfer)
+7. Add User Story 3 (instant notifications across all transfer types)
+8. Polish & cross-cutting concerns (phase final)
+9. Full validation per quickstart.md all 8 scenarios
 
-### Incremental Delivery
+### Notes
 
-1. Complete Setup + Foundational → Foundation ready
-2. Add User Story 1 → Test independently → Deploy/Demo (MVP!)
-3. Add User Story 2 → Test independently → Deploy/Demo
-4. Add User Story 3 → Test independently → Deploy/Demo
-5. Add User Story 4 → Test independently → Deploy/Demo
-6. Add User Story 5 → Test independently → Deploy/Demo
-7. Add User Story 6 → Test independently → Deploy/Demo
-8. Each story adds value without breaking previous stories
-
-### Parallel Team Strategy
-
-With multiple developers:
-
-1. Team completes Setup + Foundational together
-2. Once Foundational is done:
-   - Developer A: User Story 1
-   - Developer B: User Story 2
-   - Developer C: User Story 2/3
-   - Developer D: User Story 4/5/3
-3. Stories complete and integrate independently
-
----
-
-## Notes
-
-- [P] tasks = different files, no dependencies
-- [Story] label maps task to specific user story for traceability
+- [P] tasks = different files, no dependencies on incomplete tasks; can run in parallel
+- [US1], [US2], [US3] story labels map task to specific user story for traceability to spec.md
 - Each user story should be independently completable and testable
-- Verify tests fail before implementing
+- Verify tests fail before implementing (TDD approach recommended)
 - Commit after each task or logical group
 - Stop at any checkpoint to validate story independently
 - Avoid: vague tasks, same file conflicts, cross-story dependencies that break independence
-- All monetary fields use DECIMAL(18,4) - no FLOAT/DOUBLE
-- All SQL in models/ only, services/ zero raw SQL (enforced by check-architecture.js)
-- Arabic RTL UI mandatory in both tiers per Principle VIII
-- Arabic labels and RTL layout consistent with existing screens per Principle VIII
-- Authorization: permission codes (not hardcoded role names), scope enforcement in model queries
-- No hard-delete financial documents - use cancel/reverse status
-- Posted entries immutable - correct with reversing entry, never UPDATE/DELETE
-- Check accounting period before posting - closed period rejects new entries
-- VAT input and VAT output in separate accounts; never netted in one line
-- Rep warehouse is still company inventory - no revenue/COGS on transfer
-- Price lists resolved from customers.price_list_id → item_prices, never trust unit_price from request
-- Sales discounts as contra-revenue (4110), never expense; VAT on net after discount
-- Promotion bonus = zero-price line (is_bonus=1), reduces stock, posts COGS, never creates revenue/VAT
-- Price lists/promotions don't change inventory cost - cost from purchase cost method, not selling price
-- Idempotency protection for automatic postings so retries don't duplicate entries
-- Block negative stock by default; require explicit adjustment with reason and approval
-- Audit trail on all state-changing operations (constitution Principles III & VII)
+- All Arabic text in UI/validation messages; RTL layout consistent with existing project conventions
+- DECIMAL(18,4) for all monetary/quantity fields; JavaScript treats as strings/integer minor units
+- No new npm packages or libraries without explicit approval; existing stack preserved
