@@ -4,15 +4,13 @@ const asyncHandler = require('../middleware/asyncHandler');
 const issueVouchers = asyncHandler.wrapController(require('../controllers/issueVouchersController'));
 const { requireLogin, can } = require('../middleware/auth');
 
-// إدارة الأذون (أمين المخزن / محاسب)
+// إدارة الأذون (مدير المخزن / أمين المخزن)
 router.get('/', requireLogin, can('issue_voucher.view'), issueVouchers.index);
+router.get('/new', requireLogin, can('issue_voucher.create'), issueVouchers.newForm);
+router.post('/', requireLogin, can('issue_voucher.create'), issueVouchers.create);
 // لازم قبل /:id عشان ما يتفسّرش كمعرّف إذن
-router.get(
-  '/in-transit',
-  requireLogin,
-  can('issue_voucher.view'),
-  issueVouchers.inTransit
-);
+router.get('/:id/edit', requireLogin, can('issue_voucher.edit'), issueVouchers.editForm);
+router.put('/:id', requireLogin, can('issue_voucher.edit'), issueVouchers.update);
 router.get('/:id', requireLogin, can('issue_voucher.view'), issueVouchers.view);
 router.post(
   '/:id/issue',
@@ -21,18 +19,18 @@ router.post(
   issueVouchers.issue
 );
 
-// قبول/رفض إذن الصرف المعلق بين المخزن والمندوب (للمندوب فقط)
+// تأكيد/إلغاء إذن الصرف المعلق (للمندوب المعني فقط)
 router.post(
-  '/:id/accept',
+  '/:id/confirm',
   requireLogin,
-  can('issue_voucher.accept'),
-  issueVouchers.accept
+  can('issue_voucher.confirm'),
+  issueVouchers.confirm
 );
 router.post(
-  '/:id/reject',
+  '/:id/cancel',
   requireLogin,
-  can('issue_voucher.reject'),
-  issueVouchers.reject
+  can('issue_voucher.cancel'),
+  issueVouchers.cancel
 );
 
 module.exports = router;

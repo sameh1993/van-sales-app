@@ -1,0 +1,95 @@
+<%- include('../layout/header') %>
+<% const isEdit = Boolean(voucher); %>
+<div class="card-x" dir="rtl" style="max-width:780px;">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h5 class="mb-0">
+      <i class="fa-solid fa-truck ms-1"></i>
+      <%= isEdit ? `تعديل إذن صرف ${voucher.voucher_no}` : 'إنشاء إذن صرف جديد' %>
+    </h5>
+    <a href="<%= isEdit ? '/issue-vouchers/' + voucher.id : '/issue-vouchers' %>" class="btn btn-sm btn-outline-secondary">رجوع</a>
+  </div>
+
+  <% if (!mainWarehouse) { %>
+    <div class="alert alert-danger">المخزن الرئيسي غير مهيّأ.</div>
+  <% } else { %>
+  <form method="POST" action="<%= isEdit ? '/issue-vouchers/' + voucher.id + '?_method=PUT' : '/issue-vouchers' %>" id="voucherForm">
+    <div class="row g-3 mb-3">
+      <div class="col-md-6">
+        <label class="form-label">المخزن المصدر</label>
+        <input type="text" class="form-control" value="<%= mainWarehouse.name %>" readonly>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">المندوب المستلم *</label>
+        <% if (isEdit) { %>
+          <input type="text" class="form-control" value="<%= voucher.rep_name %>" readonly>
+        <% } else { %>
+          <select name="rep_id" class="form-select" required>
+            <option value="">— اختر المندوب —</option>
+            <% reps.forEach(r => { %>
+              <option value="<%= r.id %>"><%= r.name %></option>
+            <% }) %>
+          </select>
+        <% } %>
+      </div>
+    </div>
+
+    <label class="form-label">الأصناف والكميات المطلوب صرفها</label>
+    <div id="rowsWrap">
+      <% const initialRows = items.length ? items : [null]; %>
+      <% initialRows.forEach(it => { %>
+      <div class="row g-2 mb-2 align-items-center voucher-row">
+        <div class="col-7">
+          <select name="item_id" class="form-select item-select" required>
+            <option value="">— اختر صنف —</option>
+            <% catalog.forEach(c => { %>
+              <option value="<%= c.id %>" <%= it && Number(it.item_id) === Number(c.id) ? 'selected' : '' %>>
+                <%= c.name %> (متاح: <%= Number(c.stock_qty) %> <%= c.unit %>)
+              </option>
+            <% }) %>
+          </select>
+        </div>
+        <div class="col-3">
+          <input type="number" name="qty" class="form-control num" value="<%= it ? Number(it.qty) : '' %>" min="0.01" step="0.01" placeholder="الكمية" required>
+        </div>
+        <div class="col-2">
+          <button type="button" class="btn btn-sm btn-outline-danger removeRow">حذف</button>
+        </div>
+      </div>
+      <% }) %>
+    </div>
+
+    <div class="mb-3">
+      <button type="button" id="addRow" class="btn btn-sm btn-brand-outline">
+        <i class="fa-solid fa-plus ms-1"></i> إضافة صنف
+      </button>
+    </div>
+
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-brand px-4">
+        <i class="fa-solid fa-floppy-disk ms-1"></i> <%= isEdit ? 'حفظ التعديلات' : 'حفظ كمسودة' %>
+      </button>
+      <a href="<%= isEdit ? '/issue-vouchers/' + voucher.id : '/issue-vouchers' %>" class="btn btn-outline-secondary px-4">إلغاء</a>
+    </div>
+  </form>
+  <% } %>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+<script>
+  const catalogOptions = `<option value="">— اختر صنف —</option><% catalog.forEach(c => { %><option value="<%= c.id %>"><%= c.name %> (متاح: <%= Number(c.stock_qty) %> <%= c.unit %>)</option><% }) %>`;
+  $('#addRow').on('click', function () {
+    $('#rowsWrap').append(`
+      <div class="row g-2 mb-2 align-items-center voucher-row">
+        <div class="col-7"><select name="item_id" class="form-select item-select" required>${catalogOptions}</select></div>
+        <div class="col-3"><input type="number" name="qty" class="form-control num" min="0.01" step="0.01" placeholder="الكمية" required></div>
+        <div class="col-2"><button type="button" class="btn btn-sm btn-outline-danger removeRow">حذف</button></div>
+      </div>
+    `);
+  });
+  $(document).on('click', '.removeRow', function () {
+    if ($('.voucher-row').length > 1) {
+      $(this).closest('.voucher-row').remove();
+    }
+  });
+</script>
+<%- include('../layout/footer') %>

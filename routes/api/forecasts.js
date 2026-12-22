@@ -7,6 +7,7 @@ const router = express.Router();
 const forecastModel = require('../../models/forecastModel');
 const itemModel = require('../../models/itemModel');
 const forecastService = require('../../services/forecastService');
+const IssueVoucherModel = require('../../models/issueVoucherModel');
 const { can, canAny } = require('../../middleware/auth');
 const authorizationModel = require('../../models/authorizationModel');
 
@@ -163,10 +164,10 @@ router.get(
 // @access private [ rep, admin, warehouse_manager, sales_manager ]
 router.get(
   '/meta',
-  can('forecast.propose'),
+  canAny('forecast.propose', 'forecast.approve'),
   wrap(async (req, res) => {
     const user = req.session.user;
-    const scope = authorizationModel.allowedRepIds(req.authorization, 'forecast.propose');
+    const scope = authorizationModel.allowedRepIdsForAny(req.authorization, ['forecast.propose', 'forecast.approve']);
     const isRep = Array.isArray(scope) && scope.length === 1 && Number(scope[0]) === Number(user.repId);
 
     let reps = [];
@@ -230,9 +231,12 @@ router.get(
     const inApproveScope = approveScope === null || approveScope.includes(Number(forecast.rep_id));
     const canApprove = forecast.status === 'proposed' && inApproveScope &&
       authorizationModel.hasPermission(req.authorization, 'forecast.approve');
-    const editAllowed = authorizationModel.hasPermission(req.authorization, 'forecast.approve') ||
-      authorizationModel.allowedRepIds(req.authorization, 'forecast.propose') === null ||
-      (authorizationModel.allowedRepIds(req.authorization, 'forecast.propose') || []).includes(Number(forecast.rep_id));
+    const approveRepIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.approve');
+    const proposeRepIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.propose');
+    const editAllowed = (
+      (authorizationModel.hasPermission(req.authorization, 'forecast.approve') && (approveRepIds === null || approveRepIds.includes(Number(forecast.rep_id))))
+      || (authorizationModel.hasPermission(req.authorization, 'forecast.propose') && (proposeRepIds === null || proposeRepIds.includes(Number(forecast.rep_id))))
+    );
     const canEdit = forecast.status === 'proposed' && editAllowed;
 
     const [stockAvailable, issuedQty] = await Promise.all([
@@ -242,10 +246,25 @@ router.get(
       forecastModel.issuedMap(forecast.id),
     ]);
 
+    const ownRepId = Number(user.repId || 0);
+    const canConfirmVoucher =
+      !!forecast.converted_issue_voucher_id &&
+      forecast.voucher_status === 'pending' &&
+      ownRepId === Number(forecast.rep_id) &&
+      authorizationModel.hasPermission(req.authorization, 'issue_voucher.confirm');
+
+    const canCancelVoucher =
+      !!forecast.converted_issue_voucher_id &&
+      forecast.voucher_status === 'pending' &&
+      ownRepId === Number(forecast.rep_id) &&
+      authorizationModel.hasPermission(req.authorization, 'issue_voucher.cancel');
+
     res.json({
       role: user.role,
       canApprove,
       canEdit,
+      canConfirmVoucher,
+      canCancelVoucher,
       forecast: {
         id: Number(forecast.id),
         rep_id: Number(forecast.rep_id),
@@ -392,6 +411,84 @@ router.post(
     } catch (err) {
       return fail(res, err);
     }
+  }),
+);
+
+// @desc   تأكيد إذن الصرف المرتبط بالفORKاست (لنقل المخزون من الرئيسي لمخزن المندوب)
+// @route  POST /api/forecasts/:id/confirm-voucher
+// @access private [ rep who owns the forecast with pending voucher ]
+router.post(
+  '/:id/confirm-voucher',
+  can('issue_voucher.confirm'),
+  wrap(async (req, res) => {
+    const user = req.session.user;
+    const forecastId = req.params.id;
+
+    // تحقق من ملكية الفORKاست للمندوب
+    const forecast = await forecastModel.findDetail(forecastId);
+    if (!forecast) {
+      return res.status(404).json({ error: 'الفORKاست غير موجود', code: 'NOT_FOUND' });
+    }
+    const ownRepId = Number(user.repId || 0);
+    if (ownRepId !== Number(forecast.rep_id)) {
+      return res.status(403).json({ error: 'هذا الفORKاست ليس لك', code: 'FORBIDDEN_SCOPE' });
+    }
+    if (!forecast.converted_issue_voucher_id) {
+      return res.status(400).json({ error: 'لا يوجد إذن صرف مرتبط بهذا الفORKاست', code: 'NO_VOUCHER' });
+    }
+    if (forecast.voucher_status !== 'pending') {
+      return res.status(400).json({ error: 'الإذن ليس في حالة انتظار تأكيد المندوب', code: 'NOT_PENDING' });
+    }
+
+    // تأكيد الإذن ونقل المخزون من المخزن الرئيسي لمخزن المندوب
+    await IssueVoucherModel.confirmVoucher(Number(forecast.converted_issue_voucher_id), {
+      userId: user.id,
+    });
+
+    return res.json({
+      message: 'تم تأكيد استلام الإذن وإضافة الأصناف لمخزنك',
+      voucherId: Number(forecast.converted_issue_voucher_id),
+    });
+  }),
+);
+
+// @desc   رفض إذن الصرف المرتبط بالفORKاست (إرجاع البضاعة للمخزن الرئيسي)
+// @route  POST /api/forecasts/:id/reject-voucher
+// @access private [ rep who owns the forecast with in_transit voucher ]
+router.post(
+  '/:id/cancel-voucher',
+  can('issue_voucher.cancel'),
+  wrap(async (req, res) => {
+    const user = req.session.user;
+    const forecastId = req.params.id;
+    const reason = req.body.reason || null;
+
+    // تحقق من ملكية الفORKاست للمندوب
+    const forecast = await forecastModel.findDetail(forecastId);
+    if (!forecast) {
+      return res.status(404).json({ error: 'الفORKاست غير موجود', code: 'NOT_FOUND' });
+    }
+    const ownRepId = Number(user.repId || 0);
+    if (ownRepId !== Number(forecast.rep_id)) {
+      return res.status(403).json({ error: 'هذا الفORKاست ليس لك', code: 'FORBIDDEN_SCOPE' });
+    }
+    if (!forecast.converted_issue_voucher_id) {
+      return res.status(400).json({ error: 'لا يوجد إذن صرف مرتبط بهذا الفORKاست', code: 'NO_VOUCHER' });
+    }
+    if (forecast.voucher_status !== 'pending') {
+      return res.status(400).json({ error: 'الإذن ليس في حالة انتظار تأكيد المندوب', code: 'NOT_PENDING' });
+    }
+
+    // إلغاء الإذن وإرجاع البضاعة للمخزن الرئيسي
+    await IssueVoucherModel.cancelVoucher(Number(forecast.converted_issue_voucher_id), {
+      userId: user.id,
+      reason,
+    });
+
+    return res.json({
+      message: 'تم إلغاء الإذن وإرجاع الأصناف للمخزن الرئيسي',
+      voucherId: Number(forecast.converted_issue_voucher_id),
+    });
   }),
 );
 

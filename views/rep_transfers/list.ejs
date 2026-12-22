@@ -10,7 +10,7 @@
     <thead><tr><th>رقم التحويل</th><th>من مندوب</th><th>إلى مندوب</th><th>الحالة</th><th>تاريخ الإنشاء</th><th></th></tr></thead>
     <tbody>
       <% if (rows.length === 0) { %><tr><td colspan="6" class="text-center text-muted py-4">لا توجد تحويلات بين المناديب</td></tr><% } %>
-      <% const st = {pending:'قيد الانتظار', confirmed:'تم التأكيد', rejected:'مرفوض', expired:'منتهي الصلاحية', locked:'مُقفل'}; %>
+      <% const st = {pending:'في انتظار التأكيد', completed:'مكتمل', cancelled:'ملغي'}; %>
       <% rows.forEach(t => { %>
       <tr>
         <td class="num fw-bold"><%= t.transfer_no %></td>

@@ -546,7 +546,6 @@ async function saveDistributionRoute(input) {
   try {
     await conn.beginTransaction();
     const cleanName = normalizeName(input.name);
-    const cleanCode = normalizeCode(input.code);
     const day = parseWeekday(input.weekday);
     const routeId = Number(input.routeId);
     const distIdInput = input.id ? Number(input.id) : null;
@@ -554,19 +553,12 @@ async function saveDistributionRoute(input) {
     const customerIds = [...new Set((input.customerIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
 
     if (!cleanName) throw new Error('اسم خط التوزيع مطلوب');
-    if (!cleanCode) throw new Error('كود خط التوزيع مطلوب');
 
     const [[route]] = await conn.query('SELECT id,rep_id FROM routes WHERE id=? FOR UPDATE', [routeId]);
     if (!route) throw new Error('خط السير غير موجود');
     if (Array.isArray(allowedRepIds) && (!route.rep_id || !allowedRepIds.includes(Number(route.rep_id)))) {
       throw new Error('لا تملك صلاحية على هذا الخط');
     }
-
-    const [[dup]] = await conn.query(
-      'SELECT id FROM distribution_routes WHERE route_id=? AND code=? AND id<>? LIMIT 1',
-      [route.id, cleanCode, distIdInput || 0]
-    );
-    if (dup) throw new Error('نفس كود خط التوزيع موجود على هذا الخط');
 
     let distId = distIdInput;
     if (distId) {
@@ -579,13 +571,13 @@ async function saveDistributionRoute(input) {
         }
       }
       await conn.query(
-        'UPDATE distribution_routes SET route_id=?, code=?, name=?, weekday=? WHERE id=?',
-        [route.id, cleanCode, cleanName, day, distId]
+        'UPDATE distribution_routes SET route_id=?, name=?, weekday=? WHERE id=?',
+        [route.id, cleanName, day, distId]
       );
     } else {
       const [ins] = await conn.query(
-        'INSERT INTO distribution_routes (route_id,code,name,weekday,is_active) VALUES (?,?,?,?,1)',
-        [route.id, cleanCode, cleanName, day]
+        'INSERT INTO distribution_routes (route_id,name,weekday,is_active) VALUES (?,?,?,1)',
+        [route.id, cleanName, day]
       );
       distId = ins.insertId;
     }

@@ -149,6 +149,8 @@ router.get("/:id", requireLogin, can('forecast.view'), async (req, res) => {
   const items = await forecastModel.items(req.params.id);
   const approveRepIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.approve');
   const canApprove = forecast.status === "proposed" && (approveRepIds === null || approveRepIds.includes(Number(forecast.rep_id)));
+  const editRepIds = authorizationModel.allowedRepIdsForAny(req.authorization, ['forecast.propose', 'forecast.approve']);
+  const canEdit = forecast.status === "proposed" && (editRepIds === null || editRepIds.includes(Number(forecast.rep_id)));
 
   // المتاح في المخزن الرئيسي — أساس تحديد كمية الصرف
   const stockAvailable = canApprove
@@ -165,6 +167,7 @@ router.get("/:id", requireLogin, can('forecast.view'), async (req, res) => {
     items,
     role: user.role,
     canApprove,
+    canEdit,
     stockAvailable,
     issuedQty,
   });
@@ -177,7 +180,7 @@ router.get(
   canAny('forecast.propose','forecast.approve'),
   async (req, res) => {
     const user = req.session.user;
-    const allowedRepIds = authorizationModel.allowedRepIds(req.authorization, 'forecast.propose');
+    const allowedRepIds = authorizationModel.allowedRepIdsForAny(req.authorization, ['forecast.propose', 'forecast.approve']);
     const forecast = await forecastModel.findDetail(req.params.id, null, allowedRepIds);
     if (!forecast) return res.redirect("/forecasts");
 
@@ -214,7 +217,7 @@ router.put(
         proposedQtys: req.body.proposed_qty,
         role: req.session.user.role,
         repId: req.session.user.repId,
-        allowedRepIds: authorizationModel.allowedRepIds(req.authorization, 'forecast.propose'),
+        allowedRepIds: authorizationModel.allowedRepIdsForAny(req.authorization, ['forecast.propose', 'forecast.approve']),
       });
 
       req.flash("success", "تم تحديث الفوركاست");

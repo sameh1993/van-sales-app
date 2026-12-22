@@ -10,6 +10,6 @@ router.get('/new', requireLogin, can('rep_transfer.create'), repTransfers.newFor
 router.post('/', requireLogin, can('rep_transfer.create'), repTransfers.create);
 router.get('/:id', requireLogin, can('rep_transfer.view'), repTransfers.view);
 router.post('/:id/confirm', requireLogin, can('rep_transfer.confirm'), repTransfers.confirm);
-router.post('/:id/reject', requireLogin, can('rep_transfer.reject'), repTransfers.reject);
+router.post('/:id/cancel', requireLogin, can('rep_transfer.cancel'), repTransfers.cancel);
 
 module.exports = router;

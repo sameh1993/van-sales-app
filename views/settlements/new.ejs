@@ -16,10 +16,27 @@
 </style>
 
 <form method="POST" action="/settlements">
-
+<% if (reps && reps.length > 1) { %>
+<div class="card-x mb-3" dir="rtl">
+  <label class="form-label mb-1">المندوب المطلوب جرده</label>
+  <select name="rep_id" class="form-select" onchange="this.form.submit()">
+    <% reps.forEach(rep => { %>
+      <option value="<%= rep.id %>" <%= Number(rep.id) === Number(selectedRepId) ? 'selected' : '' %>>
+        <%= rep.name %><%= rep.warehouse_name ? ' — ' + rep.warehouse_name : '' %>
+      </option>
+    <% }) %>
+  </select>
+  <noscript><button type="submit" class="btn btn-brand mt-2">اختيار المندوب</button></noscript>
+</div>
+<% } else if (selectedRepId) { %>
+<input type="hidden" name="rep_id" value="<%= selectedRepId %>">
+<% } %>
+<% if (!selectedRepId) { %>
+<div class="card-x text-center text-muted py-4" dir="rtl">اختر مندوبًا لعرض عهدته ومطابقة خزنته.</div>
+<% } else { %>
 <div class="card-x" dir="rtl">
   <h5><i class="fa-solid fa-box-open ms-1"></i> جرد البضاعة - <%= voucher.voucher_no %></h5>
-  <p class="text-muted small">اكتب الكمية الفعلية اللي عندك في العربية. الفرق بيتسجل تلقائياً كتسوية على مخزنك.</p>
+  <p class="text-muted small">اكتب الكمية الفعلية الموجودة في مخزن المندوب بعد الجرد. الفرق يُسجَّل كتسوية باسم من سجّلها.</p>
   <div style="display:flex;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border);margin-bottom:6px;">
     <div class="set-name" style="font-size:11px;color:var(--muted);">الصنف</div>
     <div class="set-input-group" style="font-size:11px;color:var(--muted);">رصيد النظام</div>
@@ -27,7 +44,7 @@
     <div style="width:50px;font-size:11px;color:var(--muted);text-align:center;">الفرق</div>
   </div>
   <% if (custody.length === 0) { %>
-    <div class="text-center text-muted py-3">مخزنك فاضي حالياً</div>
+    <div class="text-center text-muted py-3">مخزن المندوب فاضي حالياً</div>
   <% } %>
   <% custody.forEach(c => { %>
   <div class="set-row" data-expected="<%= c.expected_qty %>">
@@ -65,6 +82,7 @@
 <button type="submit" class="btn w-100 py-3" style="background:var(--petrol);color:#fff;border-radius:14px;font-weight:800;">
   <i class="fa-solid fa-lock ms-1"></i> حفظ التسوية
 </button>
+<% } %>
 </form>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>

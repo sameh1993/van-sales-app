@@ -73,6 +73,7 @@ router.use('/treasury', require('./treasury'));
 router.use('/invoices', require('./invoices'));
 router.use('/urgent-visits', require('./urgentVisits'));
 router.use('/settlements', require('./settlements'));
+router.use('/day-close', require('./dayCloses'));
 router.use('/cash-remittances', require('./cashRemittances'));
 router.use('/supervisor', require('./supervisor'));
 router.use('/batches', require('./batches'));
@@ -130,12 +131,10 @@ router.get('/rep-transfers/:id', can('rep_transfer.view'), async (req, res, next
     const showSecretCode = transfer.status === 'pending' && Number(transfer.from_rep_id) === userRepId;
     const canConfirm = transfer.status === 'pending' && Number(transfer.to_rep_id) === userRepId;
     const canReject = transfer.status === 'pending' && Number(transfer.from_rep_id) === userRepId;
-    const { code_hash, secret_code_plain, ...safeTransfer } = transfer;
     return res.json({
-      transfer: showSecretCode ? { ...safeTransfer, secret_code_plain } : safeTransfer,
-      showSecretCode,
+      transfer,
       canConfirm,
-      canReject,
+      canCancel: transfer.status === 'pending' && Number(transfer.from_rep_id) === userRepId,
     });
   } catch (err) { next(err); }
   finally { conn.release(); }
@@ -180,7 +179,6 @@ router.post('/rep-transfers/:id/confirm', can('rep_transfer.confirm'), async (re
     }
     const result = await repTransferModel.confirm({
       transferId: Number(req.params.id),
-      secretCode: String(req.body.secret_code || ''),
       userId: req.session.user.id,
     }, conn);
     return res.json({ transfer: result, message: 'تم تأكيد التحويل ونقل الأصناف لمخزنك' });
@@ -189,7 +187,7 @@ router.post('/rep-transfers/:id/confirm', can('rep_transfer.confirm'), async (re
   } finally { conn.release(); }
 });
 
-router.post('/rep-transfers/:id/reject', can('rep_transfer.reject'), async (req, res, next) => {
+router.post('/rep-transfers/:id/cancel', can('rep_transfer.cancel'), async (req, res, next) => {
   const conn = await pool.getConnection();
   try {
     const transfer = await repTransferModel.findById(req.params.id, conn);
@@ -197,12 +195,12 @@ router.post('/rep-transfers/:id/reject', can('rep_transfer.reject'), async (req,
     if (Number(transfer.from_rep_id) !== Number(req.session.user.repId || 0)) {
       return res.status(403).json({ error: 'هذا التحويل ليس لك' });
     }
-    const result = await repTransferModel.reject({
+    const result = await repTransferModel.cancel({
       transferId: Number(req.params.id),
       userId: req.session.user.id,
-      reason: req.body.reason,
+      reason: req.body.reason || null,
     }, conn);
-    return res.json({ transfer: result, message: 'تم إلغاء التحويل وإعادة الأصناف لمخزنك' });
+    return res.json({ transfer: result, message: 'تم إلغاء التحويل' });
   } catch (err) {
     return res.status(400).json({ error: err.message });
   } finally { conn.release(); }

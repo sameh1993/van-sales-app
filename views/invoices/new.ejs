@@ -23,6 +23,23 @@
   }
   .sticky-total .amount{ font-size:23px; font-weight:800; font-family:'Cairo',sans-serif; }
   .sticky-total button{ background:var(--petrol-dark); color:#fff; border:none; border-radius:12px; padding:11px 20px; font-weight:700; }
+
+  /* جدول الأصناف (1.14.2) */
+  .items-table{ width:100%; border-collapse:collapse; margin-top:8px; }
+  .items-table th{ background:var(--petrol-light); color:var(--petrol-dark); font-weight:700; text-align:right; padding:8px; border:1px solid var(--border); white-space:nowrap; }
+  .items-table td{ padding:8px; border:1px solid var(--border); vertical-align:middle; }
+  .items-table tr:nth-child(even){ background:#f8f9fa; }
+  .qty-input{ width:70px; text-align:center; }
+  .btn-remove-line{ color:var(--red); background:none; border:none; font-size:14px; cursor:pointer; padding:4px; }
+  .btn-remove-line:hover{ color:#dc3545; }
+
+  /* ملخص سطور الفاتورة (1.14.2) */
+  .invoice-summary{ border:1px solid var(--border); border-radius:10px; background:#fff; max-height:400px; overflow-y:auto; }
+  .invoice-summary .summary-header{ background:var(--petrol-light); color:var(--petrol-dark); font-weight:700; padding:8px 12px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; }
+  .invoice-summary .summary-row{ display:flex; justify-content:space-between; padding:6px 10px; border-bottom:1px solid #eee; font-size:13px; align-items:center; }
+  .invoice-summary .summary-row:last-child{ border-bottom:none; }
+  .invoice-summary .summary-total{ font-weight:800; color:var(--amber-dark); }
+  .invoice-summary .line-actions{ display:flex; gap:4px; }
 </style>
 
 <form method="POST" action="/invoices" id="invoiceForm">
@@ -57,27 +74,66 @@
 
 <div class="card-x" dir="rtl">
   <h5><i class="fa-solid fa-boxes-stacked ms-1"></i> الأصناف المتاحة في مخزنك</h5>
+  
+  <!-- أزرار تصنيفات الأصناف (1.12.12) -->
+  <div class="d-flex flex-wrap gap-2 mb-3" id="categoryFilters">
+    <button type="button" class="btn btn-outline-primary category-btn active" data-category="all">الكل</button>
+    <% categories.forEach(cat => { %>
+    <button type="button" class="btn btn-outline-primary category-btn" data-category="<%= cat.id %>"><%= cat.name %></button>
+    <% }) %>
+  </div>
+
   <% if (custody.length === 0) { %>
     <div class="text-center text-muted py-4">لا توجد بضاعة في مخزنك حالياً - راجع إذن الصرف أولاً</div>
-  <% } %>
-  <div id="itemsList">
-  <% custody.forEach((c, idx) => { %>
-    <div class="item-pick" data-item="<%= c.item_id %>" data-price="<%= c.sale_price %>" data-avail="<%= c.qty %>" data-sale-unit="<%= c.unit %>" data-units-per-sale="1">
-      <div style="flex:1;">
-        <div class="nm"><%= c.name %></div>
-        <div class="av">متاح: <span class="avail-label"><%= c.qty %></span> <span class="sale-unit-label"><%= c.unit %></span> · <span class="price-label num"><%= Number(c.sale_price).toLocaleString('en-US', {maximumFractionDigits:2}) %></span> ج.م/<span class="sale-unit-label"><%= c.unit %></span></div>
-      </div>
-      <div class="qty-stepper">
-        <button type="button" class="qty-minus">−</button>
-        <input type="text" class="qty-val" value="0" readonly>
-        <button type="button" class="qty-plus">+</button>
-      </div>
-      <div class="line-total num">0</div>
-      <input type="hidden" class="hidden-item-id" name="item_id[]" value="<%= c.item_id %>">
-      <input type="hidden" class="hidden-qty" name="qty[]" value="0">
+  <% } else { %>
+  <div class="row g-3">
+    <div class="col-12 col-md-7">
+      <table class="items-table">
+        <thead>
+          <tr>
+            <th style="width:28%">الصنف</th>
+            <th style="width:14%">التصنيف</th>
+            <th style="width:14%">السعر</th>
+            <th style="width:14%">الرصيد المتاح</th>
+            <th style="width:14%">الكمية</th>
+            <th style="width:16%">إجمالي السطر</th>
+          </tr>
+        </thead>
+        <tbody id="catalogTableBody">
+        <% custody.forEach((c, idx) => { %>
+          <tr class="catalog-row" data-item="<%= c.item_id %>" data-category="<%= c.category_id || 'uncategorized' %>" data-price="<%= c.sale_price %>" data-avail="<%= c.qty %>" data-sale-unit="<%= c.unit %>" data-units-per-sale="1">
+            <td class="nm"><%= c.name %></td>
+            <td class="text-muted small"><%= c.category_name || 'غير مصنّف' %></td>
+            <td class="num price-label"><%= Number(c.sale_price).toLocaleString('en-US', {maximumFractionDigits:2}) %></td>
+            <td class="num avail-label"><%= c.qty %></td>
+            <td>
+              <input type="number" name="item_id" value="<%= c.item_id %>" class="qty-input qty-val" min="0" step="0.01" value="0" data-max="<%= c.qty %>">
+              <input type="hidden" class="hidden-qty" name="qty[]" value="0">
+            </td>
+            <td class="num line-total">0</td>
+          </tr>
+        <% }) %>
+        </tbody>
+      </table>
     </div>
-  <% }) %>
+    <div class="col-12 col-md-5">
+      <div class="invoice-summary">
+        <div class="summary-header">
+          <span>ملخص سطور الفاتورة</span>
+          <span class="num" id="summaryCount">0 أصناف</span>
+        </div>
+        <div id="invoiceSummaryLines">
+          <!-- تُضاف السطور ديناميكياً -->
+        </div>
+        <div class="summary-row summary-total">
+          <span>الإجمالي:</span>
+          <span class="num" id="summaryGrandTotal">0 ج.م</span>
+        </div>
+      </div>
+      <div class="form-text mt-2">أسعار الأصناف من شريحة العميل المحددة تلقائياً، ولا يمكن تعديلها من الواجهة.</div>
+    </div>
   </div>
+  <% } %>
 </div>
 
 <div id="hiddenFieldsWrap"></div>
@@ -117,7 +173,7 @@ $(function(){
     const listInfo = PRICE_LISTS.find(l => String(l.id) === listId);
     $('#priceListName').text(listInfo ? listInfo.name : 'السعر الافتراضي');
 
-    $('.item-pick').each(function(){
+    $('#catalogTableBody .catalog-row').each(function(){
       const row = $(this);
       const itemId = String(row.data('item'));
       if (list && list[itemId] !== undefined) {
@@ -127,26 +183,60 @@ $(function(){
         row.data('units-per-sale', detail.unitsPerSale);
       }
       const price = Number(row.data('price')) || 0;
-      const factor = Number(row.data('units-per-sale')) || 1;
       const saleUnit = row.data('sale-unit') || 'قطعة';
       row.find('.price-label').text(fmt(price));
-      row.find('.sale-unit-label').text(saleUnit);
-      row.find('.avail-label').text(Math.floor((Number(row.data('avail')) || 0) / factor));
     });
     recalc();
   }
 
   function recalc(){
     let total = 0;
-    $('.item-pick').each(function(){
-      const qty = parseInt($(this).find('.qty-val').val()) || 0;
-      const price = Number($(this).data('price')) || 0;
+    let count = 0;
+    const summaryLines = [];
+
+    $('#catalogTableBody .catalog-row').each(function(){
+      const row = $(this);
+      const qty = Number(row.find('.qty-val').val()) || 0;
+      const price = Number(row.data('price')) || 0;
+      const itemId = row.data('item');
+      const itemName = row.find('.nm').text();
+      const saleUnit = row.data('sale-unit') || 'قطعة';
       const lineTotal = qty * price;
-      $(this).find('.line-total').text(fmt(lineTotal));
-      $(this).find('.hidden-qty').val(qty);
-      total += lineTotal;
+
+      row.find('.line-total').text(fmt(lineTotal));
+      row.find('.hidden-qty').val(qty);
+
+      if (qty > 0) {
+        count++;
+        total += lineTotal;
+        summaryLines.push({
+          itemId, itemName, qty, price, lineTotal, saleUnit
+        });
+      }
     });
+
     $('#grandTotal').text(fmt(total));
+    $('#summaryCount').text(count + ' أصناف');
+    $('#summaryGrandTotal').text(fmt(total) + ' ج.م');
+
+    // رسم ملخص السطور
+    const summaryContainer = $('#invoiceSummaryLines');
+    summaryContainer.empty();
+    if (summaryLines.length === 0) {
+      summaryContainer.append('<div class="text-muted small text-center py-3">لا توجد أصناف مختارة</div>');
+    } else {
+      summaryLines.forEach((line, idx) => {
+        summaryContainer.append(`
+          <div class="summary-row" data-summary-idx="${idx}">
+            <span class="flex-grow-1 text-end">
+              ${line.itemName} <span class="text-muted small">(${line.qty} ${line.saleUnit})</span>
+            </span>
+            <span class="num fw-bold">${fmt(line.lineTotal)}</span>
+            <button type="button" class="btn-remove-line" data-summary-idx="${idx}" title="حذف السطر">×</button>
+          </div>
+        `);
+      });
+    }
   }
 
   function filterVisits(){
@@ -164,32 +254,73 @@ $(function(){
   applyPriceList();
   filterVisits();
 
-  $('.qty-plus').on('click', function(){
-    const row = $(this).closest('.item-pick');
-    const factor = Number(row.data('units-per-sale')) || 1;
-    const avail = Math.floor((Number(row.data('avail')) || 0) / factor);
-    const input = row.find('.qty-val');
-    let v = parseInt(input.val()) || 0;
-    if (v < avail) { input.val(v+1); recalc(); }
+  // تعديل الكمية من جدول الأصناف
+  $(document).on('input', '.qty-val', function(){
+    const input = $(this);
+    const row = input.closest('.catalog-row');
+    const max = Number(input.data('max') || 0);
+    let v = Number(input.val()) || 0;
+    if (v < 0) v = 0;
+    if (v > max) v = max;
+    input.val(v);
+    recalc();
   });
-  $('.qty-minus').on('click', function(){
-    const row = $(this).closest('.item-pick');
-    const input = row.find('.qty-val');
-    let v = parseInt(input.val()) || 0;
-    if (v > 0) { input.val(v-1); recalc(); }
+
+  // حذف سطر من ملخص الفاتورة (يُصفر الكمية في الجدول الرئيسي)
+  $(document).on('click', '.btn-remove-line', function(){
+    const idx = $(this).data('summary-idx');
+    // 찾 الصف المقابل في الجدول الرئيسي
+    let found = false;
+    $('#catalogTableBody .catalog-row').each(function(i){
+      const row = $(this);
+      const qty = Number(row.find('.qty-val').val()) || 0;
+      if (qty > 0) {
+        if (i === idx) { // تقريبي: الحالة العادية حيث الترتيب يتطابق
+          row.find('.qty-val').val(0);
+          found = true;
+          return false;
+        }
+      }
+    });
+    // إذا لم يتطابق الترتيب، نبحث بالسطر نفسه
+    if (!found) {
+      $('#catalogTableBody .catalog-row').each(function(){
+        const row = $(this);
+        const qty = Number(row.find('.qty-val').val()) || 0;
+        if (qty > 0) {
+          row.find('.qty-val').val(0);
+          return false;
+        }
+      });
+    }
+    recalc();
   });
 
   // قبل الإرسال: احذف الصفوف اللي كميتها صفر عشان مايتسجلوش فاضيين
   $('#invoiceForm').on('submit', function(e){
     let hasAny = false;
-    $('.item-pick').each(function(){
-      const qty = parseInt($(this).find('.qty-val').val()) || 0;
+    $('.catalog-row').each(function(){
+      const qty = Number($(this).find('.qty-val').val()) || 0;
       if (qty > 0) hasAny = true;
       else {
-        $(this).find('.hidden-item-id, .hidden-qty').prop('disabled', true);
+        $(this).find('.hidden-qty').prop('disabled', true);
       }
     });
     if (!hasAny) { e.preventDefault(); alert('أضف كمية لصنف واحد على الأقل'); }
+  });
+
+  // فلترة الأصناف حسب التصنيف (1.12.12)
+  $('#categoryFilters .category-btn').on('click', function(){
+    const cat = $(this).data('category');
+    $('#categoryFilters .category-btn').removeClass('active');
+    $(this).addClass('active');
+
+    $('#catalogTableBody .catalog-row').each(function(){
+      const itemCat = $(this).data('category');
+      const show = (cat === 'all') || (String(itemCat) === String(cat));
+      $(this).toggle(show);
+    });
+    recalc();
   });
 });
 </script>

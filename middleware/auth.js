@@ -13,6 +13,16 @@ async function loadAuthorization(req, res, next) {
     req.session.user.permissions = Object.keys(req.authorization.grants);
     res.locals.currentUser = { ...req.session.user, permissions: req.session.user.permissions };
     res.locals.can = (code) => authorizationModel.hasPermission(req.authorization, code);
+
+    // عدد الإشعارات غير المقروءة للمستخدم الحالي (لشريط التنبيه في الهيدر)
+    try {
+      const notificationModel = require('../models/notificationModel');
+      const count = await notificationModel.getUnreadCount(req.session.user.id);
+      res.locals.unreadNotifCount = Number(count.count || 0);
+    } catch (_e) {
+      res.locals.unreadNotifCount = 0;
+    }
+
     return next();
   } catch (err) { return next(err); }
 }

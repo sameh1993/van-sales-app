@@ -1,0 +1,65 @@
+<%- include('../layout/header') %>
+<div class="card-x" dir="rtl">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h5 class="mb-0"><i class="fa-solid fa-bell ms-1"></i> الإشعارات</h5>
+    <% if (rows.length > 0) { %>
+    <form method="POST" action="/notifications/read-all" class="d-inline">
+      <button class="btn btn-sm btn-outline-secondary"><i class="fa-solid fa-check-double"></i> تحديد الكل كمقروء</button>
+    </form>
+    <% } %>
+  </div>
+
+  <% if (rows.length === 0) { %>
+  <div class="text-center text-muted py-4">
+    <i class="fa-solid fa-bell-slash fa-3x mb-3"></i>
+    <div>لا توجد إشعارات</div>
+  </div>
+  <% } else { %>
+  <div class="table-responsive">
+    <table class="table table-x">
+      <thead>
+        <tr>
+          <th class="text-end">العنوان</th>
+          <th class="text-end">النوع</th>
+          <th class="text-end">الحالة</th>
+          <th class="text-end">التاريخ</th>
+          <th class="text-end">إجراء</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% rows.forEach(n => { %>
+        <tr class="<%= n.is_read ? '' : 'table-info' %>">
+          <td class="text-end"><%= n.title %></td>
+          <td class="text-end small"><%= n.type %></td>
+          <td class="text-end">
+            <span class="badge <%= n.is_read ? 'bg-secondary' : 'bg-primary' %>">
+              <%= n.is_read ? 'مقروء' : 'غير مقروء' %>
+            </span>
+          </td>
+          <td class="text-end small"><%= n.created_at ? String(n.created_at).slice(0,16) : '-' %></td>
+          <td class="text-end">
+            <% if (!n.is_read) { %>
+            <form method="POST" action="/notifications/<%= n.id %>/read" class="d-inline">
+              <button class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-check"></i> señal كمقروء</button>
+            </form>
+            <% } %>
+          </td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+
+  <% if (pages > 1) { %>
+  <nav class="mt-3">
+    <ul class="pagination justify-content-center">
+      <% for (let i = 1; i <= pages; i++) { %>
+      <li class="page-item <%= i === page ? 'active' : '' %>">
+        <a class="page-link" href="?page=<%= i %><%= i === 1 ? '' : '' %>"><%= i %></a>
+      </li>
+      <% } %>
+    </ul>
+  </nav>
+  <% } %>
+</div>
+<%- include('../layout/footer') %>

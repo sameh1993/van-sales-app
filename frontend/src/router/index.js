@@ -100,7 +100,9 @@ const TITLES = {
 };
 
 router.afterEach((to) => {
-  const title = TITLES[to.name] || 'الفوركاست';
+  const auth = useAuthStore();
+  let title = TITLES[to.name] || 'الفوركاست';
+  if (to.name === 'settlements') title = auth.isRep ? 'إقفال اليوم' : 'تسوية المندوب';
   document.title = `${title} — نظام المناديب`;
 });
 

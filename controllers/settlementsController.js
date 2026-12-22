@@ -9,17 +9,20 @@ const { safeMessage } = require('../middleware/asyncHandler');
 function apiFail(res, err) {
   console.error('[api/settlements]', err.code || '', err.message);
   if (err.isOperational) return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  if (String(err.code || '').startsWith('ER_DUP_ENTRY')) {
+    return res.status(409).json({ error: 'تم تسجيل هذه التسوية بالفعل', code: 'DUPLICATE' });
+  }
   if (err.sql || err.fatal) return res.status(500).json({ error: 'تعذر تنفيذ العملية، حاول مرة أخرى', code: 'INTERNAL_ERROR' });
   return res.status(400).json({ error: safeMessage(err), code: 'REQUEST_INVALID' });
 }
 
-/** نطاق المندوبين المسموح للمستخدم في التسويات (مراجعة أولًا ثم تقديم). */
+/** نطاق المندوبين المسموح للمستخدم في التسويات (أمين مخزن أو محاسب فقط). */
 function settlementScope(req) {
   if (authorizationModel.hasPermission(req.authorization, 'rep_stocktake.review')) {
     return authorizationModel.allowedRepIds(req.authorization, 'rep_stocktake.review');
   }
-  if (authorizationModel.hasPermission(req.authorization, 'rep_stocktake.submit')) {
-    return authorizationModel.allowedRepIds(req.authorization, 'rep_stocktake.submit');
+  if (authorizationModel.hasPermission(req.authorization, 'cash_transfer.confirm')) {
+    return authorizationModel.allowedRepIds(req.authorization, 'cash_transfer.confirm');
   }
   return [];
 }
@@ -54,7 +57,14 @@ function serializeSettlement(row) {
 
 /** قراءة أصناف الجرد من الـ JSON مع التحقق من اكتمال كل سطر */
 function readItems(body) {
-  const rows = Array.isArray(body.items) ? body.items : [];
+  const rows = Array.isArray(body.items)
+    ? body.items
+    : Array.isArray(body.item_id)
+      ? body.item_id.map((itemId, index) => ({
+        item_id: itemId,
+        actual_qty: Array.isArray(body.actual_qty) ? body.actual_qty[index] : undefined,
+      }))
+      : [];
   return rows.map((item) => {
     const itemId = Number(item && item.item_id);
     const actualQty = item && item.actual_qty;
@@ -94,6 +104,22 @@ async function apiMeta(req, res) {
         item_id: Number(row.item_id),
         name: row.name,
         expected_qty: String(row.expected_qty),
+      })),
+    });
+  } catch (err) {
+    return apiFail(res, err);
+  }
+}
+
+// API: المندوبون المتاحون للتسوية داخل نطاق المستخدم
+async function apiReps(req, res) {
+  try {
+    const rows = await settlementModel.listReps(settlementScope(req));
+    return res.json({
+      rows: rows.map((row) => ({
+        rep_id: Number(row.id),
+        name: row.name,
+        warehouse_name: row.warehouse_name || null,
       })),
     });
   } catch (err) {
@@ -160,22 +186,18 @@ async function apiCreate(req, res) {
       clientUuid: req.body.client_uuid || null,
     });
 
-    //Handling different return scenarios from model
-    if (result.error) {
-      return res.status(400).json({ error: result.error, code: 'VISIT_OPEN' });
-    }
     if (result.duplicated) {
       return res.status(200).json({
-        id: Number(result.id),
+        id: result.id ? Number(result.id) : null,
         duplicated: true,
-        message: 'تم إقفال هذا اليوم بالفعل — لم يتم تسجيل إقفال جديد',
+        message: 'تم تسجيل تسوية هذا اليوم بالفعل — لم يتم تسجيل تسوية جديدة',
       });
     }
 
     return res.status(201).json({
       id: Number(result.id),
       duplicated: false,
-      message: 'تم إقفال اليوم وتسوية المخزن والخزنة بنجاح',
+      message: 'تم تسوية المخزن والخزنة بنجاح',
     });
   } catch (err) {
     return apiFail(res, err);
@@ -195,39 +217,52 @@ async function index(req, res) {
     pageTitle: 'التسويات',
     active: 'settlements',
     rows,
-    canSubmit: req.session.user.repId && authorizationModel.hasPermission(req.authorization, 'rep_stocktake.submit'),
+    canSubmit: authorizationModel.hasPermission(req.authorization, 'rep_stocktake.review')
+      || authorizationModel.hasPermission(req.authorization, 'cash_transfer.confirm'),
   });
 }
 
 // فورم تسوية جديدة (مندوب): جرد مخزن المندوب + مطابقة خزنته
 async function newForm(req, res) {
-  const rep = await settlementModel.repSummary(req.session.user.repId);
-  if (!rep) {
-    req.flash('error', 'بيانات المندوب غير موجودة');
+  const scope = settlementScope(req);
+  const reps = await settlementModel.listReps(scope);
+  let repId = Number(req.query.rep_id || req.session.user.repId || 0) || null;
+  if (!repId && reps.length === 1) repId = Number(reps[0].id);
+  const rep = repId ? await settlementModel.repSummary(repId) : null;
+  if (repId && scope !== null && !scope.includes(repId)) {
+    req.flash('error', 'ليس لديك صلاحية لتسوية هذا المندوب');
     return res.redirect('/settlements');
   }
 
-  const custody = await settlementModel.custody(rep.warehouse_id);
+  const custody = rep ? await settlementModel.custody(rep.warehouse_id) : [];
 
   res.render('settlements/new', {
     pageTitle: 'تسوية يومية',
     active: 'settlements',
-    voucher: { voucher_no: rep.warehouse_name },
+    reps,
+    selectedRepId: repId,
+    voucher: rep ? { voucher_no: rep.warehouse_name } : { voucher_no: '' },
     custody,
-    expectedCash: rep.balance || '0.0000',
-    treasuryId: rep.treasury_id,
+    expectedCash: rep ? (rep.balance || '0.0000') : '0.0000',
+    treasuryId: rep ? rep.treasury_id : null,
   });
 }
 
 async function create(req, res) {
   try {
+    const scope = settlementScope(req);
+    const repId = Number(req.body.rep_id || req.session.user.repId || 0) || null;
+    if (!repId) throw new Error('اختر المندوب المطلوب جرده');
+    if (scope !== null && !scope.includes(repId)) throw new Error('ليس لديك صلاحية لتسوية هذا المندوب');
+    const items = readItems(req.body);
     await settlementModel.create({
-      repId: req.session.user.repId,
+      repId,
       userId: req.session.user.id,
       actualCash: req.body.actual_cash,
-      itemIds: req.body.item_id,
-      actualQtys: req.body.actual_qty,
+      itemIds: items.map((it) => it.item_id),
+      actualQtys: items.map((it) => it.actual_qty),
       notes: req.body.notes,
+      clientUuid: req.body.client_uuid || null,
     });
 
     req.flash('success', 'تم حفظ التسوية ومطابقة المخزن والخزنة');
@@ -260,5 +295,5 @@ async function view(req, res) {
 
 module.exports = {
   index, newForm, create, view,
-  apiMeta, apiList, apiDetail, apiCreate,
+  apiMeta, apiList, apiDetail, apiCreate, apiReps,
 };

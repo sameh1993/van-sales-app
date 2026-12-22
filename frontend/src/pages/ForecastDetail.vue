@@ -14,7 +14,7 @@
     <div class="row items-center justify-between q-mb-md q-gutter-sm">
       <div>
         <q-btn flat dense icon="arrow_forward" label="الفوركاست" no-caps :to="{ name: 'forecasts' }" />
-        <div class="text-h5 text-weight-bold q-mt-xs">فوركاست #{{ forecast.id }}</div>
+        <div class="text-h5 text-weight-bold q-mt-xs"> فوركاست #{{ forecast.id }}</div>
         <div class="text-caption text-grey-7">
           {{ forecast.rep_name }} · {{ forecast.warehouse_name }} ·
           <span class="num">{{ forecast.forecast_date }}</span>
@@ -32,9 +32,27 @@
           label="تعديل"
           :to="{ name: 'forecast-edit', params: { id: forecast.id } }"
         />
-      </div>
+        <q-btn
+          v-if="forecast.converted_issue_voucher_id && forecast.voucher_status === 'converted' && canConfirmVoucher"
+          color="positive"
+          icon="input"
+          no-caps
+          label="تأكيد الاستلام"
+          :loading="accepting"
+          @click="confirmVoucher"
+        />
+        <q-btn
+          v-if="forecast.converted_issue_voucher_id && forecast.voucher_status === 'converted' && canCancelVoucher"
+          color="negative"
+          icon="block"
+          no-caps
+          label="إلغاء الإذن"
+          :loading="rejecting"
+          @click="cancelVoucher"
+        />
+      </div>3
     </div>
-
+    
     <q-banner v-if="forecast.carried_to_forecast_id" rounded class="bg-amber-1 text-dark q-mb-md">
       <template #avatar><q-icon name="north_east" color="warning" /></template>
       فاقد هذا الفوركاست اتورّث في فوركاست أحدث.
@@ -196,11 +214,11 @@
 
         <q-card-section>
           <div v-if="approveError" class="text-negative text-caption q-mb-sm">{{ approveError }}</div>
-          <div class="row justify-end q-gutter-sm">
+          <div v-else class="row justify-end q-gutter-sm">
             <q-btn flat label="إلغاء" no-caps @click="approveOpen = false" />
             <q-btn
               color="primary"
-              label="تأكيد الاعتماد"
+              label="تأكيد اذن الصرف"
               no-caps
               :loading="approving"
               :disable="!!approveError"
@@ -229,10 +247,13 @@ const detail = ref(null);
 const approveOpen = ref(false);
 const approving = ref(false);
 const rejecting = ref(false);
+const accepting = ref(false);
 const approveQty = reactive({});
 
 const forecast = computed(() => (detail.value ? detail.value.forecast : null));
 const items = computed(() => (detail.value ? detail.value.items : []));
+const canConfirmVoucher = computed(() => Boolean(detail.value?.canConfirmVoucher));
+const canCancelVoucher = computed(() => Boolean(detail.value?.canCancelVoucher));
 const issuedQty = computed(() => (detail.value ? detail.value.issuedQty : {}));
 const stockAvailable = computed(() => (detail.value ? detail.value.stockAvailable : {}));
 
@@ -361,6 +382,41 @@ function reject() {
       rejecting.value = false;
     }
   });
+}
+
+async function confirmVoucher() {
+  if (!forecast.value?.converted_issue_voucher_id) return;
+  accepting.value = true;
+  try {
+    const { data } = await http.post(
+      `/forecasts/${forecast.value.id}/confirm-voucher`,
+      {},
+    );
+    $q.notify({ type: 'positive', message: data.message || 'تم تأكيد الاستلام وإضافة الأصناف لمخزنك' });
+    accepting.value = false;
+    await load();
+  } catch (error) {
+    accepting.value = false;
+    $q.notify({ type: 'negative', message: apiError(error, 'تعذر تأكيد الاستلام'), timeout: 6000 });
+  }
+}
+
+async function cancelVoucher() {
+  if (!forecast.value?.converted_issue_voucher_id) return;
+  const reason = prompt('السبب في إلغاء الإذن:');
+  rejecting.value = true;
+  try {
+    const { data } = await http.post(
+      `/forecasts/${forecast.value.id}/cancel-voucher`,
+      { reason },
+    );
+    $q.notify({ type: 'positive', message: data.message || 'تم إلغاء الإذن وإرجاع الأصناف للمخزن الرئيسي' });
+    rejecting.value = false;
+    await load();
+  } catch (error) {
+    rejecting.value = false;
+    $q.notify({ type: 'negative', message: apiError(error, 'تعذر إلغاء الإذن'), timeout: 6000 });
+  }
 }
 
 onMounted(load);

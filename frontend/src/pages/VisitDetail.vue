@@ -36,8 +36,8 @@
         <q-card-section class="text-subtitle1 text-weight-bold">الفواتير</q-card-section>
         <q-separator />
 
-        <div v-if="data.invoices.length">
-          <div v-for="inv in data.invoices" :key="inv.id" class="invoice-block">
+        <div v-if="visibleInvoices.length">
+          <div v-for="inv in visibleInvoices" :key="inv.id" class="invoice-block">
             <div class="row items-start justify-between q-gutter-sm q-mb-sm">
               <div>
                 <div class="text-weight-bold">{{ inv.invoice_no }}</div>
@@ -97,18 +97,18 @@
                         class="q-mr-xs"
                       />
                     </td>
-                    <td class="text-center num">
+                    <td class="text-center">
                       {{ fmtQty(line.qty) }}
                       <span class="text-caption text-grey-7">{{ line.sale_unit || '' }}</span>
                     </td>
-                    <td class="text-center num">{{ money(line.unit_price) }}</td>
-                    <td class="text-center num">
+                    <td class="text-center">{{ money(line.unit_price) }}</td>
+                    <td class="text-center">
                       <span v-if="Number(line.discount || 0) > 0" class="text-negative">
                         {{ money(line.discount) }}
                       </span>
                       <span v-else class="text-grey-6">—</span>
                     </td>
-                    <td class="text-center num text-weight-bold">{{ money(line.line_total) }}</td>
+                    <td class="text-center text-weight-bold">{{ money(line.line_total) }}</td>
                   </tr>
                   <tr v-if="!(inv.lines || []).length">
                     <td colspan="5" class="text-center text-grey-7 q-pa-sm">لا توجد أصناف</td>
@@ -118,7 +118,7 @@
             </div>
             <div class="invoice-total-footer">
               <span class="text-weight-bold">إجمالي الفاتورة</span>
-              <span class="num text-weight-bolder total-value">{{ money(inv.grand_total) }} <span class="text-caption text-weight-medium">ج.م</span></span>
+              <span class=" text-weight-bolder total-value">{{ money(inv.grand_total) }} <span class="text-caption text-weight-medium">ج.م</span></span>
             </div>
           </div>
         </div>
@@ -161,16 +161,18 @@
                     <th class="text-center">الكمية</th>
                     <th class="text-center">السعر</th>
                     <th class="text-center">الإجمالي</th>
+                    <th class="text-center"></th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="line in (ret.lines || [])" :key="line.id">
                     <td class="text-right">
-                      <span class="text-weight-medium">{{ line.item_name }}</span>
+                      {{line.item_name}}
+                      <!-- <span class="text-weight-medium">{{ line.item_name }}</span> -->
                     </td>
-                    <td class="text-center num">{{ fmtQty(line.qty) }}</td>
-                    <td class="text-center num">{{ money(line.unit_price) }}</td>
-                    <td class="text-center num text-weight-bold">{{ money(line.line_total) }}</td>
+                    <td class="text-center">{{ fmtQty(line.qty) }}</td>
+                    <td class="text-center">{{ money(line.unit_price) }}</td>
+                    <td class="text-center text-weight-bold">{{ money(line.line_total) }}</td>
                     <td class="text-center">
                       <q-btn
                         v-if="canWork && ret.status !== 'cancelled'"
@@ -304,6 +306,9 @@ const newScheduledFor = ref('');
 const modifyLineForm = ref({ invoiceId: null, lineId: null, itemName: '', qty: '', discount: '' });
 const cancelLineForm = ref({ invoiceId: null, lineId: null, itemName: '', reason: '' });
 const id = computed(() => Number(props.id || route.params.id));
+const visibleInvoices = computed(() =>
+  (data.value?.invoices || []).filter((inv) => inv.status !== 'cancelled'),
+);
 const canSchedule = computed(() => auth.canManageTeamVisitsInApp);
 const canWork = computed(() => auth.canCreateInvoice && data.value?.visit.status === 'open');
 const canModifyLine = computed(() => canWork.value && data.value?.visit.status === 'open');

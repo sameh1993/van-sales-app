@@ -10,6 +10,8 @@
 - `research.md` â€” research findings and decisions
 - `quickstart.md` â€” 8 validation scenarios
 
+> **Reconciliation 2026-12-21:** The code-based transfer tasks below are historical. `PROJECT_CONTEXT.md` 1.14.1 supersedes them: there is no secret code/hash/attempt counter/reject button; transfers are `pending` → `completed`/`cancelled` and completed only by the receiving party pressing «تأكيد». Day close (`1.13.9`) is a rep-only summary + lock; stocktake and cash matching stay with the warehouse keeper/accountant. T016 and T020 are already implemented; the items concerning codes remain only as historical references and must not be reintroduced.
+
 ---
 
 ## Phase 1: Setup (Shared Infrastructure)
@@ -42,11 +44,11 @@
 - [ ] T013 [P] [Foundational] Setup Arabic RTL validation utilities (check for LTR elements, verify all labels Arabic; per Principle VIII constitution)
 - [ ] T014 [P] [Foundational] Implement audit log model in models/auditModel.js with: entity_type, entity_id, action, actor_id, details_json, created_at; parameterized queries only in models/
 - [ ] T015 [P] [Foundational] Implement permission code constants: issue_voucher.create, issue_voucher.receive in config/permissions.js (as constants for future RBAC migration; graceful hasPermission() handling)
-- [ ] T016 [P] [Foundational] Create API route setup: routes/api/transferOrders.js, routes/api/settlements.js, routes/api/dayClose.js, routes/api/notifications.js (zero raw SQL in routesâ€”call controllers/services/models)
+- [x] T016 [P] [Foundational] Create API route setup: routes/api/transferOrders.js, routes/api/settlements.js, routes/api/dayClose.js, routes/api/notifications.js (zero raw SQL in routesâ€”call controllers/services/models)
 - [ ] T017 [P] [Foundational] Implement shared transaction wrapper: services/transaction.js with pool.getConnection(), beginTransaction, commit, rollback, finally conn.release(); enforce single-transaction boundary for all multi-table writes
 - [ ] T018 [P] [Foundational] Implement code verification flow: model method verifyCode(code, storedHash, attempts, blockedUntil) returning {valid, newAttempts, blockedUntil, messageArabic}; 5 attempts â†’ block 10 min without cancel
 - [ ] T019 [P] [Foundational] Create notification service: services/notificationService.js with emitNotification(transferOrderId, recipientType, title, messageBody, isRead) using existing session/flash mechanism; MUST NOT contain code in message_body
-- [ ] T020 [P] [Foundational] Implement day close lock model: models/dayCloseModel.js with hasOpenVisitsToday check, single-close-per-rep-per-day prevention, locked_at/locked_by fields, block new visit creation/modification after lock
+- [x] T020 [P] [Foundational] Implement day close lock model: models/dayCloseModel.js with hasOpenVisitsToday check, single-close-per-rep-per-day prevention, locked_at/locked_by fields, block new visit creation/modification after lock
 
 **Checkpoint**: Foundation ready â€” user story implementation can now begin in parallel. All blocking prerequisites complete.
 
@@ -171,3 +173,15 @@
 - All Arabic text in UI/validation messages; RTL layout consistent with existing project conventions
 - DECIMAL(18,4) for all monetary/quantity fields; JavaScript treats as strings/integer minor units
 - No new npm packages or libraries without explicit approval; existing stack preserved
+
+---
+
+## Phase 7: 1.13.9 / 1.14 day-close and settlement split (current design)
+
+- [x] T101 Backend day close: `models/dayCloseModel.js` + `controllers/dayClosesController.js` + `routes/api/dayCloses.js`; audit-only lock (`rep_day_close` / `day_closed`), no dedicated table, no balance/journal/cash movement.
+- [x] T102 Block writes to a closed day inside transactions for visits, invoices, invoice lines, returns and collections via `dayCloseModel.assertDayOpen()`.
+- [x] T103 RBAC: `day_close.create` for reps; `/api/settlements` and EJS settlement routes restricted to `rep_stocktake.review` / `cash_transfer.confirm`; migration `2026-12-21_day_close_permission.js`.
+- [x] T104 Rep UI: `/app` settlement screen becomes a read-only daily summary with «إقفال اليوم»; no stocktake or cash-count inputs.
+- [x] T105 Warehouse/accountant UI: settlement screen keeps stocktake and cash matching, with rep selection and audit entry per settlement.
+- [x] T106 Settlement schema: `DECIMAL(18,4)` quantities, unique `(rep_id, settlement_date)` and `(settlement_id, item_id)`, migration `2026-12-21_settlement_schema_fix.js`.
+- [ ] T107 Align legacy transfer screens/models with 1.14.1: remove remaining secret-code/locked/rejected flows and use confirmation-only `pending` → `completed`/`cancelled` (tracked separately from day close).

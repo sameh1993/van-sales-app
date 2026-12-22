@@ -174,6 +174,7 @@
         separator="horizontal"
         no-data-label="لا يوجد فوركاست في الفترة المحددة"
         loading-label="جاري التحميل..."
+        class="text-center"
       >
         <template #body-cell-id="props">
           <q-td :props="props">
@@ -190,7 +191,9 @@
         </template>
 
         <template #body-cell-voucher="props">
-          <q-td :props="props">
+                    {{ props.row.converted_issue_voucher_id ? props.row.converted_issue_voucher_id : " -- " }}
+          <!-- <q-td :props="props">
+  
             <a
               v-if="props.row.converted_issue_voucher_id"
               class="text-primary num"
@@ -199,7 +202,7 @@
               #{{ props.row.converted_issue_voucher_id }}
             </a>
             <span v-else class="text-grey-6">—</span>
-          </q-td>
+          </q-td> -->
         </template>
 
         <template #body-cell-actions="props">

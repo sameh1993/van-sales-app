@@ -1,22 +1,23 @@
 /**
- * منطق إذن الصرف «المعلق بين المخزن والمندوب» (U4):
- * - عند الصرف: يُخصم الرصيد من المخزن الرئيسي فقط، ويُوضع الإذن في حالة 'in_transit'.
- * - البضاعة لا تضاف لمخزن المندوب حتى يقوم المندوب بقبولها (accept).
- * - يمكن للمندوب رفض الإذن، مما يعيد البضاعة للمخزن المصدر ويضع الحالة 'rejected'.
- * - الإشعارات تُرسل للمندوب عند وجود إذن صرف معلق بانتظار القبول أو الرفض.
+ * منطق إذن الصرف (1.14.1 / 1.13.8):
+ * - عند الإنشاء: مسودة draft، لا تتحرك بضاعة.
+ * - عند الاعتماد من أمين المخزن: الحالة تصبح pending، لا تتحرك بضاعة حتى تأكيد المندوب.
+ * - عند تأكيد المندوب: تنقل الكميات من المخزن المصدر إلى مخزن المندوب في معاملة واحدة.
+ * - عند الإلغاء: يُعاد مخزون المصدر (إن تم خصمه عند الإصدار) وتُحذف الأصناف أو تُلغى الحالة.
+ *
+ * بدون كود سري، بدون قبول/رفض، فقط تأكيد من المندوب المعني أو إلغاء من المنشئ.
  */
 const pool = require('../config/db');
 const IssueVoucherModel = require('../models/issueVoucherModel');
-const warehouseModel = require('../models/warehouseModel');
-const itemModel = require('../models/itemModel');
-const stock = require('./stockService');
-const accountingModel = require('../models/accountingModel');
-const money = require('./money');
 const notificationService = require('../services/notificationService');
+const userModel = require('../models/userModel');
 
 /**
+ * اعتماد إذن الصرف من أمين المخزن: وضع الإذن في حالة pending في انتظار تأكيد المندوب.
+ * لا يخرج أي مخزون من الرئيسي في هذه المرحلة.
+ *
  * @param {number|string} voucherId
- * @param {number} userId المستخدم اللي بيعتمد (أمين المخزن)
+ * @param {number} userId المستخدم اللي باعتمد (أمين المخزن)
  */
 async function issue(voucherId, userId) {
   const conn = await pool.getConnection();
@@ -25,73 +26,39 @@ async function issue(voucherId, userId) {
 
     const voucher = await IssueVoucherModel.findForUpdate(voucherId, conn);
     if (!voucher) throw new Error('إذن الصرف غير موجود');
-    if (voucher.status !== 'draft') throw new Error('الإذن ده اتصرف بالفعل');
+    if (voucher.status !== 'draft') throw new Error('الإذن ده تم معالجته بالفعل');
 
     const toWarehouseId = voucher.to_warehouse_id || voucher.rep_warehouse_id;
     if (!toWarehouseId) throw new Error('مخزن المندوب غير محدد');
 
     const items = await IssueVoucherModel.items(voucherId, conn);
     if (!items.length) throw new Error('الإذن مافيهوش أصناف');
-    let transferValue = '0.0000';
 
-    for (const it of items) {
-      // تحقق من كفاية الرصيد في الرئيسي قبل أي خصم
-      const source = await warehouseModel.stockForUpdate(voucher.warehouse_id, it.item_id, conn);
-      if (!source || Number(source.qty) < Number(it.qty)) {
-        const itemRow = await itemModel.findById(it.item_id, conn);
-        throw new Error(`رصيد المخزن الرئيسي غير كافٍ للصنف "${itemRow ? itemRow.name : it.item_id}"`);
-      }
-      const itemRow = await itemModel.findById(it.item_id, conn);
-      transferValue = money.add(
-        transferValue,
-        money.mul(it.qty, itemRow && !money.isZero(itemRow.avg_cost) ? itemRow.avg_cost : itemRow.purchase_price)
-      );
+    // وضع الإذن في انتظار تأكيد المندوب (لا تتحرك بضاعة في هذه المرحلة)
+    await IssueVoucherModel.markPending(voucher.id, { toWarehouseId, userId }, conn);
 
-      // خصم من المخزن الرئيسي فقط (لا نضيف لمخزن المندوب حتى القبول)
-      await stock.applyMove(conn, {
-        warehouseId: voucher.warehouse_id, itemId: it.item_id, direction: 'out', qty: it.qty,
-        type: 'issue', refTable: 'issue_vouchers', refId: voucher.id
-      });
-    }
-
-    // وضع الإذن معلقًا بين المخزن والمندوب بدلاً من "مصروف" مباشرة
-    await IssueVoucherModel.markInTransit(voucher.id, { toWarehouseId, userId }, conn);
-
-    // إرسال إشعار للمندوب بوجود إذن في طريقه للقبول/الرفض
-    const repUser = await getRepUserId(voucher.rep_id, conn);
-    if (repUser) {
-      await notificationService.emitVoucherCreate(voucher.id, 'rep', `إذن صرف معلق بين المخزن والمندوب: ${voucher.voucher_no}`, `هناك إذن صرف جديد بانتظار قبولك أو رفضك. عدد الأصناف: ${items.length}.`);
-    }
-
-    if (money.gt(transferValue, '0')) {
-      await accountingModel.postEntry(conn, {
-        entryDate: new Date(),
-        description: `إذن صرف معلق بين المخزن والمندوب ${voucher.voucher_no || voucher.id}`,
-        sourceType: 'issue_voucher',
-        sourceId: voucher.id,
-        eventType: 'transfer',
-        createdBy: userId,
-        lines: [
-          { accountCode: '1105', debit: transferValue },   // أصل متداول لإذن صرف معلق
-          { accountCode: '1104', credit: transferValue },   // مخزون المخزن الرئيسي
-        ],
-      });
+    // إرسال إشعار للمندوب بوجود إذن بانتظار تأكيده
+    const repUserId = await userModel.findRepUserId(voucher.rep_id, conn);
+    if (repUserId) {
+      try {
+        await notificationService.emitVoucherCreate(
+          voucher.id,
+          'rep',
+          `إذن صرف جديد بانتظار تأكيدك: ${voucher.voucher_no}`,
+          `هناك إذن صرف جديد من المخزن الرئيسي بانتظار تأكيدك لاستلام الأصناف. عدد الأصناف: ${items.length}.`,
+          repUserId
+        );
+      } catch (_e) { /* فشل الإشعار لا يعطّل流程 */ }
     }
 
     await conn.commit();
-    return { ...voucher, status: 'in_transit' };
+    return { ...voucher, status: 'pending' };
   } catch (err) {
     await conn.rollback();
     throw err;
   } finally {
     conn.release();
   }
-}
-
-/** جلب معرف مستخدم المندوب لإرسال الإشعار */
-async function getRepUserId(repId, conn) {
-  const userModel = require('../models/userModel');
-  return userModel.findRepUserId(repId, conn);
 }
 
 module.exports = { issue };

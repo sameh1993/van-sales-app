@@ -1,8 +1,14 @@
 /**
- * تسوية/إقفال يوم المندوب: جرد مخزن العربية + مطابقة الخزنة.
- * كل SQL هنا في طبقة النماذج فقط، والمبالغ تُعامل كنصوص DECIMAL.
+ * تسوية بضاعة المندوب وخزنته (يُجريها أمين المخزن/المحاسب — لا المندوب).
+ * كل SQL هنا في طبقة النماذج فقط، والمبالغ تُعامل كنصوص DECIMAL(18,4).
  */
 const { db, pool } = require('./base');
+const auditModel = require('./auditModel');
+const stockModel = require('./stockModel');
+const treasuryModel = require('./treasuryModel');
+const customerModel = require('./customerModel');
+const notificationModel = require('./notificationModel');
+const money = require('../lib/money');
 
 /** تحويل نص DECIMAL إلى وحدات صحيحة (4 خانات) بدون floating point */
 function toUnits(value) {
@@ -20,6 +26,14 @@ function fromUnits(units) {
   const negative = units < 0n;
   const abs = negative ? -units : units;
   return `${negative ? '-' : ''}${abs / 10000n}.${String(abs % 10000n).padStart(4, '0')}`;
+}
+
+function operationalError(status, code, message) {
+  const err = new Error(message);
+  err.status = status;
+  err.code = code;
+  err.isOperational = true;
+  return err;
 }
 
 /** بيانات المندوب ومخزنه وخزنته */
@@ -78,7 +92,7 @@ async function custody(warehouseId, conn) {
   return rows;
 }
 
-/** منع تكرار الإقفال بنفس مفتاح الطلب */
+/** منع تكرار التسوية بنفس مفتاح الطلب */
 async function findByClientUuid(clientUuid, conn) {
   if (!clientUuid) return null;
   const [rows] = await db(conn).query(
@@ -91,13 +105,14 @@ async function findByClientUuid(clientUuid, conn) {
 /** التحقق من وجود زيارة مفتوحة اليوم للمندوب */
 async function hasOpenVisitsToday(repId, conn) {
   const [rows] = await db(conn).query(
-    `SELECT COUNT(*) AS cnt FROM visits WHERE rep_id = ? AND DATE(visit_date) = CURDATE() AND status = 'open'`,
+    `SELECT COUNT(*) AS cnt FROM visits
+      WHERE rep_id = ? AND DATE(COALESCE(visit_date, scheduled_for)) = CURDATE() AND status = 'open'`,
     [repId]
   );
-  return rows[0].cnt > 0;
+  return Number(rows[0].cnt) > 0;
 }
 
-/** إنشاء إقفال يوم المندوب (جرد + مطابقة خزنة) داخل transaction واحدة */
+/** إنشاء تسوية المندوب (جرد مخزن + مطابقة خزنة) داخل transaction واحدة */
 async function create({ repId, userId, actualCash, itemIds, actualQtys, notes, clientUuid }, externalConn = null) {
   const ownsConnection = !externalConn;
   const conn = externalConn || await pool.getConnection();
@@ -113,16 +128,19 @@ async function create({ repId, userId, actualCash, itemIds, actualQtys, notes, c
       return { id: duplicated.id, duplicated: true };
     }
 
-    // لا يُقفل اليوم وفيه زيارة abierta (1.13.9)
-    const hasOpenVisits = await hasOpenVisitsToday(repId, conn);
-    if (hasOpenVisits) {
+    // لا تُسجَّل تسوية وفيه زيارة مفتوحة (1.13.9 / 1.14.1).
+    if (await hasOpenVisitsToday(repId, conn)) {
       await commit();
-      return { id: null, error: 'لا يمكن إقفال اليوم while there are open visits. Closed current visits first.' };
+      throw operationalError(
+        409,
+        'VISIT_OPEN',
+        'لا يمكن تسوية اليوم وفيه زيارة مفتوحة — أغلق الزيارات أولاً',
+      );
     }
 
-    // إقفال اليوم مرة واحدة فقط لكل مندوب في نفس اليوم
+    // تسوية واحدة لكل مندوب في نفس اليوم.
     const [[closedToday]] = await conn.query(
-      `SELECT id FROM settlements WHERE rep_id = ? AND settlement_date = CURDATE() AND status = 'closed' LIMIT 1`,
+      `SELECT id FROM settlements WHERE rep_id = ? AND settlement_date = CURDATE() LIMIT 1`,
       [repId]
     );
     if (closedToday) {
@@ -131,12 +149,66 @@ async function create({ repId, userId, actualCash, itemIds, actualQtys, notes, c
     }
 
     const rep = await repSummary(repId, conn);
-    if (!rep) throw new Error('بيانات المندوب غير موجودة');
+    if (!rep) throw operationalError(404, 'REP_NOT_FOUND', 'بيانات المندوب غير موجودة');
 
-    const counted = String(actualCash).trim();
-    if (!/^\d+(\.\d{1,4})?$/.test(counted)) throw new Error('النقدية الفعلية غير صالحة');
-    const system = String(rep.balance ?? '0.0000');
+    const counted = String(actualCash ?? '').trim();
+    if (!/^\d+(\.\d{1,4})?$/.test(counted)) {
+      throw operationalError(400, 'VALIDATION_ERROR', 'النقدية الفعلية غير صالحة');
+    }
+
+    // قفل صف الخزنة لحظة مطابقة الرصيد حتى لا يتغير أثناء الجرد.
+    let system = '0.0000';
+    if (rep.treasury_id) {
+      const [[treasury]] = await conn.query(
+        'SELECT balance FROM treasuries WHERE id = ? FOR UPDATE', [rep.treasury_id]
+      );
+      if (!treasury) throw operationalError(404, 'TREASURY_NOT_FOUND', 'خزنة المندوب غير موجودة');
+      system = String(treasury.balance ?? '0.0000');
+    }
     const variance = fromUnits(toUnits(counted) - toUnits(system));
+
+    // قفل كل أصناف العهدة بترتيب ثابت قبل قراءة الرصيد المتوقع، حتى لا يتغير أثناء الجرد.
+    const custodyRows = await custody(rep.warehouse_id, conn);
+    custodyRows.sort((a, b) => Number(a.item_id) - Number(b.item_id));
+    const expectedItems = [];
+    for (const row of custodyRows) {
+      const [[stock]] = await conn.query(
+        'SELECT COALESCE(qty, 0) AS qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=? FOR UPDATE',
+        [rep.warehouse_id, row.item_id]
+      );
+      expectedItems.push({ ...row, expected_qty: String(stock ? stock.qty : '0.0000') });
+    }
+    const expectedByItem = new Map(expectedItems.map((row) => [Number(row.item_id), row]));
+
+    // لا تُحفظ تسوية ناقصة: يجب جرد كل أصناف عهدة المندوب مرة واحدة فقط.
+    const ids = Array.isArray(itemIds) ? itemIds : [];
+    const quantities = Array.isArray(actualQtys) ? actualQtys : [];
+    if (ids.length !== quantities.length) {
+      throw operationalError(400, 'VALIDATION_ERROR', 'بيانات جرد المخزون غير مكتملة');
+    }
+    const submitted = new Map();
+    for (let i = 0; i < ids.length; i += 1) {
+      const itemId = Number(ids[i]);
+      const actual = String(quantities[i] ?? '').trim();
+      if (!Number.isInteger(itemId) || itemId <= 0 || !expectedByItem.has(itemId)) {
+        throw operationalError(400, 'VALIDATION_ERROR', 'صنف جرد غير صالح أو غير تابع لعهدة المندوب');
+      }
+      if (!/^\d+(\.\d{1,4})?$/.test(actual)) {
+        throw operationalError(400, 'VALIDATION_ERROR', 'كمية جرد غير صالحة');
+      }
+      if (submitted.has(itemId)) {
+        throw operationalError(400, 'VALIDATION_ERROR', `الصنف "${expectedByItem.get(itemId).name}" مكرر في الجرد`);
+      }
+      submitted.set(itemId, actual);
+    }
+    if (submitted.size !== expectedByItem.size) {
+      const missing = expectedItems
+        .filter((row) => !submitted.has(Number(row.item_id)))
+        .map((row) => row.name)
+        .slice(0, 5)
+        .join('، ');
+      throw operationalError(400, 'VALIDATION_ERROR', `جرد كل أصناف العهدة قبل الحفظ. ينقص: ${missing || 'أصناف'}`);
+    }
 
     const [result] = await conn.query(
       `INSERT INTO settlements
@@ -148,27 +220,153 @@ async function create({ repId, userId, actualCash, itemIds, actualQtys, notes, c
     );
     const settlementId = result.insertId;
 
-    const ids = Array.isArray(itemIds) ? itemIds : [];
-    const quantities = Array.isArray(actualQtys) ? actualQtys : [];
-    if (ids.length !== quantities.length) throw new Error('بيانات جرد المخزون غير مكتملة');
-    for (let i = 0; i < ids.length; i += 1) {
-      const itemId = Number(ids[i]);
-      const actual = String(quantities[i]).trim();
-      if (!/^\d+(\.\d{1,4})?$/.test(actual)) throw new Error('كمية جرد غير صالحة');
-      const [[stock]] = await conn.query(
-        'SELECT COALESCE(qty, 0) AS qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=?',
-        [rep.warehouse_id, itemId]
-      );
+    // معالجة فروق الجرد لكل صنف: حركة مخزون settlement_adjustment + تحويل العجز لمديونية
+    const shortageLines = [];
+    const excessLines = [];
+    for (const [itemId, actual] of submitted.entries()) {
+      const expectedRow = expectedByItem.get(itemId);
+      const expectedQty = Number(expectedRow.expected_qty || '0');
+      const actualQty = Number(actual);
+      const varianceQty = actualQty - expectedQty;
+
       await conn.query(
         'INSERT INTO settlement_items (settlement_id, item_id, expected_qty, actual_qty) VALUES (?,?,?,?)',
-        [settlementId, itemId, String(stock ? stock.qty : '0'), actual]
+        [settlementId, itemId, expectedRow.expected_qty, actual]
       );
+
+      // حركة مخزون لتصحيح الرصيد اللحظي (settlement_adjustment)
+      if (varianceQty !== 0) {
+        const adjWarehouseId = rep.warehouse_id;
+        if (varianceQty > 0) {
+          // زيادة: إضافة للمخزن
+          await stockModel.addQtyUpsert(adjWarehouseId, itemId, varianceQty, conn);
+          await stockModel.insertMovement({
+            warehouseId: adjWarehouseId, itemId: itemId, direction: 'in', qty: varianceQty,
+            type: 'settlement_adjustment', refTable: 'settlements', refId: settlementId,
+          }, conn);
+          excessLines.push({ itemId, itemName: expectedRow.name, expectedQty, actualQty, varianceQty });
+        } else {
+          // عجز: خصم من المخزن
+          await stockModel.addQty(adjWarehouseId, itemId, varianceQty, conn); // varianceQty سالب
+          await stockModel.insertMovement({
+            warehouseId: adjWarehouseId, itemId: itemId, direction: 'out', qty: Math.abs(varianceQty),
+            type: 'settlement_adjustment', refTable: 'settlements', refId: settlementId,
+          }, conn);
+          shortageLines.push({ itemId, itemName: expectedRow.name, expectedQty, actualQty, varianceQty: Math.abs(varianceQty) });
+        }
+      }
     }
 
+    // العجز يتحول لمديونية على المندوب بسعر البيع (1.13.9)
+    let shortageValue = '0.0000';
+    if (shortageLines.length > 0) {
+      const itemIds = shortageLines.map((l) => l.itemId);
+      const [priceRows] = await conn.query(
+        'SELECT id, sale_price FROM items WHERE id IN (?)', [itemIds]
+      );
+      const priceMap = new Map(priceRows.map((r) => [Number(r.id), String(r.sale_price)]));
+      for (const line of shortageLines) {
+        const unitPrice = priceMap.get(line.itemId) || '0.0000';
+        const lineValue = money.round(money.mulQty(unitPrice, String(line.varianceQty)), 4);
+        shortageValue = money.add(shortageValue, lineValue);
+      }
+      if (money.gt(shortageValue, '0')) {
+        await customerModel.addBalance(repId, shortageValue, conn);
+      }
+    }
+
+    // فرق النقدية: تسجيل حركة خزنة settlement_variance (1.13.9)
+    if (rep.treasury_id && money.gt(money.abs(variance), '0')) {
+      const varianceAbs = money.abs(variance);
+      if (money.gt(variance, '0')) {
+        // نقدية أكثر من النظام: زيادة تدخل خزنة المندوب
+        await treasuryModel.applyTransaction(conn, {
+          toTreasuryId: rep.treasury_id,
+          amount: varianceAbs,
+          type: 'settlement_variance',
+          refTable: 'settlements',
+          refId: settlementId,
+          description: `فرق جرد خزنة (زيادة) — تسوية #${settlementId}`,
+          createdBy: userId,
+        });
+      } else if (money.lt(variance, '0')) {
+        // نقدية أقل من النظام: عجز يخرج من خزنة المندوب
+        await treasuryModel.applyTransaction(conn, {
+          fromTreasuryId: rep.treasury_id,
+          amount: varianceAbs,
+          type: 'settlement_variance',
+          refTable: 'settlements',
+          refId: settlementId,
+          description: `فرق جرد خزنة (عجز) — تسوية #${settlementId}`,
+          createdBy: userId,
+        });
+      }
+    }
+
+    // إشعارات للمندوب عند العجز أو الزيادة (1.13.9)
+    const repUserId = await (async () => {
+      const [[row]] = await conn.query('SELECT user_id FROM reps WHERE id=?', [repId]);
+      return row ? Number(row.user_id) : null;
+    })();
+
+    if (repUserId) {
+      if (shortageLines.length > 0) {
+        await notificationModel.create({
+          userId: repUserId,
+          type: 'settlement_shortage',
+          entityType: 'settlement',
+          entityId: settlementId,
+          title: 'عجز في جرد المخزن',
+          body: `تم تسجيل عجز بضاعة بقيمة ${money.round(shortageValue, 2)} ج.م في تسوية اليوم. سيُضاف المبلغ لمديونيتك.`,
+        });
+      }
+      if (excessLines.length > 0) {
+        await notificationModel.create({
+          userId: repUserId,
+          type: 'settlement_excess',
+          entityType: 'settlement',
+          entityId: settlementId,
+          title: 'زيادة في جرد المخزن',
+          body: `تم تسجيل زيادة بضاعة في تسوية اليوم وقد أضيفت لمخزنك.`,
+        });
+      }
+      if (money.gt(money.abs(variance), '0')) {
+        await notificationModel.create({
+          userId: repUserId,
+          type: 'settlement_cash_variance',
+          entityType: 'settlement',
+          entityId: settlementId,
+          title: 'فرق في جرد الخزنة',
+          body: `تم تسجيل فرق نقدية بقيمة ${money.round(money.abs(variance), 2)} ج.م في تسوية اليوم.`,
+        });
+      }
+    }
+
+    await auditModel.record(conn, {
+      actorUserId: userId,
+      action: 'settlement_created',
+      entityType: 'settlement',
+      entityId: settlementId,
+      after: {
+        rep_id: Number(repId),
+        system_cash: system,
+        counted_cash: counted,
+        cash_variance: variance,
+        items_count: submitted.size,
+        shortage_value: shortageValue,
+        shortage_lines: shortageLines.length,
+        excess_lines: excessLines.length,
+        notes: notes || null,
+      },
+    });
+
     await commit();
-    return { id: settlementId, duplicated: false };
+    return { id: settlementId, duplicated: false, shortageValue, excessLines, shortageLines };
   } catch (err) {
     await rollback();
+    if (String(err.code || '').startsWith('ER_DUP_ENTRY')) {
+      return { id: null, duplicated: true };
+    }
     throw err;
   } finally {
     if (ownsConnection) conn.release();
@@ -225,6 +423,27 @@ async function list({ repId = null, repIds = null } = {}) {
   return rows;
 }
 
+/** المندوبون المتاحون للتسوية حسب نطاق الصلاحية */
+async function listReps(repIds = null) {
+  const where = ['r.is_active = 1', 'u.is_active = 1'];
+  const params = [];
+  if (Array.isArray(repIds)) {
+    if (!repIds.length) return [];
+    where.push(`r.id IN (${repIds.map(() => '?').join(',')})`);
+    params.push(...repIds);
+  }
+  const [rows] = await db().query(
+    `SELECT r.id, u.name, w.name AS warehouse_name
+       FROM reps r
+       JOIN users u ON u.id = r.user_id
+       LEFT JOIN warehouses w ON w.id = r.warehouse_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY u.name`,
+    params
+  );
+  return rows;
+}
+
 module.exports = {
   repSummary,
   repCashSummary,
@@ -234,5 +453,6 @@ module.exports = {
   findDetail,
   items,
   list,
+  listReps,
   hasOpenVisitsToday,
 };

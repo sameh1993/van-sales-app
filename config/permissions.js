@@ -27,6 +27,10 @@ exports.EXISTING = {
   WAREHOUSE_MANAGER: 'warehouse.manager',
   // Rep
   REP_DAILY_FOLLOWUP: 'rep_daily_followup.view',
+  DAY_CLOSE_CREATE: 'day_close.create',
+  ISSUE_VOUCHER_CONFIRM: 'issue_voucher.confirm',
+  ISSUE_VOUCHER_CANCEL: 'issue_voucher.cancel',
+  ISSUE_VOUCHER_EDIT: 'issue_voucher.edit',
 };
 
 // Combined export for convenience

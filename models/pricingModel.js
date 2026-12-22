@@ -69,6 +69,14 @@ async function listPriceLists(conn) {
   return rows;
 }
 
+/** التصنيفات النشطة مرتبة حسب sort_order (لأزرار التصفية في الفاتورة) */
+async function listActiveCategories(conn) {
+  const [rows] = await db(conn).query(
+    'SELECT id, name, sort_order FROM item_categories WHERE is_active=1 ORDER BY sort_order, name'
+  );
+  return rows;
+}
+
 /** الشرائح مع عدد الأصناف وعدد العملاء (شاشة القائمة) */
 async function listPriceListsWithCounts(conn) {
   const [rows] = await db(conn).query(
@@ -210,6 +218,7 @@ module.exports = {
   itemPricesByLists,
   listPriceLists,
   listPriceListsWithCounts,
+  listActiveCategories,
   findPriceList,
   insertPriceList,
   updatePriceList,

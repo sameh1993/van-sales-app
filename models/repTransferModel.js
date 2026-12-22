@@ -1,42 +1,18 @@
 /**
- * نموذج تحويل بين مندوبين بكود سري (U5).
- * تحويل أصناف من مخزن مندوب إلى مخزن مندوب آخر باستخدام كود سري 6 أرقام.
- * بدون أثر محاسبي (نقل عهدة/مخزون فقط).
+ * نموذج تحويل بين مندوبين (1.12.7 / 1.14.1).
+ * تحويل أصناف من مخزن مندوب إلى مخزن مندوب آخر بتأكيد المستلم فقط.
+ * بدون كود سري، بدون محاولات إدخال، بدون قفل.
+ * الحالات: pending → completed / cancelled فقط.
  */
 const { db } = require('./base');
 const pool = require('../config/db');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const bcrypt = require('bcryptjs');
 const documentSequenceModel = require('./documentSequenceModel');
 const stockModel = require('./stockModel');
 
-const SECRET_CODE_LENGTH = 6;
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCK_DURATION_MINUTES = 10;
-
-/** إنشاء كود سري عشوائي 6 أرقام */
-function generateSecretCode() {
-  let code = '';
-  for (let i = 0; i < SECRET_CODE_LENGTH; i++) {
-    code += String(Math.floor(Math.random() * 10));
-  }
-  return code;
-}
-
-/** تشفير الكود السري */
-async function hashSecretCode(code) {
-  return await bcrypt.hash(code, 10);
-}
-
-/** التحقق من الكود السري */
-async function verifySecretCode(plain, hash) {
-  return await bcrypt.compare(plain, hash);
-}
-
-/** إنشاء تحويل جديد مع كود سري */
+/** إنشاء تحويل جديد بين مندوبين (الحالة pending، لا يتحرك مخزون) */
 async function create({ fromRepId, toRepId, items, userId, notes, clientUuid }, conn) {
   if (clientUuid && !UUID_RE.test(String(clientUuid))) throw new Error('معرّف طلب التحويل غير صالح');
-  // التحقق من أن المندوبين مختلفين
   if (Number(fromRepId) === Number(toRepId)) {
     throw new Error('لا يمكن التحويل لنفس المندوب');
   }
@@ -57,10 +33,10 @@ async function create({ fromRepId, toRepId, items, userId, notes, clientUuid }, 
     throw new Error('أحد المندوبين لا يملك مخزنًا');
   }
 
-  // التحقق من توفر المخزون لكل صنف في مخزن المندوب المرسل
+  // التحقق من توفر المخزون لكل صنف في مخزن المندوب المرسل (لن يتم حجزه حتى التأكيد)
   for (const it of items) {
     const [[stockRow]] = await conn.query(
-      'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=? FOR UPDATE',
+      'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=?',
       [fromRep.warehouse_id, it.itemId]
     );
     const available = stockRow ? Number(stockRow.qty) : 0;
@@ -69,53 +45,33 @@ async function create({ fromRepId, toRepId, items, userId, notes, clientUuid }, 
     }
   }
 
-  // إنشاء الكود السري
-  const secretCode = generateSecretCode();
-  const secretCodeHash = await hashSecretCode(secretCode);
-
-  // رقم التحويل وصالحية الكود (24 ساعة)
+  // رقم التحويل
   const transferNo = await documentSequenceModel.nextNumber(conn, 'REPTR');
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
   const [result] = await conn.query(
     `INSERT INTO rep_transfers
       (transfer_no, from_rep_id, to_rep_id, from_warehouse_id, to_warehouse_id,
-       code_hash, secret_code_plain, client_uuid,
-       status, created_by, notes, created_at, expires_at)
-     VALUES (?,?,?,?,?,?,?,?,'pending',?,?,NOW(),?)`,
-    [transferNo, fromRepId, toRepId, fromRep.warehouse_id, toRep.warehouse_id,
-     secretCodeHash, secretCode, clientUuid || null, userId, notes || null, expiresAt]
+       status, created_by, notes, created_at)
+     VALUES (?,?,?,?,?,'pending',?,?,NOW())`,
+    [transferNo, fromRepId, toRepId, fromRep.warehouse_id, toRep.warehouse_id, userId, notes || null]
   );
   const transferId = result.insertId;
 
-  // إضافة أصناف التحويل وحجز الكميات من مخزن المندوب المرسل
+  // إضافة أصناف التحويل (بدون حجز الكميات حتى التأكيد)
   for (const it of items) {
     await conn.query(
       'INSERT INTO rep_transfer_items (rep_transfer_id, item_id, qty) VALUES (?,?,?)',
       [transferId, it.itemId, it.qty]
     );
-    // حجز الكمية: خصم من المخزن الحالي (ينتقل إلى حالة reserved/pending)
-    await stockModel.addQty(fromRep.warehouse_id, it.itemId, -Number(it.qty), conn);
-    await stockModel.insertMovement({
-      warehouseId: fromRep.warehouse_id,
-      itemId: it.itemId,
-      direction: 'out',
-      qty: it.qty,
-      type: 'rep_transfer_reserve',
-      refTable: 'rep_transfers',
-      refId: transferId,
-    }, conn);
   }
 
   await conn.commit();
   return {
     id: transferId,
     transferNo,
-    secretCode, // يُعرض مرة واحدة فقط للمرسل
     fromRepId,
     toRepId,
     status: 'pending',
-    expiresAt,
   };
 }
 
@@ -123,13 +79,12 @@ async function create({ fromRepId, toRepId, items, userId, notes, clientUuid }, 
 async function findById(id, conn) {
   const [rows] = await conn.query(
     `SELECT rt.*, ufr.name AS from_rep_name, utr.name AS to_rep_name,
-            uc.name AS created_by_name, ucomp.name AS completed_by_name, ucancel.name AS cancelled_by_name
+            uc.name AS created_by_name, ucomp.name AS completed_by_name
      FROM rep_transfers rt
      JOIN reps rfr ON rfr.id = rt.from_rep_id JOIN users ufr ON ufr.id = rfr.user_id
      JOIN reps rtr ON rtr.id = rt.to_rep_id JOIN users utr ON utr.id = rtr.user_id
      LEFT JOIN users uc ON uc.id = rt.created_by
-     LEFT JOIN users ucomp ON ucomp.id = rt.completed_by
-     LEFT JOIN users ucancel ON ucancel.id = rt.cancelled_by
+     LEFT JOIN users ucomp ON ucomp.id = rt.confirmed_by
      WHERE rt.id = ?`,
     [id]
   );
@@ -155,11 +110,12 @@ async function list({ status, repId, limit = 50 } = {}, conn) {
   if (repId) { where.push('(rt.from_rep_id = ? OR rt.to_rep_id = ?)'); params.push(repId, repId); }
   const sql = `
     SELECT rt.*, ufr.name AS from_rep_name, utr.name AS to_rep_name,
-           uc.name AS created_by_name
+           uc.name AS created_by_name, ucomp.name AS confirmed_by_name
     FROM rep_transfers rt
     JOIN reps rfr ON rfr.id = rt.from_rep_id JOIN users ufr ON ufr.id = rfr.user_id
     JOIN reps rtr ON rtr.id = rt.to_rep_id JOIN users utr ON utr.id = rtr.user_id
     LEFT JOIN users uc ON uc.id = rt.created_by
+    LEFT JOIN users ucomp ON ucomp.id = rt.confirmed_by
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     ORDER BY rt.created_at DESC
     LIMIT ?
@@ -169,106 +125,94 @@ async function list({ status, repId, limit = 50 } = {}, conn) {
   return rows;
 }
 
-/** تأكيد التحويل بالمفتاح السري */
-async function confirm({ transferId, secretCode, userId }, conn) {
+/** تأكيد التحويل من قبل المندوب المستلم: نقل الكميات من مخزن المرسل إلى مخزن المستقبل */
+async function confirm({ transferId, userId }, conn) {
   const transfer = await findById(transferId, conn);
   if (!transfer) throw new Error('التحويل غير موجود');
 
-  // فتح القفل تلقائياً بعد انتهاء مدة الحظر (10 دقائق) دون إلغاء التحويل
-  if (transfer.status === 'locked') {
-    const [unlocked] = await conn.query(
-      `UPDATE rep_transfers SET status='pending', code_attempts=0, code_locked_until=NULL
-       WHERE id=? AND status='locked' AND code_locked_until IS NOT NULL AND code_locked_until <= NOW()`,
-      [transferId]
-    );
-    if (unlocked.affectedRows) {
-      transfer.status = 'pending';
-      transfer.code_attempts = 0;
-      transfer.code_locked_until = null;
-    }
-  }
-
-  // التحقق من القفل
-  if (transfer.status === 'locked') {
-    const remaining = transfer.code_locked_until
-      ? Math.max(1, Math.ceil((new Date(transfer.code_locked_until).getTime() - Date.now()) / 60000))
-      : LOCK_DURATION_MINUTES;
-    throw new Error(`الإدخال مقفل مؤقتاً بسبب محاولات خاطئة متكررة — حاول بعد ${remaining} دقيقة`);
-  }
   if (transfer.status !== 'pending') {
     throw new Error(`التحويل ليس في حالة انتظار (الحالة الحالية: ${transfer.status})`);
   }
 
-  // التحقق من الكود السري (العمود في الجدول هو code_hash)
-  const valid = await verifySecretCode(secretCode, transfer.code_hash);
-  if (!valid) {
-    // زيادة عدد المحاولات الخاطئة وإغلاق بعد 5 محاولات
-    const newAttempts = Number(transfer.code_attempts || 0) + 1;
-    const updateSql = newAttempts >= MAX_FAILED_ATTEMPTS
-      ? `UPDATE rep_transfers SET status='locked', code_attempts=?, code_locked_until=DATE_ADD(NOW(), INTERVAL ? MINUTE) WHERE id=?`
-      : `UPDATE rep_transfers SET code_attempts=? WHERE id=?`;
-    const params = newAttempts >= MAX_FAILED_ATTEMPTS
-      ? [newAttempts, LOCK_DURATION_MINUTES, transferId]
-      : [newAttempts, transferId];
-    await conn.query(updateSql, params);
-    throw new Error(`كود سري خاطئ (محاولة ${newAttempts} من ${MAX_FAILED_ATTEMPTS})`);
+  // التحقق من أن المستخدم هو المندوب المستلم
+  if (Number(transfer.to_rep_id) !== Number(userId)) {
+    // userId هنا هو userId، نحتاج للتحقق عبر reps table
+    const [[repRow]] = await conn.query('SELECT id FROM reps WHERE user_id=?', [userId]);
+    if (!repRow || Number(repRow.id) !== Number(transfer.to_rep_id)) {
+      throw new Error('هذا التحويل ليس لك — فقط المندوب المستلم يمكنه تأكيده');
+    }
   }
 
-  // تأكيد التحويل: نقل الكميات من مخزن المرسل إلى مخزن المستقبل
-  const [fromRep] = await conn.query('SELECT warehouse_id FROM reps WHERE id=?', [transfer.from_rep_id]);
-  const [toRep] = await conn.query('SELECT warehouse_id FROM reps WHERE id=?', [transfer.to_rep_id]);
+  // إعادة فحص رصيد المرسل لحظة التأكيد
+  const fromRep = await conn.query(
+    'SELECT warehouse_id FROM reps WHERE id=?', [transfer.from_rep_id]
+  );
+  const toRep = await conn.query(
+    'SELECT warehouse_id FROM reps WHERE id=?', [transfer.to_rep_id]
+  );
+  const fromWarehouseId = fromRep[0][0].warehouse_id;
+  const toWarehouseId = toRep[0][0].warehouse_id;
 
-  for (const it of transfer.items) {
-    // إضافة الكمية لمخزن المندوب المستقبل
-    await stockModel.addQty(toRep[0].warehouse_id, it.item_id, Number(it.qty), conn);
+  const transferItems = await conn.query(
+    'SELECT item_id, qty FROM rep_transfer_items WHERE rep_transfer_id=?',
+    [transferId]
+  );
+
+  for (const it of transferItems[0]) {
+    const [[stockRow]] = await conn.query(
+      'SELECT qty FROM warehouse_current_stock WHERE warehouse_id=? AND item_id=? FOR UPDATE',
+      [fromWarehouseId, it.item_id]
+    );
+    const available = stockRow ? Number(stockRow.qty) : 0;
+    if (available < Number(it.qty)) {
+      throw new Error(`رصيد المندوب المرسل غير كافٍ للصنف "${it.item_id}" عند التأكيد`);
+    }
+  }
+
+  // نقل الكميات
+  for (const it of transferItems[0]) {
+    await stockModel.addQty(fromWarehouseId, it.item_id, -Number(it.qty), conn);
+    await stockModel.addQtyUpsert(toWarehouseId, it.item_id, Number(it.qty), conn);
     await stockModel.insertMovement({
-      warehouseId: toRep[0].warehouse_id,
-      itemId: it.item_id,
-      direction: 'in',
-      qty: it.qty,
-      type: 'rep_transfer_confirm',
-      refTable: 'rep_transfers',
-      refId: transferId,
+      warehouseId: fromWarehouseId, itemId: it.item_id, direction: 'out', qty: it.qty,
+      type: 'rep_transfer_out', refTable: 'rep_transfers', refId: transferId,
+    }, conn);
+    await stockModel.insertMovement({
+      warehouseId: toWarehouseId, itemId: it.item_id, direction: 'in', qty: it.qty,
+      type: 'rep_transfer_in', refTable: 'rep_transfers', refId: transferId,
     }, conn);
   }
 
   await conn.query(
-    `UPDATE rep_transfers SET status='confirmed', completed_by=?, completed_at=NOW() WHERE id=?`,
+    `UPDATE rep_transfers SET status='completed', confirmed_by=?, confirmed_at=NOW() WHERE id=?`,
     [userId, transferId]
   );
-  return { id: transferId, status: 'confirmed' };
+  return { id: transferId, status: 'completed' };
 }
 
-/** رفض التحويل وإعادة الكميات لمخزن المرسل */
-async function reject({ transferId, userId, reason }, conn) {
+/** إلغاء التحويل من قبل المندوب المرسل فقط */
+async function cancel({ transferId, userId, reason }, conn) {
   const transfer = await findById(transferId, conn);
   if (!transfer) throw new Error('التحويل غير موجود');
-  if (!reason || !String(reason).trim()) throw new Error('سبب الإلغاء مطلوب');
+
   if (transfer.status !== 'pending') {
-    throw new Error(`لا يمكن رفض التحويل في الحالة الحالية (${transfer.status})`);
+    throw new Error(`لا يمكن إلغاء التحويل في الحالة الحالية (${transfer.status})`);
   }
 
-  // إعادة الكميات لمخزن المندوب المرسل
-  const [fromRep] = await conn.query('SELECT warehouse_id FROM reps WHERE id=?', [transfer.from_rep_id]);
-  for (const it of transfer.items) {
-    await stockModel.addQty(fromRep[0].warehouse_id, it.item_id, Number(it.qty), conn);
-    await stockModel.insertMovement({
-      warehouseId: fromRep[0].warehouse_id,
-      itemId: it.item_id,
-      direction: 'in',
-      qty: it.qty,
-      type: 'rep_transfer_reject',
-      refTable: 'rep_transfers',
-      refId: transferId,
-    }, conn);
+  // التحقق من أن المستخدم هو المندوب المرسل
+  const [[repRow]] = await conn.query('SELECT id FROM reps WHERE user_id=?', [userId]);
+  if (!repRow || Number(repRow.id) !== Number(transfer.from_rep_id)) {
+    throw new Error('هذا التحويل ليس لك — فقط المندوب المرسل يمكنه إلغاؤه');
   }
 
   await conn.query(
-    `UPDATE rep_transfers SET status='rejected', cancelled_by=?, cancelled_at=NOW(), rejection_reason=? WHERE id=?`,
-    [userId, reason || null, transferId]
+    `UPDATE rep_transfers SET status='cancelled' WHERE id=?`,
+    [transferId]
   );
-  return { id: transferId, status: 'rejected' };
-}/** جلب مخزون مندوب لعرض الكميات المتاحة في نموذج التحويل */
+  return { id: transferId, status: 'cancelled' };
+}
+
+/** جلب مخزون مندوب لعرض الكميات المتاحة في نموذج التحويل */
 async function getRepStock(repId) {
   const [rows] = await db(null).query(
     `SELECT i.id AS item_id, i.name, i.sku, COALESCE(wcs.qty, 0) AS qty
@@ -308,11 +252,9 @@ module.exports = {
   findById,
   list,
   confirm,
-  reject,
+  cancel,
 
   getRepStock,
   listActiveReps,
   findByClientUuid,
-  generateSecretCode,
-  SECRET_CODE_LENGTH,
 };

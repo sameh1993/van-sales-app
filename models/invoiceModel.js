@@ -13,6 +13,7 @@ const invoicePostingModel = require('./invoicePostingModel');
 const invoiceAccountingModel = require('./invoiceAccountingModel');
 const invoicePreparationModel = require('./invoicePreparationModel');
 const invoiceCostModel = require('./invoiceCostModel');
+const dayCloseModel = require('./dayCloseModel');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const mergeQuantities = invoicePreparationModel.mergeQuantities;
 
@@ -59,12 +60,16 @@ async function repAssets(repId, conn) {
   return rows[0] || null;
 }
 
-/** أصناف مخزن المندوب المتاحة للبيع (شاشة الفاتورة) */
+/** أصناف مخزن المندوب المتاحة للبيع (شاشة الفاتورة) — مع التصنيف */
 async function custodyForSale(warehouseId, conn) {
   const [rows] = await db(conn).query(
-    `SELECT wcs.item_id, wcs.qty, i.name, i.unit, i.sale_price
-     FROM warehouse_current_stock wcs JOIN items i ON i.id=wcs.item_id
-     WHERE wcs.warehouse_id=? AND wcs.qty>0 AND i.is_active=1 ORDER BY i.name`,
+    `SELECT wcs.item_id, wcs.qty, i.name, i.unit, i.sale_price, i.category_id,
+            ic.name AS category_name, ic.sort_order AS category_sort
+     FROM warehouse_current_stock wcs
+     JOIN items i ON i.id=wcs.item_id
+     LEFT JOIN item_categories ic ON ic.id=i.category_id AND ic.is_active=1
+     WHERE wcs.warehouse_id=? AND wcs.qty>0 AND i.is_active=1
+     ORDER BY ic.sort_order IS NULL, ic.sort_order, i.name`,
     [warehouseId]
   );
   return rows;
@@ -199,18 +204,19 @@ async function formData(repId) {
   const rep = await repAssets(repId);
   if (!rep) return null;
 
-  const [custody, customers, allPriceLists, openVisits] = await Promise.all([
+  const [custody, customers, allPriceLists, openVisits, categories] = await Promise.all([
     custodyForSale(rep.warehouse_id),
     customerModel.findActiveForSale(repId),
     pricingModel.listPriceLists(),
     visitModel.list({ repId, status: 'open' }),
+    pricingModel.listActiveCategories(),
   ]);
 
   const priceLists = allPriceLists.filter((p) => p.is_active);
   const prices = await pricingModel.priceMapByList(null, priceLists.map((p) => p.id));
   const defaultPriceListId = await pricingModel.getDefaultPriceListId(null);
 
-  return { rep, custody, customers, priceLists, prices, defaultPriceListId, openVisits };
+  return { rep, custody, customers, priceLists, prices, defaultPriceListId, openVisits, categories };
 }
 
 async function prepareInvoice(conn, input) { return invoicePreparationModel.prepareInvoice(conn, input, { repAssets, findActiveItems, currentDate }); }
@@ -322,6 +328,8 @@ async function create({ repId, userId, customerId, visitId, paymentType, itemIds
       rep, today, lines, promo, bonusLines,
       discountTotal, allocation, subtotal, taxTotal, grandTotal, required, itemMap,
     } = prep;
+
+    await dayCloseModel.assertDayOpen({ repId, date: today, conn });
 
     const unitCostMap = await invoiceCostModel.unitCosts(conn, today, itemMap, required.keys());
 
@@ -511,6 +519,7 @@ async function cancel({ id, userId, reason }) {
     if (!invoice) throw new Error('الفاتورة غير موجودة');
     if (invoice.status === 'cancelled') { await conn.commit(); return { cancelled: false, alreadyCancelled: true }; }
     if (invoice.status !== 'active') throw new Error('لا يمكن إلغاء فاتورة غير مرحلة');
+    await dayCloseModel.assertDayOpen({ repId: invoice.rep_id, date: invoice.invoice_date, conn });
     const [[dependent]] = await db(conn).query(
       `SELECT COUNT(*) AS count FROM invoice_returns WHERE invoice_id=? AND status='active'`, [id]
     );
@@ -566,7 +575,7 @@ async function modifyInvoiceLine({ invoiceId, lineId, qty, discount, repId, user
 
     // التحقق من أن الفاتورة مسودة ومرتبطة بزيارة مفتوحة
     const [invoices] = await connOwner.query(
-      `SELECT inv.id, inv.status, inv.visit_id, inv.rep_id, v.status AS visit_status
+      `SELECT inv.id, inv.status, inv.visit_id, inv.rep_id, inv.invoice_date, v.status AS visit_status
        FROM invoices inv
        JOIN visits v ON v.id = inv.visit_id
        WHERE inv.id = ? AND inv.status = 'draft' FOR UPDATE`,
@@ -576,6 +585,7 @@ async function modifyInvoiceLine({ invoiceId, lineId, qty, discount, repId, user
       throw new Error('الفاتورة غير موجودة أو ليست في حالة مسودة أو لا ترتبط بزيارة مفتوحة');
     }
     const inv = invoices[0];
+    await dayCloseModel.assertDayOpen({ repId: inv.rep_id, date: inv.invoice_date, conn: connOwner });
     if (inv.visit_status !== 'open') {
       throw new Error('لا يمكن تعديل سطر فاتورة لزيارة غير مفتوحة');
     }
@@ -656,7 +666,7 @@ async function cancelInvoiceLine({ invoiceId, lineId, repId, userId, reason }, c
 
     // التحقق من أن الفاتورة مسودة ومرتبطة بزيارة مفتوحة
     const [invoices] = await connOwner.query(
-      `SELECT inv.id, inv.status, inv.visit_id, inv.rep_id, v.status AS visit_status
+      `SELECT inv.id, inv.status, inv.visit_id, inv.rep_id, inv.invoice_date, v.status AS visit_status
        FROM invoices inv
        JOIN visits v ON v.id = inv.visit_id
        WHERE inv.id = ? AND inv.status = 'draft' FOR UPDATE`,
@@ -666,6 +676,7 @@ async function cancelInvoiceLine({ invoiceId, lineId, repId, userId, reason }, c
       throw new Error('الفاتورة غير موجودة أو ليست في حالة مسودة أو لا ترتبط بزيارة مفتوحة');
     }
     const inv = invoices[0];
+    await dayCloseModel.assertDayOpen({ repId: inv.rep_id, date: inv.invoice_date, conn: connOwner });
     if (inv.visit_status !== 'open') {
       throw new Error('لا يمكن إلغاء سطر فاتورة لزيارة غير مفتوحة');
     }

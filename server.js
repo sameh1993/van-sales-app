@@ -65,6 +65,7 @@ app.use((req, res, next) => {
 
 app.use(require('./routes/auth'));
 app.use(require('./routes/dashboard'));
+app.use('/notifications', require('./routes/notifications'));
 const simpleModuleRoutes = require('./routes/simpleModules');
 app.use('/warehouses', simpleModuleRoutes.warehouses);
 app.use('/items', simpleModuleRoutes.items);
@@ -119,7 +120,7 @@ app.use((err, req, res, next) => {
   res.status(status).send(message);
 });
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 5173;
 app.listen(PORT, () => console.log(`✓ السيرفر شغال على http://localhost:${PORT}`));
 
 // لقطة يومية قابلة لإعادة التشغيل؛ لا نعتمد على مكتبة cron إضافية.

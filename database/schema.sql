@@ -857,6 +857,7 @@ CREATE TABLE IF NOT EXISTS settlements (
     notes           VARCHAR(255),
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_settlements_client_uuid (client_uuid),
+    UNIQUE KEY uq_settlements_rep_date (rep_id, settlement_date),
     FOREIGN KEY (rep_id) REFERENCES reps(id),
     FOREIGN KEY (issue_voucher_id) REFERENCES issue_vouchers(id),
     FOREIGN KEY (warehouse_id) REFERENCES warehouses(id),
@@ -869,9 +870,10 @@ CREATE TABLE IF NOT EXISTS settlement_items (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     settlement_id   INT UNSIGNED NOT NULL,
     item_id         INT UNSIGNED NOT NULL,
-    expected_qty    DECIMAL(12,2) NOT NULL COMMENT 'عهدة - مبيعات - مرتجع',
-    actual_qty      DECIMAL(12,2) NOT NULL COMMENT 'المرتجع فعلياً للمخزن',
-    variance_qty    DECIMAL(12,2) GENERATED ALWAYS AS (actual_qty - expected_qty) STORED,
+    expected_qty    DECIMAL(18,4) NOT NULL COMMENT 'عهدة - مبيعات - مرتجع',
+    actual_qty      DECIMAL(18,4) NOT NULL COMMENT 'المرتجع فعلياً للمخزن',
+    variance_qty    DECIMAL(18,4) GENERATED ALWAYS AS (actual_qty - expected_qty) STORED,
+    UNIQUE KEY uq_settlement_items_settlement_item (settlement_id, item_id),
     FOREIGN KEY (settlement_id) REFERENCES settlements(id) ON DELETE CASCADE,
     FOREIGN KEY (item_id) REFERENCES items(id)
 ) ENGINE=InnoDB;

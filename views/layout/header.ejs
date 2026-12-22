@@ -127,6 +127,14 @@
           <div class="small fw-bold"><%= currentUser.name %></div>
           <div class="small text-muted" style="font-size:11px;"><%= currentUser.role %></div>
         </div>
+        <% if (typeof unreadNotifCount !== 'undefined' && unreadNotifCount > 0) { %>
+        <a href="/notifications" class="btn btn-sm btn-outline-danger position-relative" title="إشعارات غير مقروءة">
+          <i class="fa-solid fa-bell"></i>
+          <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger"><%= unreadNotifCount %></span>
+        </a>
+        <% } else { %>
+        <a href="/notifications" class="btn btn-sm btn-outline-secondary" title="الإشعارات"><i class="fa-solid fa-bell"></i></a>
+        <% } %>
         <div class="avatar"><%= currentUser.name.substring(0,2) %></div>
         <a href="/users/change-password" class="btn btn-sm btn-outline-secondary" title="تغيير كلمة المرور"><i class="fa-solid fa-key"></i></a>
         <form method="POST" action="/logout" class="d-inline">

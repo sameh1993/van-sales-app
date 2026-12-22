@@ -1,12 +1,24 @@
 const { db } = require('./base');
 
 const Notification = {
-  // Create new notification
-  async create(userId, title, message, type, relatedId) {
-    const [result] = await db()
+  // Create new notification (supports both object payload and positional args)
+  async create(userIdOrPayload, title, message, type, relatedId, conn = null) {
+    const payload = (userIdOrPayload && typeof userIdOrPayload === 'object')
+      ? userIdOrPayload
+      : { userId: userIdOrPayload, title, body: message, type, entityType: 'issue_voucher', entityId: relatedId };
+    const userId = payload.userId ? Number(payload.userId) : null;
+    if (!userId) return { id: null };
+    const [result] = await db(conn)
       .query(
-        'INSERT INTO notifications (user_id, title, message, type, related_id, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())',
-        [userId, title, message, type, relatedId, false]
+        'INSERT INTO notifications (user_id, type, entity_type, entity_id, title, body, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, NOW())',
+        [
+          userId,
+          String(payload.type || 'general').slice(0, 40),
+          String(payload.entityType || 'general').slice(0, 60),
+          Number(payload.entityId || 0),
+          String(payload.title || '').slice(0, 255),
+          payload.body || null,
+        ]
       );
     return { id: result.insertId };
   },

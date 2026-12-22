@@ -1,5 +1,7 @@
 /**
- * Controller تحويل بين مندوبين بكود سري (U5).
+ * متحكم تحويل بين مندوبين (1.14.1).
+ * تحويل أصناف من مخزن مندوب إلى مخزن مندوب آخر بتأكيد المستلم فقط.
+ * بدون كود سري، بدون محاولات إدخال، بدون قفل.
  */
 
 const pool = require('../config/db');
@@ -25,13 +27,10 @@ async function index(req, res) {
 
 async function newForm(req, res) {
   const items = await itemModel.findActive();
-  const crypto = require('crypto');
-  const clientUuid = crypto.randomUUID();
   res.render('rep_transfers/new', {
     pageTitle: 'تحويل بين مندوبين',
     active: 'rep_transfers',
     items,
-    clientUuid,
   });
 }
 
@@ -73,7 +72,7 @@ async function create(req, res) {
       notes: notes || null,
     }, conn);
 
-    req.flash('success', `تم إنشاء التحويل ${result.transferNo}. الكود السري: ${result.secretCode} (أرسله للمندوب المستلم للتأكيد)`);
+    req.flash('success', `تم إنشاء التحويل ${result.transferNo} وهو في انتظار تأكيد المندوب المستلم`);
     res.redirect(`/rep-transfers/${result.id}`);
   } catch (err) {
     console.error('CREATE ERROR:', err.message, err.stack);
@@ -100,19 +99,19 @@ async function view(req, res) {
       return res.redirect('/rep-transfers');
     }
 
-    // إظهار الكود السري فقط للمرسل إذا كان التحويل لا يزال pending
-    const showSecretCode = (transfer.status === 'pending' &&
+    // يمكن للمستلم التأكيد فقط لو كانت الحالة pending وهو المندوب المستلم
+    const canConfirm = (transfer.status === 'pending' &&
+      Number(transfer.to_rep_id) === Number(userRepId));
+    // يمكن للمرسل الإلغاء فقط لو كانت الحالة pending وهو المندوب المرسل
+    const canCancel = (transfer.status === 'pending' &&
       Number(transfer.from_rep_id) === Number(userRepId));
 
     res.render('rep_transfers/view', {
       pageTitle: 'تحويل ' + transfer.transfer_no,
       active: 'rep_transfers',
       transfer,
-      showSecretCode,
-      canConfirm: (transfer.status === 'pending' &&
-        Number(transfer.to_rep_id) === Number(userRepId)),
-      canReject: (transfer.status === 'pending' &&
-        Number(transfer.from_rep_id) === Number(userRepId)),
+      canConfirm,
+      canCancel,
     });
   } finally {
     conn.release();
@@ -120,7 +119,6 @@ async function view(req, res) {
 }
 
 async function confirm(req, res) {
-  const { secret_code } = req.body;
   const conn = await pool.getConnection();
   try {
     const transfer = await repTransferModel.findById(req.params.id, conn);
@@ -135,7 +133,6 @@ async function confirm(req, res) {
 
     await repTransferModel.confirm({
       transferId: Number(req.params.id),
-      secretCode: secret_code,
       userId: req.session.user.id,
     }, conn);
 
@@ -150,8 +147,7 @@ async function confirm(req, res) {
   }
 }
 
-async function reject(req, res) {
-  const { reason } = req.body;
+async function cancel(req, res) {
   const conn = await pool.getConnection();
   try {
     const transfer = await repTransferModel.findById(req.params.id, conn);
@@ -164,13 +160,13 @@ async function reject(req, res) {
       return res.redirect(`/rep-transfers/${req.params.id}`);
     }
 
-    await repTransferModel.reject({
+    await repTransferModel.cancel({
       transferId: Number(req.params.id),
       userId: req.session.user.id,
-      reason: reason || null,
+      reason: req.body.reason || null,
     }, conn);
 
-    req.flash('success', 'تم رفض التحويل وإعادة الأصناف لمخزنك');
+    req.flash('success', 'تم إلغاء التحويل');
     res.redirect(`/rep-transfers/${req.params.id}`);
   } catch (err) {
     console.error(err);
@@ -181,4 +177,4 @@ async function reject(req, res) {
   }
 }
 
-module.exports = { index, newForm, create, view, confirm, reject };
+module.exports = { index, newForm, create, view, confirm, cancel };

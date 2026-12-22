@@ -1,60 +1,43 @@
-<!DOCTYPE html>
-<html dir="rtl">
-<head>
-  <meta charset="UTF-8">
-  <title>تحويل</title>
-</head>
-<body>
-<div dir="rtl">
-<% include ../layout/header %>
-
-<div class="card-x" dir="rtl">
-  <h5><i class="fa-solid fa-arrows-right-left ms-1"></i> <%= transfer.transfer_no %></h5>
+<%- include('../layout/header') %>
+<div class="card-x" dir="rtl" style="max-width:760px;">
+  <h5 class="mb-3"><i class="fa-solid fa-arrows-right-left ms-1"></i> تحويل بين مندوبين</h5>
   <div class="row g-3 mb-3">
     <div class="col-md-4">
-      <label class="form-label">?? ?????</label>
+      <label class="form-label">من مندوب (مرسل البضاعة)</label>
       <div class="form-control readonly"><%= transfer.from_rep_name %></div>
     </div>
     <div class="col-md-4">
-      <label class="form-label">??? ?????</label>
+      <label class="form-label">إلى مندوب (مستلم البضاعة)</label>
       <div class="form-control readonly"><%= transfer.to_rep_name %></div>
     </div>
     <div class="col-md-4">
-      <label class="form-label">??????</label>
-      <span class="badge-status badge-<%= transfer && transfer.status ? transfer.status : 'pending' %>"><%= {pending:'??? ????????', confirmed:'?? ???????', rejected:'?????', expired:'????? ????????', locked:'?????'}[transfer.status || 'pending'] || transfer.status || 'pending' %></span>
+      <label class="form-label">الحالة</label>
+      <span class="badge-status badge-<%= transfer.status %>"><%= {pending:'في انتظار التأكيد', completed:'مكتمل', cancelled:'ملغي'}[transfer.status] || transfer.status %></span>
     </div>
   </div>
-  <div class="col-md-4">
-    <label class="form-label">????? ???????</label>
-    <div class="form-control readonly"><%= transfer.created_at ? String(transfer.created_at).slice(0,16) : '-' %></div>
-  </div>
-  <div class="col-md-4">
-    <label class="form-label">?????? ????????</label>
-    <div class="form-control readonly"><%= transfer.expires_at ? String(transfer.expires_at).slice(0,16) : '-' %></div>
-  </div>
-  <div class="col-md-4">
-    <label class="form-label">??????? ?????</label>
-    <div class="form-control readonly"><%= transfer.failed_attempts || 0 %></div>
-  </div>
-
-  <div class="mb-3">
-    <label class="form-label">???????</label>
+  <div class="row g-3">
+    <div class="col-md-4">
+      <label class="form-label">تاريخ الإنشاء</label>
+      <div class="form-control readonly"><%= transfer.created_at ? String(transfer.created_at).slice(0,16) : '-' %></div>
+    </div>
+    <% if (transfer.confirmed_at) { %>
+    <div class="col-md-4">
+      <label class="form-label">تاريخ التأكيد</label>
+      <div class="form-control readonly"><%= String(transfer.confirmed_at).slice(0,16) %></div>
+    </div>
+    <% } %>
     <% if (transfer.notes) { %>
-    <div class="form-control readonly bg-light"><%= transfer.notes %></div>
+    <div class="col-md-4">
+      <label class="form-label">ملاحظات</label>
+      <div class="form-control readonly bg-light"><%= transfer.notes %></div>
+    </div>
     <% } %>
   </div>
 
-  <% if (showSecretCode && transfer && transfer.secret_code_plain) { %>
-  <div class="alert alert-warning py-2 mb-3">
-    <strong>????? ?????:</strong> <span class="fs-5 fw-bold text-monospace"><%= transfer.secret_code_plain %></span>
-    <div class="small mt-1">???? ??? ????? ??????? ??????? ????? ?????? ????????. ??  ?????? ?? ?? ??? ???.</div>
-  </div>
-  <% } %>
-
   <div class="mb-3">
-    <label class="form-label">??????? ???????</label>
+    <label class="form-label">الأصناف والكميات</label>
     <table class="table table-x">
-      <thead><tr><th>?????</th><th>?????</th><th>??????</th></tr></thead>
+      <thead><tr><th>الصنف</th><th>المعرف</th><th>الكمية</th></tr></thead>
       <tbody>
         <% if (transfer.items && transfer.items.length) { %>
         <% transfer.items.forEach(it => { %>
@@ -65,7 +48,7 @@
         </tr>
         <% }) %>
         <% } else { %>
-        <tr><td colspan="3" class="text-center text-muted py-3">?? ???? ?????</td></tr>
+        <tr><td colspan="3" class="text-center text-muted py-3">لا توجد أصناف</td></tr>
         <% } %>
       </tbody>
     </table>
@@ -74,28 +57,18 @@
   <% if (transfer.status === 'pending') { %>
   <div class="d-flex gap-2 flex-wrap">
     <% if (canConfirm) { %>
-    <form method="POST" action="/rep-transfers/<%= transfer.id %>/confirm" onsubmit="return confirm('????? ?????? ????????')">
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <div class="input-group flex-nowrap">
-        <input name="secret_code" class="form-control" type="text" maxlength="6" placeholder="???? ????? ?????" required>
-        <button class="btn btn-success"><i class="fa-solid fa-check ms-1"></i> ????</button>
-      </div>
+    <form method="POST" action="/rep-transfers/<%= transfer.id %>/confirm" onsubmit="return confirm('تأكيد استلام الأصناف وإضافتها لمخزنك؟')" class="d-inline">
+      <button class="btn btn-success px-4"><i class="fa-solid fa-check ms-1"></i> تأكيد الاستلام</button>
     </form>
     <% } %>
-    <% if (canReject) { %>
-    <form method="POST" action="/rep-transfers/<%= transfer.id %>/reject" onsubmit="return confirm('??? ??????? ?????? ????????')">
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <input name="reason" class="form-control" type="text" placeholder="??? ?????">
-      <button class="btn btn-danger"><i class="fa-solid fa-ban ms-1"></i> ???</button>
+    <% if (canCancel) { %>
+    <form method="POST" action="/rep-transfers/<%= transfer.id %>/cancel" onsubmit="return confirm('تأكيد إلغاء التحويل؟')" class="d-inline">
+      <button class="btn btn-danger px-4"><i class="fa-solid fa-ban ms-1"></i> إلغاء التحويل</button>
     </form>
     <% } %>
   </div>
   <% } else { %>
-  <a href="/rep-transfers" class="btn btn-outline-secondary">???? ???????</a>
+  <a href="/rep-transfers" class="btn btn-outline-secondary">الرجوع للقائمة</a>
   <% } %>
 </div>
-
-<% include ../layout/footer %>
-</div>
-</body>
-</html>
+<%- include('../layout/footer') %>

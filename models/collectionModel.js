@@ -5,6 +5,7 @@ const treasuryModel = require('./treasuryModel');
 const customerModel = require('./customerModel');
 const documentSequenceModel = require('./documentSequenceModel');
 const accountingModel = require('./accountingModel');
+const dayCloseModel = require('./dayCloseModel');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -42,6 +43,7 @@ async function create({ repId, userId, customerId, visitId, amount, allocations,
       return { id: Number(replay.id), receiptNo: replay.receipt_no, amount: String(replay.amount), status: replay.status };
     }
 
+    await dayCloseModel.assertDayOpen({ repId, conn });
     const repTreasury = await treasuryModel.findRepTreasuryForUpdate(repId, conn);
     if (!repTreasury) throw new Error('خزنة المندوب غير موجودة');
     const customer = await customerModel.findActiveById(customerId, repId, conn);
@@ -327,13 +329,14 @@ async function updateInVisit({ visitId, collectionId, repId, userId, amount, all
     await conn.beginTransaction();
 
     const [[rec]] = await db(conn).query(
-      `SELECT id, receipt_no, visit_id, rep_id, customer_id, treasury_id, amount, status, notes
+      `SELECT id, receipt_no, visit_id, rep_id, customer_id, treasury_id, amount, status, notes, receipt_date
        FROM customer_receipts WHERE id = ? AND visit_id = ? FOR UPDATE`,
       [collectionId, visitId]
     );
     if (!rec) throw new Error('التحصيل غير موجود في هذه الزيارة');
     if (repId !== undefined && Number(rec.rep_id) !== Number(repId)) throw new Error('هذا التحصيل ليس لك');
     if (rec.status === 'cancelled') throw new Error('لا يمكن تعديل تحصيل ملغى');
+    await dayCloseModel.assertDayOpen({ repId: rec.rep_id, date: rec.receipt_date, conn });
 
     const [[visit]] = await db(conn).query(
       'SELECT id, status FROM visits WHERE id = ? FOR UPDATE',

@@ -124,19 +124,21 @@ const notificationService = {
   },
 
   // Emit notification on voucher creation (existing feature, reused)
-  async emitVoucherCreate(voucherId, recipientType, title, messageBody) {
+  async emitVoucherCreate(voucherId, recipientType, title, messageBody, userId = null) {
     const codePattern = /\b\d{6}\b/;
     if (codePattern.test(messageBody)) {
       throw new Error('Message body must not contain 6-digit codes');
     }
-    const recipientId = this.getRecipientId(recipientType);
-    await Notification.create(
-      recipientId,
+    const recipientId = userId || this.getRecipientId(recipientType);
+    if (!recipientId) return { success: false };
+    await Notification.create({
+      userId: recipientId,
+      type: 'voucher_create',
+      entityType: 'issue_voucher',
+      entityId: voucherId,
       title,
-      messageBody,
-      'voucher_create',
-      voucherId
-    );
+      body: messageBody,
+    });
     return { success: true };
   },
 

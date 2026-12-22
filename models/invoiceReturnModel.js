@@ -11,6 +11,7 @@ const stockModel = require('./stockModel');
 const treasuryModel = require('./treasuryModel');
 const accountingModel = require('./accountingModel');
 const documentSequenceModel = require('./documentSequenceModel');
+const dayCloseModel = require('./dayCloseModel');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const LIST_SQL = `SELECT ir.*, inv.invoice_no, c.name AS customer_name,
@@ -174,6 +175,7 @@ module.exports = {
         || Number(visit.customer_id) !== Number(invoice.customer_id) || visit.status !== 'open') {
         throw new Error('الزيارة غير مفتوحة أو لا تخص هذا العميل والمندوب');
       }
+      await dayCloseModel.assertDayOpen({ repId: invoice.rep_id, conn });
 
       const invoiceItems = await invoiceModel.itemsWithReturned(invoice.id, conn);
       const byId = new Map(invoiceItems.map((item) => [String(item.id), item]));
@@ -244,13 +246,14 @@ module.exports = {
 
       const [[ret]] = await db(conn).query(
         `SELECT id, return_no, invoice_id, visit_id, rep_id, customer_id, refund_type,
-                treasury_id, grand_total, tax_total, status, notes
+                treasury_id, grand_total, tax_total, status, notes, return_date
          FROM invoice_returns WHERE id = ? AND visit_id = ? FOR UPDATE`,
         [returnId, visitId]
       );
       if (!ret) throw new Error('المرتجع غير موجود في هذه الزيارة');
       if (repId !== undefined && Number(ret.rep_id) !== Number(repId)) throw new Error('هذا المرتجع ليس لك');
       if (ret.status === 'cancelled') throw new Error('لا يمكن تعديل مرتجع ملغى');
+      await dayCloseModel.assertDayOpen({ repId: ret.rep_id, date: ret.return_date, conn });
 
       const visit = await visitModel.findForUpdate(visitId, conn);
       if (!visit || visit.status !== 'open') {
@@ -486,6 +489,7 @@ module.exports = {
       if (!ret) throw new Error('المرتجع غير موجود');
       if (ret.status === 'cancelled') { await conn.commit(); return { cancelled: false, alreadyCancelled: true }; }
       if (ret.status !== 'active') throw new Error('لا يمكن إلغاء مرتجع غير مرحّل');
+      await dayCloseModel.assertDayOpen({ repId: ret.rep_id, date: ret.return_date, conn });
       const invoice = await invoiceModel.findForReturn(ret.invoice_id, conn, true);
       if (!invoice) throw new Error('الفاتورة الأصلية غير موجودة');
       const [lines] = await db(conn).query('SELECT item_id,stock_qty FROM invoice_return_items WHERE invoice_return_id=?', [id]);

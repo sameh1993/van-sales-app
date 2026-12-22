@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft (clarified 2026-12-20 — transfer-by-code scope only)
+**Status**: Draft (clarified 2026-12-20 — transfer-by-code scope only). **Superseded by** `PROJECT_CONTEXT.md` sections 1.13.9 and 1.14.1: the secret-code flow is cancelled; the current design is confirmation-only (`pending` → `completed`/`cancelled`), with day close and settlement handled as described in 1.13.9.
 
 **Input**: User description: "تحويلات المخزون بين المخزن الرئيسي والمناديب، إقفال اليوم، وتسوية العجز في نظام منديب (Van Sales). المرجع: PROJECT_CONTEXT.md الأقسام 1.12.7 و1.13.7 و1.13.8 و1.13.9، وتعدّل ما يتعارض معها في 1.12.8 وقسم 4 وقسم 1 «التسوية».
 

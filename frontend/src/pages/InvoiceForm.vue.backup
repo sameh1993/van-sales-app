@@ -1,0 +1,783 @@
+﻿<template>
+  <div class="q-pb-xl">
+    <div class="row items-center justify-between q-mb-md q-gutter-sm">
+      <div>
+        <q-btn
+          flat
+          dense
+          icon="arrow_forward"
+          :label="(state.visit_id || route.query.visit_id) ? 'Ø§Ù„Ø¹ÙˆØ¯Ø© Ù„Ù„Ø²ÙŠØ§Ø±Ø©' : 'ÙÙˆØ§ØªÙŠØ± Ø§Ù„ÙŠÙˆÙ…'"
+          no-caps
+          :to="(state.visit_id || route.query.visit_id) ? { name: 'visit-detail', params: { id: state.visit_id || route.query.visit_id } } : { name: 'invoices' }"
+        />
+        <div class="text-h5 text-weight-bold q-mt-xs">{{ isEditMode ? 'ØªØ¹Ø¯ÙŠÙ„ ÙØ§ØªÙˆØ±Ø© Ø¨ÙŠØ¹' : 'ÙØ§ØªÙˆØ±Ø© Ø¨ÙŠØ¹ Ø¬Ø¯ÙŠØ¯Ø©' }}</div>
+        <div class="text-caption text-grey-7">
+          Ø§Ù„Ø³Ø¹Ø± ÙˆØ§Ù„Ø¹Ø±Ø¶ ÙˆØ§Ù„Ø®ØµÙ… ØªÙØ­Ø³Ø¨ ØªÙ„Ù‚Ø§Ø¦ÙŠØ§Ù‹ Ø¹Ù„Ù‰ Ø§Ù„Ø³ÙŠØ±ÙØ± Ù…Ù† Ø´Ø±ÙŠØ­Ø© Ø§Ù„Ø¹Ù…ÙŠÙ„.
+        </div>
+      </div>
+    </div>
+
+    <div v-if="loading" class="q-pa-xl text-center">
+      <q-spinner color="primary" size="42px" />
+    </div>
+
+    <template v-else>
+      <q-banner v-if="loadError" rounded class="bg-red-1 text-negative q-mb-md">
+        <template #avatar><q-icon name="error" color="negative" /></template>
+        {{ loadError }}
+      </q-banner>
+
+      <!-- Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¹Ù…ÙŠÙ„ ÙˆÙ†ÙˆØ¹ Ø§Ù„Ø¯ÙØ¹ -->
+      <q-card flat bordered class="q-mb-md">
+        <q-card-section>
+          <div class="row q-col-gutter-md">
+            <div class="col-12 col-md-6">
+              <q-select
+                v-model="state.customer_id"
+                :options="customerOptions"
+                option-value="id"
+                option-label="label"
+                emit-value
+                map-options
+                use-input
+                fill-input
+                hide-selected
+                input-debounce="0"
+                label="Ø§Ù„Ø¹Ù…ÙŠÙ„ *"
+                outlined
+                dense
+                :disable="isEditMode"
+                :error="v$.customer_id.$error"
+                :error-message="v$.customer_id.$errors[0]?.$message"
+                @filter="filterCustomers"
+                @update:model-value="onCustomerChange"
+              />
+            </div>
+
+            <div class="col-12 col-md-6">
+              <q-select
+                v-model="state.visit_id"
+                :options="visitOptions"
+                option-value="id"
+                option-label="label"
+                emit-value
+                map-options
+                label="Ø§Ù„Ø²ÙŠØ§Ø±Ø© Ø§Ù„Ù…ÙØªÙˆØ­Ø© *"
+                outlined
+                dense
+                :disable="isEditMode"
+                :error="v$.visit_id.$error"
+                :error-message="v$.visit_id.$errors[0]?.$message"
+                @update:model-value="schedulePreview"
+              />
+            </div>
+          </div>
+
+          <div class="row items-center justify-between q-mt-md q-col-gutter-sm">
+            <div class="col-12 col-md-6">
+              <q-btn-toggle
+                v-model="state.payment_type"
+                spread
+                no-caps
+                unelevated
+                toggle-color="primary"
+                color="grey-2"
+                text-color="dark"
+                :options="[
+                  { label: 'ÙƒØ§Ø´', value: 'cash', icon: 'payments' },
+                  { label: 'Ø¢Ø¬Ù„', value: 'credit', icon: 'receipt' },
+                ]"
+                @update:model-value="schedulePreview"
+              />
+            </div>
+
+            <div class="col-12 col-md-6 text-caption text-grey-8">
+              Ø´Ø±ÙŠØ­Ø© Ø§Ù„Ø³Ø¹Ø±:
+              <q-badge color="teal-1" text-color="primary" class="text-weight-bold q-mr-xs">
+                {{ priceListName }}
+              </q-badge>
+              <template v-if="selectedCustomer && state.payment_type === 'credit'">
+                <span class="q-mr-sm">
+                  Ø§Ù„Ø±ØµÙŠØ¯: <span class="num text-weight-bold">{{ fmtMoney(selectedCustomer.balance) }}</span>
+                </span>
+                <span v-if="selectedCustomer.credit_limit !== null" class="q-mr-sm">
+                  Â· Ø§Ù„Ø­Ø¯: <span class="num text-weight-bold">{{ fmtMoney(selectedCustomer.credit_limit) }}</span>
+                </span>
+              </template>
+            </div>
+          </div>
+        </q-card-section>
+      </q-card>
+
+      <q-banner v-if="!visitOptions.length" dense rounded class="bg-amber-1 text-dark q-mb-md">
+        <template #avatar><q-icon name="info" /></template>
+        Ù„Ø§ ØªÙˆØ¬Ø¯ Ø²ÙŠØ§Ø±Ø© Ù…ÙØªÙˆØ­Ø© Ù„Ù‡Ø°Ø§ Ø§Ù„Ø¹Ù…ÙŠÙ„ â€” Ø§Ù„Ø²ÙŠØ§Ø±Ø© Ù‡ÙŠ Ù…Ø¯Ø®Ù„ Ø§Ù„ÙØ§ØªÙˆØ±Ø©.
+        <q-btn
+          flat
+          dense
+          no-caps
+          color="primary"
+          label="Ø§Ø¨Ø¯Ø£ Ø²ÙŠØ§Ø±Ø©"
+          :to="{ name: 'visits', query: { new: '1' } }"
+        />
+      </q-banner>
+
+      <!-- Ø£ØµÙ†Ø§Ù Ù…Ø®Ø²Ù† Ø§Ù„Ù…Ù†Ø¯ÙˆØ¨ -->
+      <q-card flat bordered class="q-mb-md">
+        <q-card-section class="row items-center justify-between q-col-gutter-sm">
+          <div class="col-12 col-md-5 text-subtitle1 text-weight-bold">
+            <q-icon name="inventory_2" class="q-ml-xs" />
+            Ø£ØµÙ†Ø§Ù Ù…Ø®Ø²Ù†Ùƒ
+            <span class="text-caption text-grey-7">({{ custody.length }})</span>
+          </div>
+          <div class="col-12 col-md-5">
+            <q-input v-model="search" label="Ø¨Ø­Ø« ÙÙŠ Ø§Ù„Ø£ØµÙ†Ø§Ù" outlined dense clearable>
+              <template #prepend><q-icon name="search" /></template>
+            </q-input>
+            <q-select
+              v-model="selectedCategoryId"
+              :options="categoryOptions"
+              option-value="id"
+              option-label="name"
+              fill-input
+              use-input
+              map-options
+              emit-value
+              dense
+              outlined
+              label="ÙØ¦Ø© Ø§Ù„ØµÙ†Ù"
+              @filter="filterCategories"
+            />
+          </div>
+        </q-card-section>
+
+        <q-separator />
+
+        <div v-if="custody.length === 0" class="q-pa-lg text-center text-grey-7">
+          Ù„Ø§ ØªÙˆØ¬Ø¯ Ø¨Ø¶Ø§Ø¹Ø© ÙÙŠ Ù…Ø®Ø²Ù†Ùƒ Ø­Ø§Ù„ÙŠØ§Ù‹ â€” Ø±Ø§Ø¬Ø¹ Ø¥Ø°Ù† Ø§Ù„ØµØ±Ù Ø£ÙˆÙ„Ø§Ù‹
+        </div>
+
+        <div>
+          <table class="invoice-table invoice-items-table">
+            <colgroup>
+              <col style="width: 40%" />
+              <col style="width: 16%" />
+              <col style="width: 24%" />
+              <col style="width: 20%" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="text-right">Ø§Ù„ØµÙ†Ù</th>
+                <th class="text-center">Ø§Ù„Ù…ØªØ§Ø­</th>
+                <th class="text-center">Ø³Ø¹Ø± Ø§Ù„Ø¨ÙŠØ¹</th>
+                <th class="text-center">Ø§Ù„ÙƒÙ…ÙŠØ©</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in custody.value"
+                :key="item.item_id"
+                :class="{ 'bg-teal-1': Number(qty[item.item_id]) > 0 }"
+              >
+                <td class="text-right">
+                  <div class="item-name">{{ item.name }}</div>
+                  <div class="text-caption text-grey-7">
+                    {{ item.unit }}
+                    <template v-if="saleUnitLabel(item) !== item.unit">
+                      Â· Ø§Ù„Ø¨ÙŠØ¹: {{ saleUnitLabel(item) }} ({{ fmtQty(unitsPerSale(item)) }} {{ item.unit }})
+                    </template>
+                  </div>
+                </td>
+                <td class="text-center">
+                  <span class="num text-weight-bold">{{ fmtQty(availableSaleQty(item)) }}</span>
+                  <div class="text-caption text-grey-7">{{ saleUnitLabel(item) }}</div>
+                </td>
+                <td class="text-center sale-price-cell">
+                  <span class="num price-value">{{ fmtMoney(displayUnitPrice(item)) }}</span>
+                  <div class="text-caption text-grey-7">Ø¬.Ù… / {{ saleUnitLabel(item) }}</div>
+                </td>
+                <td class="text-center">
+                  <q-input
+                    v-model.number="qty[item.item_id]"
+                    type="number"
+                    dense
+                    outlined
+                    min="0"
+                    :max="availableSaleQty(item)"
+                    step="1"
+                    input-class="num text-center"
+                    hide-bottom-space
+                    :disable="availableSaleQty(item) < 1"
+                    class="qty-input"
+                    @update:model-value="onQtyChange(item)"
+                  />
+                  <div v-if="availableSaleQty(item) < 1" class="text-caption text-negative">
+                    Ø§Ù„Ø±ØµÙŠØ¯ Ø£Ù‚Ù„ Ù…Ù† ÙˆØ­Ø¯Ø© Ø¨ÙŠØ¹ ÙƒØ§Ù…Ù„Ø©
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="custody.value.length === 0">
+                <td colspan="4" class="text-center text-grey-7 q-pa-md">
+                  Ù„Ø§ ØªÙˆØ¬Ø¯ Ø£ØµÙ†Ø§Ù Ù…Ø·Ø§Ø¨Ù‚Ø© Ù„Ù„Ø¨Ø­Ø«
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </q-card>
+
+      <!-- Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„Ø³ÙŠØ±ÙØ± (Ø§Ù„Ø³Ø·ÙˆØ±ØŒ Ø§Ù„Ø¹Ø±Ø¶ØŒ Ø§Ù„Ø®ØµÙ…ØŒ Ø§Ù„Ø¥Ø¬Ù…Ø§Ù„ÙŠ) -->
+      <q-card v-if="preview || previewLoading || previewError" flat bordered class="q-mb-md">
+        <q-card-section class="row items-center justify-between">
+          <div class="text-subtitle1 text-weight-bold">
+            <q-icon name="calculate" class="q-ml-xs" /> Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„ÙØ§ØªÙˆØ±Ø© (Ù…Ù† Ø§Ù„Ø³ÙŠØ±ÙØ±)
+          </div>
+          <q-spinner v-if="previewLoading" color="primary" size="20px" />
+        </q-card-section>
+
+        <q-separator />
+
+        <q-card-section v-if="previewError">
+          <q-banner rounded class="bg-red-1 text-negative">
+            <template #avatar><q-icon name="warning" color="negative" /></template>
+            {{ previewError }}
+          </q-banner>
+        </q-card-section>
+
+        <q-card-section v-else-if="preview">
+          <q-banner v-if="preview.promotion" rounded class="bg-amber-1 text-dark q-mb-md">
+            <template #avatar><q-icon name="local_offer" color="secondary" /></template>
+            ØªÙ… ØªØ·Ø¨ÙŠÙ‚ Ø¹Ø±Ø¶: <strong>{{ preview.promotion.description }}</strong>
+          </q-banner>
+
+          <table class="full-width invoice-table q-mb-md">
+            <thead>
+              <tr>
+                <th class="text-right">Ø§Ù„ØµÙ†Ù</th>
+                <th>Ø§Ù„ÙƒÙ…ÙŠØ©</th>
+                <th>Ø§Ù„Ø³Ø¹Ø±</th>
+                <th>Ø§Ù„Ø®ØµÙ…</th>
+                <th>Ø§Ù„ØµØ§ÙÙŠ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(line, idx) in preview.lines" :key="`${line.item_id}-${line.is_bonus}-${idx}`">
+                <td class="text-right">
+                  {{ line.name }}
+                  <q-badge v-if="line.is_bonus" color="secondary" text-color="dark" label="Ø¨ÙˆÙ†Øµ Ù…Ø¬Ø§Ù†ÙŠ" class="q-mr-xs" />
+                </td>
+                <td class="num">{{ fmtQty(line.qty) }}</td>
+                <td class="num">{{ fmtMoney(line.unit_price) }}</td>
+                <td class="num">{{ fmtMoney(line.discount) }}</td>
+                <td class="num text-weight-bold">{{ fmtMoney(line.line_total) }}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="row q-col-gutter-sm text-body2">
+            <div class="col-6 col-md-3">
+              Ø§Ù„Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ù‚Ø¨Ù„ Ø§Ù„Ø®ØµÙ…: <span class="num text-weight-bold">{{ fmtMoney(preview.subtotal) }}</span>
+            </div>
+            <div class="col-6 col-md-3">
+              Ø§Ù„Ø®ØµÙ…: <span class="num text-weight-bold text-negative">{{ fmtMoney(preview.discount_total) }}</span>
+            </div>
+            <div class="col-6 col-md-3">
+              Ø§Ù„Ø¶Ø±ÙŠØ¨Ø©: <span class="num text-weight-bold">{{ fmtMoney(preview.tax_total) }}</span>
+            </div>
+            <div class="col-6 col-md-3">
+              Ø§Ù„ØµØ§ÙÙŠ Ø§Ù„Ù…Ø³ØªØ­Ù‚: <span class="num text-weight-bold text-primary">{{ fmtMoney(preview.grand_total) }}</span>
+            </div>
+          </div>
+        </q-card-section>
+      </q-card>
+
+      <div v-if="formError" class="text-negative text-weight-bold q-mb-md">{{ formError }}</div>
+
+      <!-- Ø´Ø±ÙŠØ· Ø§Ù„Ø¥Ø¬Ù…Ø§Ù„ÙŠ Ø§Ù„ÙƒÙ‡Ø±Ù…Ø§Ù†ÙŠ Ø§Ù„Ø«Ø§Ø¨Øª -->
+      <div class="sticky-invoice-bar q-pa-md row items-center justify-between">
+        <div>
+          <div class="text-caption" style="opacity: 0.85">Ø§Ù„ØµØ§ÙÙŠ Ø§Ù„Ù…Ø³ØªØ­Ù‚ (Ù…Ù† Ø§Ù„Ø³ÙŠØ±ÙØ±)</div>
+          <div class="text-h5 text-weight-bolder num">
+            {{ preview ? fmtMoney(preview.grand_total) : '0.00' }} <span class="text-body2">Ø¬.Ù…</span>
+          </div>
+        </div>
+
+        <div class="row q-gutter-sm">
+          <q-btn
+            flat
+            color="dark"
+            label="Ø¥Ù„ØºØ§Ø¡"
+            no-caps
+            :to="(state.visit_id || route.query.visit_id) ? { name: 'visit-detail', params: { id: state.visit_id || route.query.visit_id } } : { name: 'invoices' }"
+          />
+          <q-btn
+            color="primary"
+            icon="check"
+            :label="isEditMode ? 'Ø­ÙØ¸ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª' : 'Ø­ÙØ¸ Ø§Ù„ÙØ§ØªÙˆØ±Ø©'"
+            no-caps
+            unelevated
+            size="md"
+            class="text-weight-bold q-px-lg"
+            :loading="saving"
+            :disable="!canSubmit"
+            @click="submit"
+          />
+        </div>
+      </div>
+    </template>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue';
+import { useQuasar } from 'quasar';
+import { useRoute, useRouter } from 'vue-router';
+import useVuelidate from '@vuelidate/core';
+import { helpers, required } from '@vuelidate/validators';
+import http, { apiError, uuid } from '@/api/http';
+import { cacheInvoiceMeta, enqueueInvoice, syncQueue } from '@/api/offlineStore';
+
+const $q = useQuasar();
+const router = useRouter();
+const route = useRoute();
+const isEditMode = computed(() => route.meta.mode === 'edit' && Boolean(route.params.id));
+const clientUuid = ref(uuid());
+const offlineEnabled = ref(false);
+
+const loading = ref(true);
+const loadError = ref('');
+const saving = ref(false);
+const formError = ref('');
+
+const custody = ref([]);
+const customers = ref([]);
+const filteredCustomers = ref([]);
+const priceLists = ref([]);
+const prices = ref({});
+const defaultPriceListId = ref(null);
+const openVisits = ref([]);
+const search = ref('');
+const qty = reactive({});
+
+const selectedCategoryId = ref(null);
+
+const preview = ref(null);
+const previewLoading = ref(false);
+const previewError = ref('');
+let previewTimer = null;
+let previewSeq = 0;
+
+const state = reactive({
+  customer_id: null,
+  payment_type: 'cash',
+  visit_id: null,
+});
+
+const rules = {
+  customer_id: {
+    required: helpers.withMessage('Ø§Ø®ØªØ± Ø§Ù„Ø¹Ù…ÙŠÙ„ Ø£ÙˆÙ„Ø§Ù‹', required),
+  },
+  // Ø§Ù„Ø²ÙŠØ§Ø±Ø© ÙˆØ­Ø¯Ø© Ø§Ù„Ø¹Ù…Ù„: Ù„Ø§ ØªÙØ­ÙØ¸ ÙØ§ØªÙˆØ±Ø© Ø¨Ø¯ÙˆÙ† Ø²ÙŠØ§Ø±Ø© Ù…ÙØªÙˆØ­Ø© (PROJECT_CONTEXT 1.9)
+  visit_id: {
+    required: helpers.withMessage('Ø§ÙØªØ­ Ø²ÙŠØ§Ø±Ø© ÙˆØ§Ø®ØªØ±Ù‡Ø§ Ø£ÙˆÙ„Ø§Ù‹', required),
+  },
+};
+
+const v$ = useVuelidate(rules, state);
+
+const fmtMoney = (value) => {
+  const num = Number(value || 0);
+  return Number.isFinite(num)
+    ? num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : '0.00';
+};
+
+const fmtQty = (value) => {
+  const num = Number(value || 0);
+  return Number.isFinite(num)
+    ? num.toLocaleString('en-US', { maximumFractionDigits: 2 })
+    : '0';
+};
+
+const selectedCustomer = computed(() =>
+  customers.value.find((c) => c.id === state.customer_id) || null,
+);
+
+const activePriceListId = computed(() => {
+  if (selectedCustomer.value && selectedCustomer.value.price_list_id) {
+    return selectedCustomer.value.price_list_id;
+  }
+  return defaultPriceListId.value;
+});
+
+const priceListName = computed(() => {
+  const list = priceLists.value.find((p) => p.id === activePriceListId.value);
+  return list ? list.name : 'Ø§Ù„Ø³Ø¹Ø± Ø§Ù„Ø§ÙØªØ±Ø§Ø¶ÙŠ';
+});
+
+function priceDetail(item) {
+  const listPrices = activePriceListId.value ? prices.value[activePriceListId.value] : null;
+  const detail = listPrices ? listPrices[item.item_id] : null;
+  if (detail && typeof detail === 'object') {
+    return {
+      price: detail.price,
+      saleUnit: detail.saleUnit || item.unit,
+      unitsPerSale: Number(detail.unitsPerSale) || 1,
+    };
+  }
+  if (detail !== undefined && detail !== null) {
+    return { price: detail, saleUnit: item.unit, unitsPerSale: 1 };
+  }
+  // Ù†ÙØ³ fallback Ø§Ù„Ø³ÙŠØ±ÙØ±: Ø³Ø¹Ø± Ø§Ù„ØµÙ†Ù ÙˆÙˆØ­Ø¯ØªÙ‡ Ø§Ù„Ø£Ø³Ø§Ø³ÙŠØ©
+  return { price: item.sale_price, saleUnit: item.unit, unitsPerSale: 1 };
+}
+
+function displayUnitPrice(item) {
+  return priceDetail(item).price;
+}
+
+function saleUnitLabel(item) {
+  return priceDetail(item).saleUnit;
+}
+
+function unitsPerSale(item) {
+  return priceDetail(item).unitsPerSale;
+}
+
+/** Ø§Ù„Ù…ØªØ§Ø­ Ø¨ÙˆØ­Ø¯Ø§Øª Ø§Ù„Ø¨ÙŠØ¹ (ÙƒØ±ØªÙˆÙ†Ø©/ÙƒÙŠØ³...) ÙˆÙ„ÙŠØ³ Ø¨ÙˆØ­Ø¯Ø§Øª Ø§Ù„Ù…Ø®Ø²Ù† Ø§Ù„Ø£Ø³Ø§Ø³ÙŠØ© */
+function availableSaleQty(item) {
+  const factor = unitsPerSale(item);
+  if (!(factor > 0)) return 0;
+  return Math.floor(Number(item.qty || 0) / factor);
+}
+
+function onQtyChange(item) {
+  const max = availableSaleQty(item);
+  const current = Number(qty[item.item_id]);
+  if (!Number.isFinite(current) || current <= 0) {
+    qty[item.item_id] = 0;
+  } else {
+    qty[item.item_id] = Math.min(Math.floor(current), max);
+  }
+  schedulePreview();
+}
+
+/** Ù„Ù…Ø§ Ø§Ù„Ø¹Ù…ÙŠÙ„/Ø´Ø±ÙŠØ­Ø© Ø§Ù„Ø³Ø¹Ø± ØªØªØºÙŠØ±ØŒ Ø§Ù„ÙƒÙ…ÙŠØ§Øª Ø§Ù„Ù‚Ø¯ÙŠÙ…Ø© Ù‚Ø¯ ØªØªØ®Ø·Ù‰ Ø§Ù„Ù…ØªØ§Ø­ Ø¨Ø§Ù„ÙˆØ­Ø¯Ø© Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© */
+function clampQuantities() {
+  for (const item of custody.value) {
+    const max = availableSaleQty(item);
+    if (Number(qty[item.item_id]) > max) qty[item.item_id] = max;
+  }
+}
+
+const customerOptions = computed(() =>
+  filteredCustomers.value.map((c) => ({ id: c.id, label: c.name })),
+);
+
+function filterCustomers(val, update) {
+  update(() => {
+    const term = val.trim();
+    if (!term) {
+      filteredCustomers.value = customers.value;
+    } else {
+      filteredCustomers.value = customers.value.filter((c) => c.name.includes(term));
+    }
+  });
+}
+
+const visitOptions = computed(() =>
+  openVisits.value
+    .filter((v) => !state.customer_id || v.customer_id === state.customer_id)
+    .map((v) => ({
+      id: v.id,
+      label: `${v.visit_no} â€” ${v.customer_name} (${v.visit_date})`,
+    })),
+);
+
+const visibleCustody = computed(() => custody.value);
+
+const selectedItems = computed(() =>
+  custody.value
+    .filter((item) => Number(qty[item.item_id]) > 0)
+    .map((item) => ({
+      item_id: item.item_id,
+      qty: Number(qty[item.item_id]),
+      category_id: item.category_id || null,
+    })),
+);
+
+const categoryOptions = computed(() => {
+  // categories from meta or default empty
+  const cats = (meta.value && meta.value.categories) || [];
+  return cats.map((c) => ({ id: c.id, name: c.name }));
+});
+
+function filterCategories(val, update) {
+  update(() => {
+    const term = val.trim();
+    if (!term) {
+      selectedCategoryId.value = null;
+    } else {
+      const cat = categories.value.find((c) => c.name.includes(term));
+      if (cat) selectedCategoryId.value = cat.id;
+      else selectedCategoryId.value = null;
+    }
+  });
+}
+
+const canSubmit = computed(
+  () =>
+    !saving.value &&
+    !previewLoading.value &&
+    Boolean(state.customer_id) &&
+    Boolean(state.visit_id) &&
+    selectedItems.value.length > 0 &&
+    Boolean(preview.value) &&
+    !previewError.value,
+);
+
+function onCustomerChange() {
+  if (state.visit_id) {
+    const valid = openVisits.value.some(
+      (v) => v.id === state.visit_id && v.customer_id === state.customer_id,
+    );
+    if (!valid) state.visit_id = null;
+  }
+  clampQuantities();
+  schedulePreview();
+}
+
+function schedulePreview() {
+  if (previewTimer) clearTimeout(previewTimer);
+  formError.value = '';
+
+  if (!state.customer_id || selectedItems.value.length === 0) {
+    previewSeq++;
+    preview.value = null;
+    previewError.value = '';
+    previewLoading.value = false;
+    return;
+  }
+
+  previewTimer = setTimeout(runPreview, 250);
+}
+
+async function runPreview() {
+  const seq = ++previewSeq;
+  previewLoading.value = true;
+  previewError.value = '';
+
+  try {
+    const { data } = await http.post('/invoices/preview', {
+      customer_id: state.customer_id,
+      payment_type: state.payment_type,
+      visit_id: state.visit_id || null,
+      items: selectedItems.value,
+    });
+    if (seq !== previewSeq) return;
+    preview.value = data;
+  } catch (err) {
+    if (seq !== previewSeq) return;
+    preview.value = null;
+    previewError.value = apiError(err, 'ØªØ¹Ø°Ø± Ø­Ø³Ø§Ø¨ Ù…Ø¹Ø§ÙŠÙ†Ø© Ø§Ù„ÙØ§ØªÙˆØ±Ø©');
+  } finally {
+    if (seq === previewSeq) previewLoading.value = false;
+  }
+}
+
+async function submit() {
+  formError.value = '';
+  const valid = await v$.value.$validate();
+  if (!valid) return;
+
+  if (selectedItems.value.length === 0) {
+    formError.value = 'Ø£Ø¶Ù ÙƒÙ…ÙŠØ© Ù„ØµÙ†Ù ÙˆØ§Ø­Ø¯ Ø¹Ù„Ù‰ Ø§Ù„Ø£Ù‚Ù„';
+    return;
+  }
+
+  saving.value = true;
+  try {
+    const payload = {
+      customer_id: state.customer_id,
+      payment_type: state.payment_type,
+      visit_id: state.visit_id || null,
+      items: selectedItems.value,
+      client_uuid: clientUuid.value,
+    };
+    if (isEditMode.value) {
+      if (!navigator.onLine) throw new Error('ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„ÙØ§ØªÙˆØ±Ø© ÙŠØªØ·Ù„Ø¨ Ø§ØªØµØ§Ù„Ø§Ù‹ Ø¨Ø§Ù„Ø´Ø¨ÙƒØ©');
+      const { data } = await http.put(`/invoices/${route.params.id}`, payload);
+      $q.notify({
+        type: 'positive',
+        message: `ØªÙ… ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„ÙØ§ØªÙˆØ±Ø© ${data.invoice.invoice_no} Ø¨Ù†Ø¬Ø§Ø­`,
+      });
+      router.push({ name: 'visit-detail', params: { id: state.visit_id } });
+      return;
+    }
+
+    if (!navigator.onLine) {
+      if (!offlineEnabled.value) throw new Error('Ø§Ù„Ø¹Ù…Ù„ Ø¯ÙˆÙ† Ø§ØªØµØ§Ù„ ØºÙŠØ± Ù…ÙØ¹Ù‘Ù„ Ù…Ù† Ø§Ù„Ø¥Ø¯Ø§Ø±Ø©');
+      await enqueueInvoice(payload);
+      $q.notify({ type: 'warning', message: 'ØªÙ… Ø­ÙØ¸ Ø§Ù„ÙØ§ØªÙˆØ±Ø© Ù…Ø­Ù„ÙŠÙ‹Ø§ â€” Ø³ØªØªÙ… Ù…Ø²Ø§Ù…Ù†ØªÙ‡Ø§ Ø¹Ù†Ø¯ Ø¹ÙˆØ¯Ø© Ø§Ù„Ø´Ø¨ÙƒØ©' });
+      router.push({ name: 'invoices' });
+      return;
+    }
+    const { data } = await http.post('/invoices', payload);
+
+    $q.notify({
+      type: 'positive',
+      message: `ØªÙ… Ø­ÙØ¸ Ø§Ù„ÙØ§ØªÙˆØ±Ø© ${data.invoice.invoice_no} ÙƒÙ…Ø³ÙˆØ¯Ø© â€” ØªÙØ±Ø­Ù‘Ù„ Ø¹Ù†Ø¯ Ø¥Ù‚ÙØ§Ù„ Ø§Ù„Ø²ÙŠØ§Ø±Ø©`,
+    });
+    router.push(state.visit_id ? { name: 'visit-detail', params: { id: state.visit_id } } : { name: 'invoices' });
+  } catch (err) {
+    const msg = apiError(err, 'ØªØ¹Ø°Ø± Ø­ÙØ¸ Ø§Ù„ÙØ§ØªÙˆØ±Ø©');
+    formError.value = msg;
+    $q.notify({ type: 'negative', message: msg });
+  } finally {
+    saving.value = false;
+  }
+}
+
+onMounted(async () => {
+  try {
+    offlineEnabled.value = Boolean((await http.get('/offline/config')).data.enabled);
+    const { data } = await http.get('/invoices/meta');
+    await cacheInvoiceMeta(data);
+    await syncQueue(http, (message) => $q.notify({ type: 'warning', message }));
+    custody.value = data.custody || [];
+    customers.value = data.customers || [];
+    filteredCustomers.value = customers.value;
+    priceLists.value = data.priceLists || [];
+    prices.value = data.prices || {};
+    defaultPriceListId.value = data.defaultPriceListId || null;
+    openVisits.value = data.openVisits || [];
+
+    if (isEditMode.value) {
+      const { data: invRes } = await http.get(`/invoices/${route.params.id}`);
+      const inv = invRes.invoice;
+      const requestedVisit = openVisits.value.find(
+        (visit) => Number(visit.id) === Number(inv.visit_id),
+      );
+      if (!requestedVisit) {
+        $q.notify({
+          type: 'warning',
+          message: 'Ù„Ø§ ÙŠÙ…ÙƒÙ† ØªØ¹Ø¯ÙŠÙ„ ÙØ§ØªÙˆØ±Ø© Ù„Ø²ÙŠØ§Ø±Ø© ØºÙŠØ± Ù…ÙØªÙˆØ­Ø©',
+        });
+        await router.replace(inv.visit_id ? { name: 'visit-detail', params: { id: inv.visit_id } } : { name: 'visits' });
+        return;
+      }
+      state.visit_id = Number(inv.visit_id);
+      state.customer_id = Number(inv.customer_id);
+      state.payment_type = inv.payment_type;
+      for (const item of inv.items || []) {
+        qty[item.item_id] = Number(item.qty);
+      }
+      await runPreview();
+      return;
+    }
+
+    // Ø§Ù„Ø²ÙŠØ§Ø±Ø© Ù‡ÙŠ Ù…Ø¯Ø®Ù„ Ø§Ù„ÙØ§ØªÙˆØ±Ø© Ø§Ù„ÙˆØ­ÙŠØ¯: Ù†ØªØ­Ù‚Ù‚ Ø£Ù† Ø§Ù„Ø²ÙŠØ§Ø±Ø© Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø© Ù…Ø§ Ø²Ø§Ù„Øª Ù…ÙØªÙˆØ­Ø©
+    const requestedVisitId = Number(route.query.visit_id);
+    const requestedVisit = openVisits.value.find(
+      (visit) => Number(visit.id) === requestedVisitId,
+    );
+    if (!requestedVisit) {
+      $q.notify({
+        type: 'warning',
+        message: 'Ø§Ù„ÙØ§ØªÙˆØ±Ø© ØªÙÙØªØ­ Ù…Ù† Ø¯Ø§Ø®Ù„ Ø²ÙŠØ§Ø±Ø© Ù…ÙØªÙˆØ­Ø© â€” Ø§Ø¨Ø¯Ø£ Ø²ÙŠØ§Ø±Ø© Ù„Ù„Ø¹Ù…ÙŠÙ„ Ø£ÙˆÙ„Ø§Ù‹',
+      });
+      await router.replace({ name: 'visits', query: { new: '1' } });
+      return;
+    }
+    state.visit_id = requestedVisitId;
+    state.customer_id = Number(requestedVisit.customer_id);
+  } catch (err) {
+    loadError.value = apiError(err, 'ØªØ¹Ø°Ø± ØªØ­Ù…ÙŠÙ„ Ø¨ÙŠØ§Ù†Ø§Øª Ø´Ø§Ø´Ø© Ø§Ù„ÙØ§ØªÙˆØ±Ø©');
+  } finally {
+    loading.value = false;
+  }
+});
+</script>
+
+<style scoped>
+.invoice-items-scroll {
+  max-height: 55vh;
+  overflow: auto;
+  border: 1px solid #e3ebe9;
+  border-radius: 10px;
+}
+
+/* ØªÙ†Ø³ÙŠÙ‚ Ù…ÙˆØ­Ù‘Ø¯ Ù„Ø¬Ø¯Ø§ÙˆÙ„ Ø§Ù„ÙØ§ØªÙˆØ±Ø© (Ø§Ù„Ø£ØµÙ†Ø§Ù + Ø§Ù„Ù…Ø¹Ø§ÙŠÙ†Ø©) */
+.invoice-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  direction: rtl;
+}
+.invoice-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #eef4f3;
+  color: #2f5c58;
+  font-weight: 700;
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+  padding: 12px 10px;
+  border-bottom: 2px solid #c8dbd8;
+}
+.invoice-table thead th.text-center {
+  text-align: center;
+}
+.invoice-table tbody td {
+  vertical-align: middle;
+  padding: 10px;
+  border-bottom: 1px solid #eef1f1;
+  font-size: 13.5px;
+}
+.invoice-table tbody tr:hover {
+  background: #f6faf9;
+}
+.invoice-table tbody tr.bg-teal-1 {
+  background: #e6f4f1 !important;
+}
+.invoice-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Ø¹Ù…ÙˆØ¯ Ø§Ù„ØµÙ†Ù */
+.invoice-items-table .item-name {
+  font-weight: 700;
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+
+/* Ø¥Ø¨Ø±Ø§Ø² Ø³Ø¹Ø± Ø§Ù„Ø¨ÙŠØ¹ */
+.invoice-items-table .sale-price-cell .price-value {
+  display: inline-block;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--q-primary, #0d9488);
+  background: #e6f4f1;
+  border: 1px solid #c8dbd8;
+  border-radius: 8px;
+  padding: 3px 10px;
+}
+
+/* Ø­Ù‚Ù„ Ø§Ù„ÙƒÙ…ÙŠØ© */
+.invoice-items-table .qty-input {
+  max-width: 110px;
+  margin: 0 auto;
+}
+
+.sticky-invoice-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 10;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #e8a33d 0%, #d48c25 100%);
+  color: #2b1e03;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+}
+</style>

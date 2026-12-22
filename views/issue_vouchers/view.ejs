@@ -7,7 +7,7 @@
     إلى مخزن المندوب: <strong><%= voucher.to_warehouse_name || '—' %></strong> |
     التاريخ: <%= voucher.voucher_date %>
   </div>
-  <% const st = {draft:'مسودة', issued:'مصروف', in_transit:'معلّق بين المخزن والمندوب', settled:'مُسوّى', rejected:'مرفوض'}; %>
+  <% const st = {draft:'مسودة', pending:'في انتظار تأكيد المندوب', completed:'مكتمل', cancelled:'ملغي'}; %>
   <span class="badge-status badge-<%= voucher.status %> mb-3 d-inline-block"><%= st[voucher.status] || voucher.status %></span>
 
   <table class="table table-x">
@@ -18,25 +18,34 @@
   </table>
 
   <% if (voucher.status === 'draft') { %>
-  <form method="POST" action="/issue-vouchers/<%= voucher.id %>/issue" onsubmit="return confirm('تأكيد اعتماد إذن الصرف؟ ستخرج البضاعة من المخزن ويصبح الإذن «معلّقًا بين المخزن والمندوب».')">
-    <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> اعتماد إذن الصرف (معلّق بين المخزن والمندوب)</button>
-  </form>
+  <div class="d-flex flex-wrap gap-2">
+    <% if (typeof canEdit !== 'undefined' && canEdit) { %>
+    <a href="/issue-vouchers/<%= voucher.id %>/edit" class="btn btn-brand-outline px-4">
+      <i class="fa-solid fa-pen ms-1"></i> تعديل الإذن
+    </a>
+    <% } %>
+    <% if (typeof canApprove !== 'undefined' && canApprove) { %>
+    <form method="POST" action="/issue-vouchers/<%= voucher.id %>/issue" onsubmit="return confirm('تأكيد اعتماد إذن الصرف؟ سيصبح الإذن في انتظار تأكيد المندوب لاستلام الأصناف.')" class="d-inline">
+      <button class="btn btn-brand px-4"><i class="fa-solid fa-check ms-1"></i> اعتماد وإرسال للمندوب</button>
+    </form>
+    <% } %>
+  </div>
   <% } %>
 
-  <% if (voucher.status === 'in_transit' && canAccept) { %>
+  <% if (voucher.status === 'pending' && canConfirm) { %>
   <div class="mt-3 d-flex gap-2">
-    <form method="POST" action="/issue-vouchers/<%= voucher.id %>/accept" onsubmit="return confirm('تأكيد قبول البضاعة وإضافتها لمخزنك؟')" class="d-inline">
-      <button class="btn btn-success px-4"><i class="fa-solid fa-check ms-1"></i> قبول البضاعة</button>
+    <form method="POST" action="/issue-vouchers/<%= voucher.id %>/confirm" onsubmit="return confirm('تأكيد استلام البضاعة وإضافتها لمخزنك؟')" class="d-inline">
+      <button class="btn btn-success px-4"><i class="fa-solid fa-check ms-1"></i> تأكيد الاستلام</button>
     </form>
-    <form method="POST" action="/issue-vouchers/<%= voucher.id %>/reject" onsubmit="return confirm('تأكيد رفض البضاعة وإعادتها للمخزن؟')" class="d-inline">
-      <button class="btn btn-danger px-4"><i class="fa-solid fa-ban ms-1"></i> رفض البضاعة</button>
+    <form method="POST" action="/issue-vouchers/<%= voucher.id %>/cancel" onsubmit="return confirm('تأكيد إلغاء الإذن وإعادة البضاعة للمخزن المصدر؟')" class="d-inline">
+      <button class="btn btn-danger px-4"><i class="fa-solid fa-ban ms-1"></i> إلغاء الإذن</button>
     </form>
   </div>
   <% } %>
 
-  <% if (voucher.status === 'in_transit' && !canAccept) { %>
+  <% if (voucher.status === 'pending' && !canConfirm) { %>
   <div class="alert alert-info py-2 small mt-3">
-    هذا الإذن «معلّق بين المخزن والمندوب» في انتظار قبول المندوب. ليس لديك صلاحية لقبول أو رفض هذا الإذن.
+    هذا الإذن في انتظار تأكيدك لاستلام الأصناف. ليس لديك صلاحية لتأكيد أو إلغاء هذا الإذن.
   </div>
   <% } %>
 </div>

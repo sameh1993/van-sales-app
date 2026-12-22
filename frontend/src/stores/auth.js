@@ -15,8 +15,16 @@ export const useAuthStore = defineStore('auth', {
     canScheduleVisits: (state) => !!state.user && (state.user.permissions || []).includes('visit.schedule'),
     canAccessVisits: (state) => !!state.user && (!!state.user.repId || ((state.user.permissions || []).includes('visit.schedule') && (state.user.visitScheduleScopes || []).includes('team'))),
     canManageTeamVisitsInApp: (state) => !!state.user && !state.user.repId && (state.user.permissions || []).includes('visit.schedule') && (state.user.visitScheduleScopes || []).includes('team'),
-    canSubmitSettlement: (state) => !!state.user && !!state.user.repId && (state.user.permissions || []).includes('rep_stocktake.submit'),
-    canAccessSettlements: (state) => !!state.user && (!!state.user.repId || (state.user.permissions || []).includes('rep_stocktake.review')),
+    canSubmitSettlement: (state) => !!state.user && (
+      (state.user.permissions || []).includes('rep_stocktake.review')
+      || (state.user.permissions || []).includes('cash_transfer.confirm')
+    ),
+    canCloseDay: (state) => !!state.user && !!state.user.repId && (state.user.permissions || []).includes('day_close.create'),
+    canAccessSettlements: (state) => !!state.user && (
+      (!!state.user.repId && (state.user.permissions || []).includes('day_close.create'))
+      || (state.user.permissions || []).includes('rep_stocktake.review')
+      || (state.user.permissions || []).includes('cash_transfer.confirm')
+    ),
     canRequestRemittance: (state) => !!state.user && !!state.user.repId && (state.user.permissions || []).includes('cash_transfer.request'),
     canConfirmRemittance: (state) => !!state.user && (state.user.permissions || []).includes('cash_transfer.confirm'),
     canAccessRemittances: (state) => !!state.user && ((!!state.user.repId && (state.user.permissions || []).includes('cash_transfer.request')) || (state.user.permissions || []).includes('cash_transfer.confirm')),

@@ -98,10 +98,10 @@
               </q-badge>
               <template v-if="selectedCustomer && state.payment_type === 'credit'">
                 <span class="q-mr-sm">
-                  الرصيد: <span class="num text-weight-bold">{{ fmtMoney(selectedCustomer.balance) }}</span>
+                  الرصيد: <span class="text-weight-bold">{{ fmtMoney(selectedCustomer.balance) }}</span>
                 </span>
                 <span v-if="selectedCustomer.credit_limit !== null" class="q-mr-sm">
-                  · الحد: <span class="num text-weight-bold">{{ fmtMoney(selectedCustomer.credit_limit) }}</span>
+                  · الحد: <span class="text-weight-bold">{{ fmtMoney(selectedCustomer.credit_limit) }}</span>
                 </span>
               </template>
             </div>
@@ -130,7 +130,7 @@
             أصناف مخزنك
             <span class="text-caption text-grey-7">({{ custody.length }})</span>
           </div>
-          <div class="col-12 col-md-5">
+          <!-- <div class="col-12 col-md-5">
             <q-input v-model="search" label="بحث في الأصناف" outlined dense clearable>
               <template #prepend><q-icon name="search" /></template>
             </q-input>
@@ -148,12 +148,12 @@
               label="فئة الصنف"
               @filter="filterCategories"
             />
-          </div>
+          </div> -->
         </q-card-section>
 
         <q-separator />
 
-        <div v-if="custody.length === 0" class="q-pa-lg text-center text-grey-7">
+        <div v-if="!custody || custody.length === 0" class="q-pa-lg text-center text-grey-7">
           لا توجد بضاعة في مخزنك حالياً — راجع إذن الصرف أولاً
         </div>
 
@@ -175,7 +175,7 @@
             </thead>
             <tbody>
               <tr
-                v-for="item in custody.value"
+                v-for="item in custody"
                 :key="item.item_id"
                 :class="{ 'bg-teal-1': Number(qty[item.item_id]) > 0 }"
               >
@@ -216,7 +216,7 @@
                   </div>
                 </td>
               </tr>
-              <tr v-if="custody.value.length === 0">
+              <tr v-if="custody.length === 0">
                 <td colspan="4" class="text-center text-grey-7 q-pa-md">
                   لا توجد أصناف مطابقة للبحث
                 </td>
@@ -266,26 +266,26 @@
                   {{ line.name }}
                   <q-badge v-if="line.is_bonus" color="secondary" text-color="dark" label="بونص مجاني" class="q-mr-xs" />
                 </td>
-                <td class="num">{{ fmtQty(line.qty) }}</td>
-                <td class="num">{{ fmtMoney(line.unit_price) }}</td>
-                <td class="num">{{ fmtMoney(line.discount) }}</td>
-                <td class="num text-weight-bold">{{ fmtMoney(line.line_total) }}</td>
+                <td class="">{{ fmtQty(line.qty) }}</td>
+                <td class="">{{ fmtMoney(line.unit_price) }}</td>
+                <td class="">{{ fmtMoney(line.discount) }}</td>
+                <td class=" text-weight-bold">{{ fmtMoney(line.line_total) }}</td>
               </tr>
             </tbody>
           </table>
 
           <div class="row q-col-gutter-sm text-body2">
             <div class="col-6 col-md-3">
-              الإجمالي قبل الخصم: <span class="num text-weight-bold">{{ fmtMoney(preview.subtotal) }}</span>
+              الإجمالي قبل الخصم: <span class="text-weight-bold">{{ fmtMoney(preview.subtotal) }}</span>
             </div>
             <div class="col-6 col-md-3">
-              الخصم: <span class="num text-weight-bold text-negative">{{ fmtMoney(preview.discount_total) }}</span>
+              الخصم: <span class="text-weight-bold text-negative">{{ fmtMoney(preview.discount_total) }}</span>
             </div>
             <div class="col-6 col-md-3">
-              الضريبة: <span class="num text-weight-bold">{{ fmtMoney(preview.tax_total) }}</span>
+              الضريبة: <span class="text-weight-bold">{{ fmtMoney(preview.tax_total) }}</span>
             </div>
             <div class="col-6 col-md-3">
-              الصافي المستحق: <span class="num text-weight-bold text-primary">{{ fmtMoney(preview.grand_total) }}</span>
+              الصافي المستحق: <span class="text-weight-bold text-primary">{{ fmtMoney(preview.grand_total) }}</span>
             </div>
           </div>
         </q-card-section>
@@ -506,22 +506,11 @@ const selectedItems = computed(() =>
     })),
 );
 
-const categoryOptions = computed(() => {
-  // categories from meta or default empty
-  const cats = (meta.value && meta.value.categories) || [];
-  return cats.map((c) => ({ id: c.id, name: c.name }));
-});
+const categoryOptions = computed(() => []);
 
-function filterCategories(val, update) {
+function filterCategories(_val, update) {
   update(() => {
-    const term = val.trim();
-    if (!term) {
-      selectedCategoryId.value = null;
-    } else {
-      const cat = categories.value.find((c) => c.name.includes(term));
-      if (cat) selectedCategoryId.value = cat.id;
-      else selectedCategoryId.value = null;
-    }
+    selectedCategoryId.value = null;
   });
 }
 

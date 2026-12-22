@@ -20,6 +20,10 @@ const expressPaths = [
   '/promotions', '/reports', '/team-followup', '/routes', '/distribution-routes',
 ];
 
+// const expressPaths = [
+//   '/login', '/logout', "/home"
+// ];
+
 /**
  * بناء تطبيق /app (Vue 3 + Quasar) داخل نفس سيرفر Express.
  * الناتج بيروح لـ public/app، والسيرفر بيخدمه على /app.

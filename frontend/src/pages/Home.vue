@@ -128,8 +128,8 @@
         <div v-if="auth.canAccessSettlements" class="col-6 col-md-3">
           <router-link class="action-tile" :to="{ name: 'settlements' }">
             <div class="action-icon action-icon--green"><q-icon name="fact_check" size="22px" aria-hidden="true" /></div>
-            <div class="action-title">إقفال اليوم</div>
-            <div class="action-caption">جرد العربية ومطابقة الخزنة</div>
+            <div class="action-title">{{ auth.isRep ? 'إقفال اليوم' : 'تسوية المندوب' }}</div>
+            <div class="action-caption">{{ auth.isRep ? 'ملخص اليوم وتثبيته' : 'جرد العربية ومطابقة الخزنة' }}</div>
           </router-link>
         </div>
         <div v-if="auth.canAccessRemittances" class="col-6 col-md-3">

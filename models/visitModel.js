@@ -6,6 +6,7 @@ const pool = require('../config/db');
 const customerModel = require('./customerModel');
 const documentSequenceModel = require('./documentSequenceModel');
 const settingsModel = require('./settingsModel');
+const dayCloseModel = require('./dayCloseModel');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EARTH_RADIUS_M = 6371000;
 const DEFAULT_GEOFENCE_RADIUS_M = 30;
@@ -250,6 +251,7 @@ module.exports = {
     const visitModes = await settingsModel.getSetting(conn, 'visit_modes') || 'both';
     if (!['both', 'unscheduled_only'].includes(visitModes)) throw new Error('الزيارات غير المجدولة موقوفة من إعدادات النظام');
     const date = visitDate || await currentDate(conn);
+    await dayCloseModel.assertDayOpen({ repId, date, conn });
     const existing = await findOpenByRep(repId, conn);
     if (existing) {
       throw operationalError(409, 'VISIT_ALREADY_OPEN', `يوجد زيارة مفتوحة لهذا المندوب بالفعل (رقم الزيارة: ${existing.visit_no}). أغلقها أو ألغها أولاً.`);
@@ -376,6 +378,7 @@ module.exports = {
          WHERE c.id=? AND c.is_active=1 FOR UPDATE`, [customer]
       );
       if (!activeRep || !activeCustomer) throw new Error('المندوب أو العميل غير موجود أو غير مفعّل');
+      await dayCloseModel.assertDayOpen({ repId: rep, date: when.slice(0, 10), conn });
       const customerRepId = activeCustomer.route_rep_id || activeCustomer.default_rep_id;
       if (customerRepId && Number(customerRepId) !== rep) throw new Error('العميل ليس على خط سير/عهدة هذا المندوب');
       const [[now]] = await db(conn).query("SELECT DATE_FORMAT(NOW(),'%Y-%m-%d %H:%i') AS current_stamp");
@@ -403,6 +406,7 @@ module.exports = {
       const visit = await findForUpdate(visitId, conn);
       if (!visit || Number(visit.rep_id) !== Number(repId)) throw new Error('الزيارة المجدولة غير موجودة للمندوب');
       if (visit.status !== 'scheduled') throw new Error('الزيارة ليست في حالة مجدولة');
+      await dayCloseModel.assertDayOpen({ repId: visit.rep_id, conn });
       const customer = await customerModel.findLocationById(visit.customer_id, conn);
       const existingOpen = await findOpenByRep(visit.rep_id, conn, visit.id);
       if (existingOpen) {
@@ -435,6 +439,13 @@ module.exports = {
       const visit = await findForUpdate(visitId, conn);
       if (!visit || visit.visit_type !== 'scheduled' || visit.status !== 'scheduled') throw new Error('لا يمكن تعديل موعد الزيارة بعد بدئها');
       if (Array.isArray(allowedRepIds) && !allowedRepIds.includes(Number(visit.rep_id))) throw new Error('الزيارة خارج نطاق صلاحيتك');
+      await dayCloseModel.assertDayOpen({ repId: visit.rep_id, date: when.slice(0, 10), conn });
+      const [[oldDate]] = await db(conn).query(
+        "SELECT DATE_FORMAT(scheduled_for, '%Y-%m-%d') AS d FROM visits WHERE id=?", [visit.id]
+      );
+      if (oldDate && oldDate.d) {
+        await dayCloseModel.assertDayOpen({ repId: visit.rep_id, date: oldDate.d, conn });
+      }
       const [[now]] = await db(conn).query("SELECT DATE_FORMAT(NOW(),'%Y-%m-%d %H:%i') AS current_stamp");
       if (when < now.current_stamp) throw new Error('موعد الزيارة لا يمكن أن يكون في الماضي');
       await db(conn).query('UPDATE visits SET scheduled_for=? WHERE id=? AND status=\'scheduled\'', [when, visit.id]);
@@ -470,6 +481,11 @@ module.exports = {
         return { id: Number(visit.id), status: 'completed', alreadyClosed: true };
       }
       if (visit.status !== 'open') throw new Error('ابدأ الزيارة المجدولة قبل إقفالها');
+      await dayCloseModel.assertDayOpen({
+        repId: visit.rep_id,
+        date: visit.visit_date || await dayCloseModel.currentDate(conn),
+        conn,
+      });
 
       // تأجيل كل أثر تشغيلي ومالي إلى هذه المعاملة الواحدة.
       const invoiceModel = require('./invoiceModel');
@@ -563,6 +579,7 @@ module.exports = {
          WHERE r.id=? AND r.is_active=1 AND u.is_active=1 FOR UPDATE`, [rep],
       );
       if (!activeRep) throw new Error('المندوب غير موجود أو غير مفعل');
+      await dayCloseModel.assertDayOpen({ repId: rep, conn });
 
       const [[activeCustomer]] = await db(conn).query(
         `SELECT c.id,c.default_rep_id,c.route_id,r.rep_id AS route_rep_id
@@ -619,6 +636,11 @@ module.exports = {
         throw new Error('ليس لديك صلاحية على هذه الزيارة');
       }
       if (!['open', 'scheduled'].includes(visit.status)) throw new Error('الزيارة مش مفتوحة');
+      await dayCloseModel.assertDayOpen({
+        repId: visit.rep_id,
+        date: visit.visit_date || visit.scheduled_for || await dayCloseModel.currentDate(conn),
+        conn,
+      });
 
       const [visitInvoices, visitReturns] = await Promise.all([
         invoices(visit.id, conn),

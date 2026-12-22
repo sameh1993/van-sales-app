@@ -5,7 +5,7 @@
   // حماية لو النسخة القديمة من الراوت لسه شغالة قبل restart
   const issuedByItem = (typeof issuedQty !== 'undefined' && issuedQty) ? issuedQty : {};
 
-  const issuedDone = ['issued', 'settled'].includes(forecast.voucher_status);
+  const issuedDone = ['completed'].includes(forecast.voucher_status);
   const isConverted = forecast.status === 'converted';
   const isRejected = forecast.status === 'rejected';
 
@@ -41,8 +41,7 @@
 
   <% if (
        forecast.status === 'proposed' &&
-       ['rep','admin','warehouse_manager','sales_manager'].includes(role) &&
-       (role !== 'rep' || Number(forecast.rep_id) === Number(currentUser.repId))
+       (typeof canEdit !== 'undefined' ? canEdit : (['rep','admin','supervisor','sales_manager'].includes(role) && (role !== 'rep' || Number(forecast.rep_id) === Number(currentUser.repId))))
      ) { %>
   <div class="mb-3">
     <a href="/forecasts/<%= forecast.id %>/edit" class="btn btn-brand-outline">
