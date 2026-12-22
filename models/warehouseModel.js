@@ -36,13 +36,13 @@ async function findMain(conn) {
   return rows[0] || null;
 }
 
-/** أصناف مخزن معيّن ورصيدها اللحظي */
+/** أصناف مخزن معيّن ورصيدها اللحظي (يُستبعد الأصناف التي رصيدها صفر) */
 async function stockItems(warehouseId, conn) {
   const [rows] = await db(conn).query(
     `SELECT i.id, i.sku, i.name, i.unit, wcs.qty
      FROM warehouse_current_stock wcs
      JOIN items i ON i.id = wcs.item_id
-     WHERE wcs.warehouse_id = ?
+     WHERE wcs.warehouse_id = ? AND wcs.qty > 0
      ORDER BY i.name`,
     [warehouseId]
   );

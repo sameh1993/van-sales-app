@@ -225,24 +225,22 @@ async function findDetail(id, conn, repIds = null) {
   return rows[0] || null;
 }
 
-/** الكميات المصروفة فعلاً لكل صنف في فوركاست (أذون issued/settled فقط) */
+/** الكميات المصروفة فعلاً لكل صنف في فوركاست (من جدول forecast_items المحدث عند تأكيد إذن الصرف) */
 async function issuedMap(forecastId, conn) {
   const [rows] = await db(conn).query(
-    `SELECT ivi.item_id, SUM(ivi.qty) AS issued_qty
-     FROM issue_voucher_items ivi
-     JOIN issue_vouchers iv ON iv.id = ivi.issue_voucher_id
-     WHERE iv.forecast_id = ? AND iv.status IN ('issued','settled')
-     GROUP BY ivi.item_id`,
+    `SELECT item_id, issued_qty
+     FROM forecast_items
+     WHERE forecast_id=?`,
     [forecastId]
   );
   const map = {};
-  rows.forEach((r) => { map[r.item_id] = Number(r.issued_qty); });
+  rows.forEach((r) => { map[Number(r.item_id)] = Number(r.issued_qty || 0); });
   return map;
 }
 
 async function items(forecastId, conn) {
   const [rows] = await db(conn).query(
-    `SELECT fi.*, i.name, i.sku FROM forecast_items fi
+    `SELECT fi.*, i.name, i.sku, i.sale_price FROM forecast_items fi
      JOIN items i ON i.id=fi.item_id WHERE fi.forecast_id=?`,
     [forecastId]
   );

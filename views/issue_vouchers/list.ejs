@@ -2,11 +2,13 @@
 <div class="card-x" dir="rtl">
   <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h5 class="mb-0"><i class="fa-solid fa-truck ms-1"></i> أذون الصرف</h5>
-    <div class="d-flex gap-2">
-        <!-- <% if (typeof canCreate !== 'undefined' && canCreate) { %>
-          <a href="/issue-vouchers/new" class="btn btn-sm btn-brand"><i class="fa-solid fa-plus ms-1"></i> إنشاء إذن صرف</a>
-        <% } %> -->
-      <a href="/issue-vouchers/new" class="btn btn-sm btn-brand"><i class="fa-solid fa-plus ms-1"></i> إنشاء إذن صرف</a>
+    <div class="d-flex gap-2 flex-wrap">
+      <% if (typeof canCreate !== 'undefined' && canCreate) { %>
+      <a href="/issue-vouchers/new" class="btn btn-sm btn-brand"><i class="fa-solid fa-plus ms-1"></i> إذن صرف جديد</a>
+      <% } %>
+      <a href="/issue-vouchers?status=pending" class="btn btn-sm <%= currentStatus === 'pending' ? 'btn-brand' : 'btn-outline-primary' %>">
+        <i class="fa-solid fa-clock ms-1"></i> أذون الصرف المعلقة
+      </a>
     </div>
   </div>
   <table class="table table-x mb-0">

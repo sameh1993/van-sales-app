@@ -233,7 +233,7 @@ async function preview({ repId, customerId, visitId, paymentType, itemIds, qtys,
       itemIds,
       qtys,
       categoryIds,
-      lock: false,
+      lock: true,
     });
 
     const previewLines = prep.lines.map((line, i) => {
@@ -321,7 +321,7 @@ async function create({ repId, userId, customerId, visitId, paymentType, itemIds
       paymentType,
       itemIds,
       qtys,
-      lock: false,
+      lock: true,
     });
 
     const {
@@ -885,7 +885,7 @@ async function updateDraft({ id, repId, userId, customerId, visitId, paymentType
       paymentType,
       itemIds,
       qtys,
-      lock: false,
+      lock: true,
     });
 
     const {
@@ -1114,6 +1114,74 @@ async function cancelDraft({ id, repId, userId, reason }) {
   }
 }
 
+/** فواتير العميل التي عليها مديونية (آجل ولها remaining_amount > 0)
+ * @param {Object} params
+ * @param {number} params.repId - معرف المندوب
+ * @param {number} params.customerId - معرف العميل
+ * @param {number} [params.visitId] - معرف الزيارة (اختياري) لتضمين مسودات الزيارة وطرح مرتجعاتها
+ * @param {Object} [params.conn] - اتصال قاعدة البيانات (اختياري)
+ */
+async function getCustomerInvoicesWithBalance({ repId, customerId, visitId = null, conn = null }) {
+  const useConn = conn || db();
+
+  // بناء الاستعلام: فواتير نشطة + مسودات الزيارة الحالية (إن وجدت)
+  // طرح المرتجعات في الزيارة الحالية من المديونية
+  let sql = `
+    SELECT 
+      i.id,
+      i.invoice_no,
+      i.invoice_date,
+      i.grand_total,
+      i.remaining_amount,
+      i.payment_status,
+      i.status,
+      i.visit_id
+    FROM invoices i
+    WHERE i.rep_id = ?
+      AND i.customer_id = ?
+      AND i.payment_type = 'credit'
+      AND (
+        (i.status = 'active' AND i.remaining_amount > 0)
+        OR (i.status = 'draft' AND i.visit_id = ?)
+      )
+    ORDER BY i.invoice_date DESC, i.id DESC
+  `;
+
+  const params = [repId, customerId, visitId || 0];
+
+  const [invoices] = await useConn.query(sql, params);
+
+  // إذا كان هناك visitId، نجلب المرتجعات في هذه الزيارة ونطرحها من المديونية
+  if (visitId) {
+    const [returns] = await useConn.query(
+      `SELECT iri.invoice_item_id, iri.qty, iri.line_total, ii.invoice_id
+       FROM invoice_return_items iri
+       JOIN invoice_returns ir ON ir.id = iri.invoice_return_id
+       JOIN invoice_items ii ON ii.id = iri.invoice_item_id
+       WHERE ir.visit_id = ? AND ir.status IN ('active', 'draft')
+       AND iri.qty > 0`,
+      [visitId]
+    );
+
+    // تجميع المرتجعات لكل فاتورة
+    const returnAmounts = {};
+    for (const r of returns) {
+      returnAmounts[r.invoice_id] = (returnAmounts[r.invoice_id] || 0) + Number(r.line_total || 0);
+    }
+
+    // طرح المرتجعات من المديونية
+    for (const inv of invoices) {
+      const returnTotal = returnAmounts[inv.id] || 0;
+      if (returnTotal > 0) {
+        inv.remaining_amount = Math.max(0, Number(inv.remaining_amount) - returnTotal);
+      }
+    }
+  }
+
+  // تصفية الفواتير التي مديونيتها > 0 بعد طرح المرتجعات
+  return invoices.filter(inv => Number(inv.remaining_amount) > 0);
+}
+
 module.exports = {
   listToday,
   listByDate,
@@ -1140,4 +1208,5 @@ module.exports = {
   findDraftForEdit,
   updateDraft,
   cancelDraft,
+  getCustomerInvoicesWithBalance,
 };

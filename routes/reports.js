@@ -79,4 +79,17 @@ router.get(
   reportsCtrl.trialBalance
 );
 
+router.get(
+  "/lost-sales",
+  requireLogin,
+  can("report.view"),
+  [
+    body("from").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("من التاريخ غير صالح"),
+    body("to").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("إلى التاريخ غير صالح"),
+    body("repId").optional({ checkFalsy: true }).isInt({ min: 0 }).withMessage("معرف المندوب غير صالح"),
+  ],
+  handleValidation,
+  reportsCtrl.lostSales
+);
+
 module.exports = router;

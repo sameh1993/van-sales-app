@@ -34,12 +34,30 @@ async function findWithRep(id, conn) {
 
 async function transactions(treasuryId, conn) {
   const [rows] = await db(conn).query(
-    `SELECT tt.*, ft.name AS from_name, tow.name AS to_name, u.name AS created_by_name
+    `SELECT 
+       tt.*,
+       ft.name AS from_name,
+       tow.name AS to_name,
+       u.name AS created_by_name,
+       CASE 
+         WHEN tt.transaction_type = 'collection' AND tt.reference_table = 'invoices' 
+         THEN inv.invoice_no 
+       END AS invoice_no,
+       CASE 
+         WHEN tt.transaction_type = 'collection' AND tt.reference_table = 'invoices' 
+         THEN c.name 
+       END AS customer_name,
+       CASE 
+         WHEN tt.transaction_type = 'collection' AND tt.reference_table = 'invoices' 
+         THEN c.balance 
+       END AS customer_balance
      FROM treasury_transactions tt
-     LEFT JOIN treasuries ft ON ft.id=tt.from_treasury_id
-     LEFT JOIN treasuries tow ON tow.id=tt.to_treasury_id
-     LEFT JOIN users u ON u.id=tt.created_by
-     WHERE tt.from_treasury_id=? OR tt.to_treasury_id=?
+     LEFT JOIN treasuries ft ON ft.id = tt.from_treasury_id
+     LEFT JOIN treasuries tow ON tow.id = tt.to_treasury_id
+     LEFT JOIN users u ON u.id = tt.created_by
+     LEFT JOIN invoices inv ON inv.id = tt.reference_id AND tt.reference_table = 'invoices'
+     LEFT JOIN customers c ON c.id = inv.customer_id
+     WHERE tt.from_treasury_id = ? OR tt.to_treasury_id = ?
      ORDER BY tt.id DESC LIMIT 200`,
     [treasuryId, treasuryId]
   );

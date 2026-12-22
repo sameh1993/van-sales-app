@@ -167,9 +167,10 @@ async function repCustomerDebts(repId, { page = 1, pageSize = 50, search = '' } 
             COALESCE(SUM(inv.remaining_amount), 0) AS balance
        FROM invoices inv
        JOIN customers c ON c.id = inv.customer_id
+       JOIN routes r ON r.id = c.route_id
       WHERE inv.status = 'active'
         AND inv.payment_type = 'credit'
-        AND inv.rep_id = ?
+        AND r.rep_id = ?
         AND inv.remaining_amount > 0${searchSql}
       GROUP BY c.id, c.name, c.phone
       ORDER BY balance DESC, c.name
@@ -181,9 +182,10 @@ async function repCustomerDebts(repId, { page = 1, pageSize = 50, search = '' } 
        SELECT c.id, COALESCE(SUM(inv.remaining_amount), 0) AS balance
          FROM invoices inv
          JOIN customers c ON c.id = inv.customer_id
+         JOIN routes r ON r.id = c.route_id
         WHERE inv.status = 'active'
           AND inv.payment_type = 'credit'
-          AND inv.rep_id = ?
+          AND r.rep_id = ?
           AND inv.remaining_amount > 0${searchSql}
         GROUP BY c.id
      ) debtors`,

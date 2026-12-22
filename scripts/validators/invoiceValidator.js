@@ -45,6 +45,11 @@ exports.createApiInvoice = [
     .withMessage('رقم الزيارة غير صحيح')
     .toInt(),
 
+  body('client_uuid')
+    .optional({ nullable: true, checkFalsy: true })
+    .isUUID()
+    .withMessage('معرّف الطلب غير صالح'),
+
   body('items')
     .isArray({ min: 1, max: 50 })
     .withMessage('أضف كمية لصنف واحد على الأقل (حد أقصى 50 سطراً)'),
@@ -64,6 +69,12 @@ exports.createApiInvoice = [
     .isFloat({ gt: 0 })
     .withMessage('الكمية لازم تكون أكبر من صفر')
     .toFloat(),
+
+  body('items.*.category_id')
+    .optional({ nullable: true, checkFalsy: true })
+    .isInt({ min: 1 })
+    .withMessage('معرّف التصنيف غير صحيح')
+    .toInt(),
 ];
 
 /** قواعد إنشاء فاتورة عبر فورم EJS (حقول item_id[] وqty[]) */

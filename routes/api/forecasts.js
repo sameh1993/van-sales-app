@@ -239,11 +239,14 @@ router.get(
     );
     const canEdit = forecast.status === 'proposed' && editAllowed;
 
-    const [stockAvailable, issuedQty] = await Promise.all([
+    const [stockAvailable, issuedQty, dispatchedQty] = await Promise.all([
       canApprove
         ? forecastModel.stockMap({ itemIds: items.map((it) => it.item_id) })
         : Promise.resolve({}),
       forecastModel.issuedMap(forecast.id),
+      forecast.converted_issue_voucher_id
+        ? IssueVoucherModel.getDispatchedQuantities(forecast.converted_issue_voucher_id)
+        : Promise.resolve({}),
     ]);
 
     const ownRepId = Number(user.repId || 0);
@@ -290,10 +293,12 @@ router.get(
         proposed_qty: num(it.proposed_qty) || 0,
         carried_qty: num(it.carried_qty) || 0,
         approved_qty: num(it.approved_qty),
+        issued_qty: num(it.issued_qty) || 0,
+        sale_price: num(it.sale_price) || 0,
       })),
       issuedQty,
-      stockAvailable: Object.fromEntries(
-        Object.entries(stockAvailable).map(([key, value]) => [key, num(value) || 0]),
+      dispatchedQty: Object.fromEntries(
+        Object.entries(dispatchedQty).map(([key, value]) => [key, num(value) || 0]),
       ),
     });
   }),

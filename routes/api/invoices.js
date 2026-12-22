@@ -294,4 +294,28 @@ router.post(
   }),
 );
 
+
+  // @desc   Debug: فحص فواتير عميل مع تفاصيل الزيارة
+  // @route  GET /api/invoices/debug/customer/:customerId/invoices
+  // @access private [rep]
+  router.get(
+    '/debug/customer/:customerId/invoices',
+    can('invoice.view'),
+    wrap(async (req, res) => {
+      const user = req.session.user;
+      const customerId = Number(req.params.customerId);
+      if (!customerId) {
+        return res.status(400).json({ error: 'معرف العميل مطلوب' });
+      }
+      const [rows] = await db().query(
+        `SELECT id, invoice_no, invoice_date, grand_total, remaining_amount, payment_status, status, visit_id, payment_type, rep_id
+         FROM invoices
+         WHERE customer_id = ? AND rep_id = ? AND payment_type = 'credit'
+         ORDER BY invoice_date DESC, id DESC`,
+        [customerId, user.repId]
+      );
+      return res.json({ rows });
+    }),
+  );
+
 module.exports = router;

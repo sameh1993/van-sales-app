@@ -11,12 +11,14 @@ const { safeMessage } = require('../middleware/asyncHandler');
 
 async function index(req, res) {
   const allowedRepIds = authorizationModel.allowedRepIds(req.authorization, 'issue_voucher.view');
-  const rows = await IssueVoucherModel.list(null, allowedRepIds);
+  const status = req.query.status || null;
+  const rows = await IssueVoucherModel.list(null, allowedRepIds, status);
   res.render('issue_vouchers/list', {
     pageTitle: 'أذون الصرف',
     active: 'issue_vouchers',
     rows,
     canCreate: res.locals.can('issue_voucher.create'),
+    currentStatus: status,
   });
 }
 

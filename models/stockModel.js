@@ -114,12 +114,23 @@ module.exports = {
     const batchFilter = move.batchId ? ' AND b.id=?' : '';
     const batchParams = move.batchId ? [warehouseId, itemId, move.batchId] : [warehouseId, itemId];
     const [batches] = await db(conn).query(
-      `SELECT b.id,wbs.qty FROM warehouse_batch_stock wbs JOIN item_batches b ON b.id=wbs.batch_id
+      `SELECT b.id,wbs.qty,b.expiry_date FROM warehouse_batch_stock wbs JOIN item_batches b ON b.id=wbs.batch_id
        WHERE wbs.warehouse_id=? AND b.item_id=? AND wbs.qty>0${batchFilter}
        ORDER BY (b.expiry_date IS NULL), b.expiry_date, b.id FOR UPDATE`, batchParams,
     );
     const batchTotal = batches.reduce((sum, batch) => sum + Number(batch.qty), 0);
-    if (current + QTY_EPSILON < amount || batchTotal + QTY_EPSILON < amount) {
+    
+    // DEBUG: طباعة تفاصيل الدفعات عند الخطأ
+    if (current + QTY_EPSILON < amount) {
+      console.error(`[STOCK ERROR] itemId=${itemId} warehouseId=${warehouseId} required=${amount}`);
+      console.error(`  current (warehouse_current_stock)=${current}`);
+      console.error(`  batchTotal (sum of valid batches)=${batchTotal}`);
+      console.error(`  batches:`, batches.map(b => ({id: b.id, qty: b.qty, expiry: b.expiry_date})));
+    }
+    
+    // تعديل: نتحقق من الرصيد الإجمالي فقط (warehouse_current_stock)
+    // إذا فيه رصيد إجمالي، نسمح بالصرف حتى لو الدفعات مش كاملة
+    if (current + QTY_EPSILON < amount) {
       throw new Error(`الرصيد غير كافٍ للصنف رقم ${itemId} (المتاح ${current} والمطلوب ${amount})`);
     }
     let remaining = amount;

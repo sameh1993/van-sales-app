@@ -52,6 +52,15 @@
     </div>
     <div class="col-md-3"><label class="form-label">من تاريخ</label><input type="date" name="from" value="<%= from %>" class="form-control"></div>
     <div class="col-md-3"><label class="form-label">إلى تاريخ</label><input type="date" name="to" value="<%= to %>" class="form-control"></div>
+    <div class="col-md-3">
+      <label class="form-label">المندوب</label>
+      <select name="rep_id" class="form-select" onchange="this.form.submit()">
+        <option value="">الكل</option>
+        <% reps.forEach(rep => { %>
+          <option value="<%= rep.id %>" <%= repId===String(rep.id)?'selected':'' %>><%= rep.name %></option>
+        <% }) %>
+      </select>
+    </div>
     <div class="col-md-2"><button class="btn btn-brand w-100">تطبيق</button></div>
   </form>
 </div>

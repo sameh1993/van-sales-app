@@ -73,6 +73,22 @@
         </div>
       </div>
     </div>
+
+    <% if (res.locals.can('lost_sales.view')) { %>
+    <div class="col-md-4">
+      <a href="/reports/lost-sales" class="text-decoration-none">
+        <div class="card-x h-100" style="cursor:pointer;">
+          <div class="d-flex align-items-center gap-2">
+            <i class="fa-solid fa-triangle-exclamation fs-4 text-danger"></i>
+            <div>
+              <div class="fw-bold">فاقد البيع</div>
+              <div class="text-muted small">فORKاست معتمد مقابل مصروف فعلي (Lost Sales)</div>
+            </div>
+          </div>
+        </div>
+      </a>
+    </div>
+    <% } %>
   </div>
 </div>
 <%- include('../layout/footer') %>

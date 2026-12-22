@@ -477,6 +477,7 @@ CREATE TABLE IF NOT EXISTS forecast_items (
     proposed_qty    DECIMAL(12,2) NOT NULL COMMENT 'اللي اقترحه المندوب',
     carried_qty     DECIMAL(12,2) NOT NULL DEFAULT 0 COMMENT 'فرق فوركاست سابق مترحّل',
     approved_qty    DECIMAL(12,2) NULL COMMENT 'اللي عدله/اعتمده المدير (إجمالي شامل المرحّل)',
+    issued_qty      DECIMAL(12,2) NOT NULL DEFAULT 0 COMMENT 'الكمية المنصرفة فعلياً عند تأكيد إذن الصرف',
     FOREIGN KEY (forecast_id) REFERENCES forecasts(id) ON DELETE CASCADE,
     FOREIGN KEY (item_id) REFERENCES items(id)
 ) ENGINE=InnoDB;

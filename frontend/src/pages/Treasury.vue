@@ -76,6 +76,16 @@
                 <span class="num">{{ dateLabel(tx.transaction_date) }}</span>
                 <template v-if="tx.description"> · {{ tx.description }}</template>
               </q-item-label>
+              <!-- إظهار رقم الفاتورة والمديونية عند التحصيل -->
+              <q-item-label v-if="tx.transaction_type === 'collection' && tx.invoice_no" caption class="text-primary text-weight-bold">
+                فاتورة: {{ tx.invoice_no }}
+              </q-item-label>
+              <q-item-label v-if="tx.transaction_type === 'collection' && tx.customer_name" caption>
+                العميل: {{ tx.customer_name }}
+              </q-item-label>
+              <q-item-label v-if="tx.transaction_type === 'collection' && tx.customer_balance" caption class="text-grey-7">
+                مديونية العميل: {{ money(tx.customer_balance) }} ج.م
+              </q-item-label>
             </q-item-section>
             <q-item-section side>
               <div class="text-weight-bold num"

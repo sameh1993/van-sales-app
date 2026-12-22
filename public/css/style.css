@@ -180,3 +180,12 @@ h1,h2,h3,h4,.font-display{ font-family:'Cairo',sans-serif; }
   .sidebar.open{ right:0; }
   .app-shell{ display:block; }
 }
+
+/* عدادات الحالات المعلّقة على روابط الشريط الجانبي */
+.badge-link .badge{
+  font-size:11px;
+  font-weight:800;
+  padding:4px 8px;
+  background:var(--amber-dark)!important;
+  color:#fff!important;
+}

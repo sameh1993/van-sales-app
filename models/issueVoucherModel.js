@@ -12,13 +12,29 @@ const LIST_SQL = `SELECT iv.*, u.name as rep_name, w.name as warehouse_name, tw.
   JOIN warehouses w ON w.id=iv.warehouse_id
   LEFT JOIN warehouses tw ON tw.id=iv.to_warehouse_id`;
 
-async function list(conn, allowedRepIds = null) {
+async function list(conn, allowedRepIds = null, status = null) {
+  let sql = LIST_SQL;
+  const params = [];
+  const conditions = [];
+
   if (Array.isArray(allowedRepIds)) {
     if (!allowedRepIds.length) return [];
-    const [rows] = await db(conn).query(`${LIST_SQL} WHERE iv.rep_id IN (?) ORDER BY iv.id DESC`, [allowedRepIds]);
-    return rows;
+    conditions.push('iv.rep_id IN (?)');
+    params.push(allowedRepIds);
   }
-  const [rows] = await db(conn).query(`${LIST_SQL} ORDER BY iv.id DESC`);
+
+  if (status) {
+    conditions.push('iv.status = ?');
+    params.push(status);
+  }
+
+  if (conditions.length) {
+    sql += ' WHERE ' + conditions.join(' AND ');
+  }
+
+  sql += ' ORDER BY iv.id DESC';
+
+  const [rows] = await db(conn).query(sql, params);
   return rows;
 }
 
@@ -123,6 +139,16 @@ async function confirmVoucher(id, { userId }, conn) {
       warehouseId: toWarehouseId, itemId: it.item_id, direction: 'in', qty: it.qty,
       type: 'issue_in', refTable: 'issue_vouchers', refId: voucher.id
     }, conn);
+
+    // تسجيل الكمية المنصرفة فعلياً في جدول الفORKاست إذا كان الإذن مرتبطاً بفORKاست
+    if (voucher.forecast_id) {
+      await db(conn).query(
+        `UPDATE forecast_items
+         SET issued_qty = issued_qty + ?
+         WHERE forecast_id=? AND item_id=?`,
+        [Number(it.qty), voucher.forecast_id, it.item_id]
+      );
+    }
   }
 
   await db(conn).query(
@@ -291,6 +317,17 @@ async function updateDraft({ voucherId, itemIds, qtys }) {
   }
 }
 
+/** الحصول على الكميات المصروفة من إذن صرف معين (للفوركاست) */
+async function getDispatchedQuantities(issueVoucherId, conn) {
+  const [rows] = await db(conn).query(
+    `SELECT item_id, qty FROM issue_voucher_items WHERE issue_voucher_id=?`,
+    [issueVoucherId]
+  );
+  const map = {};
+  rows.forEach((r) => { map[r.item_id] = Number(r.qty); });
+  return map;
+}
+
 module.exports = {
   list,
   findDetail,
@@ -307,4 +344,5 @@ module.exports = {
   formMeta,
   createDraft,
   updateDraft,
+  getDispatchedQuantities,
 };

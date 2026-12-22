@@ -23,7 +23,7 @@
 
     <% if (can('forecast.view') || can('forecast.propose')) { %>
     <div class="section-label">الفوركاست</div>
-    <a href="/forecasts" class="<%= active==='forecasts'?'active':'' %>"><i class="fa-solid fa-chart-line"></i> الفوركاست</a>
+    <a href="/forecasts" class="<%= active==='forecasts'?'active':'' %><% if (typeof proposedForecastsCount !== 'undefined' && proposedForecastsCount > 0) { %> badge-link<% } %>"><i class="fa-solid fa-chart-line"></i> الفوركاست<% if (typeof proposedForecastsCount !== 'undefined' && proposedForecastsCount > 0) { %><span class="badge bg-warning text-dark ms-1"><%= proposedForecastsCount %></span><% } %></a>
     <% } %>
 
     <% if (can('urgent_visit.assign')) { %>
@@ -42,7 +42,7 @@
     <% } %>
 
     <% if (can('issue_voucher.view')) { %>
-    <a href="/issue-vouchers" class="<%= active==='issue_vouchers'?'active':'' %>"><i class="fa-solid fa-dolly"></i> أذون الصرف</a>
+    <a href="/issue-vouchers" class="<%= active==='issue_vouchers'?'active':'' %><% if (typeof pendingIssueVouchersCount !== 'undefined' && pendingIssueVouchersCount > 0) { %> badge-link<% } %>"><i class="fa-solid fa-dolly"></i> أذون الصرف<% if (typeof pendingIssueVouchersCount !== 'undefined' && pendingIssueVouchersCount > 0) { %><span class="badge bg-warning text-dark ms-1"><%= pendingIssueVouchersCount %></span><% } %></a>
     <% } %>
 
     <% if (can('invoice.create')) { %>
@@ -52,10 +52,10 @@
     <!-- <a href="/invoices" class="<%= active==='invoices'?'active':'' %>"><i class="fa-solid fa-file-invoice"></i> فاتورة بيع</a> -->
     <a href="/invoice-returns" class="<%= active==='invoice_returns'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> مرتجعات العملاء</a>
     <a href="/settlements" class="<%= active==='settlements'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> التسوية اليومية</a>
-    <a href="/cash-remittances" class="<%= active==='cash_remittances'?'active':'' %>"><i class="fa-solid fa-sack-dollar"></i>
+    <a href="/cash-remittances" class="<%= active==='cash_remittances'?'active':'' %><% if (typeof pendingCashRemittancesCount !== 'undefined' && pendingCashRemittancesCount > 0) { %> badge-link<% } %>"><i class="fa-solid fa-sack-dollar"></i> التوريدات النقدية<% if (typeof pendingCashRemittancesCount !== 'undefined' && pendingCashRemittancesCount > 0) { %><span class="badge bg-warning text-dark ms-1"><%= pendingCashRemittancesCount %></span><% } %></a>
     <% if (can("supplier_payment.view")) { %>
-    <a href="/supplier-payments" class="<%= active==='supplier_payments'?'active':'' %>"><i class="fa-solid fa-money-bill-wave"></i> طلبات سداد الموردين</a>
-    <% } %> توريد نقدية</a>
+    <a href="/supplier-payments" class="<%= active==='supplier_payments'?'active':'' %><% if (typeof pendingSupplierPaymentsCount !== 'undefined' && pendingSupplierPaymentsCount > 0) { %> badge-link<% } %>"><i class="fa-solid fa-money-bill-wave"></i> طلبات سداد الموردين<% if (typeof pendingSupplierPaymentsCount !== 'undefined' && pendingSupplierPaymentsCount > 0) { %><span class="badge bg-warning text-dark ms-1"><%= pendingSupplierPaymentsCount %></span><% } %></a>
+    <% } %>
     <a href="/treasuries" class="<%= active==='treasuries'?'active':'' %>"><i class="fa-solid fa-vault"></i> خزنتي</a>
     <% if (can('opening_balance.manage')) { %>
     <a href="/opening-balances" class="<%= active==='opening_balances'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> الأرصدة الافتتاحية</a>
@@ -69,12 +69,12 @@
 
     <% if (can('receipt_voucher.view') || can('return_voucher.view')) { %>
     <div class="section-label">المخزن</div>
-    <a href="/issue-vouchers" class="<%= active==='issue_vouchers'?'active':'' %>"><i class="fa-solid fa-dolly"></i> أذون الصرف</a>
+    <a href="/issue-vouchers" class="<%= active==='issue_vouchers'?'active':'' %><% if (typeof pendingIssueVouchersCount !== 'undefined' && pendingIssueVouchersCount > 0) { %> badge-link<% } %>"><i class="fa-solid fa-dolly"></i> أذون الصرف<% if (typeof pendingIssueVouchersCount !== 'undefined' && pendingIssueVouchersCount > 0) { %><span class="badge bg-warning text-dark ms-1"><%= pendingIssueVouchersCount %></span><% } %></a>
     <a href="/issue-vouchers/in-transit" class="<%= active==='issue_vouchers'?'active':'' %>"><i class="fa-solid fa-truck-fast"></i> أذون صرف معلقة</a>
     <a href="/receipt-vouchers" class="<%= active==='receipt_vouchers'?'active':'' %>"><i class="fa-solid fa-truck-ramp-box"></i> أذون الإضافة</a>
     <a href="/return-vouchers" class="<%= active==='return_vouchers'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> المرتجعات</a>
     <a href="/transfers" class="<%= active==='transfers'?'active':'' %>"><i class="fa-solid fa-right-left"></i> تحويلات المخازن</a>
-    <a href="/rep-transfers" class="<%= active==='rep_transfers'?'active':'' %>"><i class="fa-solid fa-users-arrows-right-left"></i> تحويلات المناديب</a>
+    <a href="/rep-transfers" class="<%= active==='rep_transfers'?'active':'' %><% if (typeof pendingRepTransfersCount !== 'undefined' && pendingRepTransfersCount > 0) { %> badge-link<% } %>"><i class="fa-solid fa-users-arrows-right-left"></i> تحويلات المناديب<% if (typeof pendingRepTransfersCount !== 'undefined' && pendingRepTransfersCount > 0) { %><span class="badge bg-warning text-dark ms-1"><%= pendingRepTransfersCount %></span><% } %></a>
     <a href="/settlements" class="<%= active==='settlements'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> تسويات المناديب</a>
     <% } %>
 
