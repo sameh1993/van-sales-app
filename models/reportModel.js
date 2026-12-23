@@ -154,42 +154,45 @@ async function repFieldDashboard(repId, conn) {
 
 /** ┘à╪»┘è┘ê┘å┘è╪⌐ ╪╣┘à┘ä╪º╪í ╪º┘ä┘à┘å╪»┘ê╪¿ ┘à┘å ╪»┘ü╪¬╪▒ ╪º┘ä╪ú╪│╪¬╪º╪░ ╪º┘ä┘ü╪▒╪╣┘è╪î ┘ä╪º ┘à┘å customers.balance. */
 /** ╪º┘ä┘à╪»┘è┘ê┘å┘è╪⌐ ╪º┘ä┘à┘ü╪╡┘æ┘ä╪⌐ ╪¿╪º┘ä┘à┘å╪»┘ê╪¿ = ┘ü┘ê╪º╪¬┘è╪▒┘ç ┘ç┘ê ┘ü┘é╪╖ (1.12.4 / 1.12.9). */
-async function repCustomerDebts(repId, { page = 1, pageSize = 50, search = '' } = {}, conn) {
+async function repCustomerDebts(repIdOrIds, { page = 1, pageSize = 50, search = '' } = {}, conn) {
   const currentPage = Math.max(1, Number.parseInt(page, 10) || 1);
   const limit = Math.min(100, Math.max(1, Number.parseInt(pageSize, 10) || 50));
   const offset = (currentPage - 1) * limit;
   const needle = String(search || '').trim();
   const searchSql = needle ? ' AND c.name LIKE ?' : '';
-  const params = needle ? [repId, `%${needle}%`, limit, offset] : [repId, limit, offset];
+  const repIds = Array.isArray(repIdOrIds)
+    ? repIdOrIds
+    : (repIdOrIds === null || repIdOrIds === undefined ? null : [repIdOrIds]);
+  if (Array.isArray(repIds) && !repIds.length) {
+    return { rows: [], total: 0, totalBalance: '0.0000', page: currentPage, pageSize: limit };
+  }
+  const scope = repFilter('inv.rep_id', repIds);
+  const baseParams = [...scope.params, ...(needle ? [`%${needle}%`] : [])];
 
   const [rows] = await db(conn).query(
     `SELECT c.id, c.name, c.phone,
             COALESCE(SUM(inv.remaining_amount), 0) AS balance
        FROM invoices inv
        JOIN customers c ON c.id = inv.customer_id
-       JOIN routes r ON r.id = c.route_id
       WHERE inv.status = 'active'
-        AND inv.payment_type = 'credit'
-        AND r.rep_id = ?
+        AND inv.payment_type = 'credit'${scope.sql}
         AND inv.remaining_amount > 0${searchSql}
       GROUP BY c.id, c.name, c.phone
       ORDER BY balance DESC, c.name
       LIMIT ? OFFSET ?`,
-    params
+    [...baseParams, limit, offset]
   );
   const [[aggregate]] = await db(conn).query(
     `SELECT COUNT(*) AS total, COALESCE(SUM(balance), 0) AS total_balance FROM (
        SELECT c.id, COALESCE(SUM(inv.remaining_amount), 0) AS balance
          FROM invoices inv
          JOIN customers c ON c.id = inv.customer_id
-         JOIN routes r ON r.id = c.route_id
         WHERE inv.status = 'active'
-          AND inv.payment_type = 'credit'
-          AND r.rep_id = ?
+          AND inv.payment_type = 'credit'${scope.sql}
           AND inv.remaining_amount > 0${searchSql}
         GROUP BY c.id
      ) debtors`,
-    needle ? [repId, `%${needle}%`] : [repId]
+    baseParams
   );
   return {
     rows,
@@ -293,9 +296,16 @@ async function salesByCustomer(from, to, conn, opts = {}) {
 }
 
 async function customerBalances(conn, opts = {}) {
-  const scope = repFilter('c.default_rep_id', opts.repIds);
+  const scope = repFilter('inv.rep_id', opts.repIds);
   const [rows] = await db(conn).query(
-    `SELECT name, phone, balance FROM customers c WHERE balance > 0${scope.sql} ORDER BY balance DESC`,
+    `SELECT c.name, c.phone, COALESCE(SUM(inv.remaining_amount), 0) AS balance
+       FROM invoices inv
+       JOIN customers c ON c.id = inv.customer_id
+      WHERE inv.status = 'active'
+        AND inv.payment_type = 'credit'
+        AND inv.remaining_amount > 0${scope.sql}
+      GROUP BY c.id, c.name, c.phone
+      ORDER BY balance DESC, c.name`,
     scope.params
   );
   return rows;
@@ -683,7 +693,7 @@ async function arAging(opts, conn) {
            i.grand_total, i.paid_amount, i.remaining_amount, i.invoice_date
     FROM invoices i
     LEFT JOIN customers c ON c.id = i.customer_id
-    WHERE i.status = 'active' AND i.remaining_amount > 0
+    WHERE i.status = 'active' AND i.payment_type = 'credit' AND i.remaining_amount > 0
       AND i.invoice_date <= ?
     ORDER BY i.invoice_date DESC`, [date]);
   return rows.map(r => {

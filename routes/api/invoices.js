@@ -180,7 +180,7 @@ router.post(
         userId: user.id,
         customerId: req.body.customer_id,
         visitId: req.body.visit_id || null,
-        paymentType: req.body.payment_type,
+        paymentType: req.body.payment_type || 'credit',
         itemIds: items.map((i) => i.item_id),
         qtys: items.map((i) => i.qty),
         clientUuid: req.body.client_uuid,
@@ -191,7 +191,7 @@ router.post(
         invoice: {
           id: Number(created.invoiceId),
           invoice_no: created.invoiceNo,
-          payment_type: req.body.payment_type,
+          payment_type: req.body.payment_type || 'credit',
           subtotal: created.totals.subtotal,
           discount_total: created.totals.discount_total,
           tax_total: created.totals.tax_total,
@@ -247,7 +247,7 @@ router.put(
         userId: user.id,
         customerId: req.body.customer_id,
         visitId: req.body.visit_id || null,
-        paymentType: req.body.payment_type,
+        paymentType: req.body.payment_type || 'credit',
         itemIds: items.map((i) => i.item_id),
         qtys: items.map((i) => i.qty),
       });
@@ -255,7 +255,7 @@ router.put(
         invoice: {
           id: Number(updated.invoiceId),
           invoice_no: updated.invoiceNo,
-          payment_type: req.body.payment_type,
+          payment_type: req.body.payment_type || 'credit',
           subtotal: updated.totals.subtotal,
           discount_total: updated.totals.discount_total,
           tax_total: updated.totals.tax_total,

@@ -31,13 +31,24 @@ async function findLocationById(id, conn) {
 /** عملاء نشطين لشاشة الفاتورة */
 async function findActiveForSale(repId, conn) {
   const params = [];
+  const balanceRepSql = repId ? ' AND inv.rep_id = ?' : '';
+  if (repId) params.push(repId);
   let scope = '';
   if (repId) {
     scope = ' AND (c.default_rep_id = ? OR r.rep_id = ?)';
     params.push(repId, repId);
   }
   const [rows] = await db(conn).query(
-    `SELECT c.id, c.name, c.price_list_id, c.credit_limit, c.balance, c.default_rep_id, c.route_id
+    `SELECT c.id, c.name, c.price_list_id, c.credit_limit,
+            COALESCE((
+              SELECT SUM(inv.remaining_amount)
+              FROM invoices inv
+              WHERE inv.customer_id = c.id
+                AND inv.status = 'active'
+                AND inv.payment_type = 'credit'
+                AND inv.remaining_amount > 0${balanceRepSql}
+            ), 0) AS balance,
+            c.default_rep_id, c.route_id
      FROM customers c LEFT JOIN routes r ON r.id=c.route_id
      WHERE c.is_active=1${scope} ORDER BY c.name`, params
   );

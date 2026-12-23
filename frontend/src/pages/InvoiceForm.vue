@@ -84,8 +84,8 @@
                 color="grey-2"
                 text-color="dark"
                 :options="[
+                  { label: 'آجل (افتراضي)', value: 'credit', icon: 'receipt' },
                   { label: 'كاش', value: 'cash', icon: 'payments' },
-                  { label: 'آجل', value: 'credit', icon: 'receipt' },
                 ]"
                 @update:model-value="schedulePreview"
               />
@@ -369,7 +369,7 @@ let previewSeq = 0;
 
 const state = reactive({
   customer_id: null,
-  payment_type: 'cash',
+  payment_type: 'credit',
   visit_id: null,
 });
 
@@ -657,7 +657,7 @@ onMounted(async () => {
       }
       state.visit_id = Number(inv.visit_id);
       state.customer_id = Number(inv.customer_id);
-      state.payment_type = inv.payment_type;
+      state.payment_type = inv.payment_type || 'credit';
       for (const item of inv.items || []) {
         qty[item.item_id] = Number(item.qty);
       }

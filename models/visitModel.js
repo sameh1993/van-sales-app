@@ -692,10 +692,17 @@ module.exports = {
       ).then(([rows]) => rows),
     ]);
     const [openInvoices] = await db(null).query(
-      `SELECT id, invoice_no, remaining_amount, status FROM invoices
-       WHERE customer_id=? AND rep_id=? AND payment_type='credit'
-         AND (status='active' OR (status='draft' AND visit_id=?)) AND remaining_amount>0
-       ORDER BY invoice_date,id`,
+      `SELECT inv.id, inv.invoice_no, inv.invoice_date, inv.grand_total, inv.returned_amount, inv.status,
+              COALESCE((SELECT SUM(ir.grand_total) FROM invoice_returns ir WHERE ir.invoice_id = inv.id AND ir.status = 'draft'), 0) AS draft_returned,
+              GREATEST(0, inv.remaining_amount
+                - COALESCE((SELECT SUM(ir.grand_total) FROM invoice_returns ir WHERE ir.invoice_id = inv.id AND ir.status = 'draft'), 0)
+                - COALESCE((SELECT SUM(ra.amount) FROM receipt_allocations ra JOIN customer_receipts cr ON cr.id = ra.receipt_id WHERE ra.invoice_id = inv.id AND cr.status = 'draft'), 0)
+              ) AS remaining_amount
+       FROM invoices inv
+       WHERE inv.customer_id=? AND inv.rep_id=? AND inv.payment_type='credit'
+         AND (inv.status='active' OR (inv.status='draft' AND inv.visit_id=?))
+       HAVING remaining_amount > 0
+       ORDER BY inv.invoice_date, inv.id`,
       [visit.customer_id, visit.rep_id, id]
     );
     const [returnableLines] = await db(null).query(

@@ -290,7 +290,8 @@ async function preview({ repId, customerId, visitId, paymentType, itemIds, qtys,
   }
 }
 
-async function create({ repId, userId, customerId, visitId, paymentType, itemIds, qtys, clientUuid, categoryIds }) {
+async function create({ repId, userId, customerId, visitId, paymentType = 'credit', itemIds, qtys, clientUuid, categoryIds }) {
+  const resolvedPaymentType = paymentType === 'cash' ? 'cash' : 'credit';
   if (clientUuid && !UUID_RE.test(String(clientUuid))) throw new Error('معرّف طلب الفاتورة غير صالح');
   const conn = await pool.getConnection();
   try {
@@ -318,7 +319,7 @@ async function create({ repId, userId, customerId, visitId, paymentType, itemIds
       repId,
       customerId,
       visitId,
-      paymentType,
+      paymentType: resolvedPaymentType,
       itemIds,
       qtys,
       lock: true,
@@ -351,7 +352,7 @@ async function create({ repId, userId, customerId, visitId, paymentType, itemIds
       }
     }
 
-    if (paymentType === 'credit') {
+    if (resolvedPaymentType === 'credit') {
       const [[creditState]] = await db(conn).query(
         'SELECT balance,credit_limit FROM customers WHERE id=? FOR UPDATE', [customerId]
       );
@@ -376,8 +377,8 @@ async function create({ repId, userId, customerId, visitId, paymentType, itemIds
         customerId,
         visitId: resolvedVisitId,
         warehouseId: rep.warehouse_id,
-        treasuryId: paymentType === 'cash' ? rep.treasury_id : null,
-        paymentType,
+        treasuryId: resolvedPaymentType === 'cash' ? rep.treasury_id : null,
+        paymentType: resolvedPaymentType,
         subtotal,
         promotionId: promo ? promo.id : null,
         discountTotal,
@@ -801,7 +802,8 @@ async function findDraftForEdit({ id, repId }) {
 }
 
 /** تعديل فاتورة مسودة بالكامل داخل زيارة مفتوحة مع إعادة تسعيرها وحساب عروضها وضريبتها على السيرفر. */
-async function updateDraft({ id, repId, userId, customerId, visitId, paymentType, itemIds, qtys }) {
+async function updateDraft({ id, repId, userId, customerId, visitId, paymentType = 'credit', itemIds, qtys }) {
+  const resolvedPaymentType = paymentType === 'cash' ? 'cash' : 'credit';
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -893,7 +895,7 @@ async function updateDraft({ id, repId, userId, customerId, visitId, paymentType
       discountTotal, allocation, subtotal, taxTotal, grandTotal, required, itemMap,
     } = prep;
 
-    if (paymentType === 'credit') {
+    if (resolvedPaymentType === 'credit') {
       const [[creditState]] = await db(conn).query(
         'SELECT balance, credit_limit FROM customers WHERE id = ? FOR UPDATE',
         [lockedCustomerId]
@@ -920,14 +922,14 @@ async function updateDraft({ id, repId, userId, customerId, visitId, paymentType
            paid_amount = ?, remaining_amount = ?, payment_status = ?
        WHERE id = ?`,
       [
-        paymentType === 'cash' ? rep.treasury_id : null,
-        paymentType,
+        resolvedPaymentType === 'cash' ? rep.treasury_id : null,
+        resolvedPaymentType,
         subtotal,
         promo ? promo.id : null,
         discountTotal,
         taxTotal,
         grandTotal,
-        wasActive ? (paymentType === 'cash' ? grandTotal : '0.0000') : '0.0000',
+        wasActive ? (resolvedPaymentType === 'cash' ? grandTotal : '0.0000') : '0.0000',
         wasActive ? (paymentType === 'cash' ? '0.0000' : grandTotal) : grandTotal,
         wasActive ? (paymentType === 'cash' ? 'paid' : 'unpaid') : 'unpaid',
         id,

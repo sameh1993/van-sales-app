@@ -31,11 +31,10 @@ async function fieldHome(req, res, next) {
 }
 
 async function fieldCustomerDebts(req, res, next) {
-  /** @desc مديونية عملاء المندوب من الأستاذ المساعد @route GET /api/customer-debts @access private (rep) */
-  const repId = ownRepId(req, 'customer_debt.view');
-  if (!repId) return res.status(403).json({ error: 'هذه الواجهة للمندوب فقط', code: 'FORBIDDEN' });
+  /** @desc مديونية عملاء المندوب من الأستاذ المساعد @route GET /api/customer-debts @access private */
+  const allowedRepIds = authorizationModel.allowedRepIds(req.authorization, 'customer_debt.view');
   try {
-    const debts = await report.repCustomerDebts(repId, {
+    const debts = await report.repCustomerDebts(allowedRepIds, {
       page: req.query.page,
       pageSize: req.query.pageSize,
       search: req.query.search,

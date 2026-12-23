@@ -1,0 +1,10 @@
+{
+	"appId": "com.vansales.app",
+	"appName": "Van Sales",
+	"webDir": "public/app",
+	"bundledWebRuntime": false,
+	"android": {
+		"allowMixedContent": true,
+		"backgroundColor": "#0f5257"
+	}
+}

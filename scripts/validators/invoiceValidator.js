@@ -33,9 +33,7 @@ exports.createApiInvoice = [
     .toInt(),
 
   body('payment_type')
-    .exists({ values: 'falsy' })
-    .withMessage('نوع الدفع مطلوب')
-    .bail()
+    .optional({ nullable: true, checkFalsy: true })
     .isIn(['cash', 'credit'])
     .withMessage('نوع الدفع غير صحيح'),
 
@@ -88,9 +86,7 @@ exports.createSsrInvoice = [
     .toInt(),
 
   body('payment_type')
-    .exists({ values: 'falsy' })
-    .withMessage('نوع الدفع غير صحيح')
-    .bail()
+    .optional({ nullable: true, checkFalsy: true })
     .isIn(['cash', 'credit'])
     .withMessage('نوع الدفع غير صحيح'),
 

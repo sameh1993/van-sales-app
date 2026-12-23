@@ -10,12 +10,20 @@ const dayCloseModel = require('./dayCloseModel');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 async function openInvoices(customerId, repId, visitId, conn) {
-  const draftScope = visitId ? " OR (status='draft' AND visit_id=?)" : '';
+  const draftScope = visitId ? " OR (inv.status='draft' AND inv.visit_id=?)" : '';
   const params = visitId ? [customerId, repId, Number(visitId)] : [customerId, repId];
   const [rows] = await db(conn).query(
-    `SELECT id,invoice_no,grand_total,paid_amount,returned_amount,remaining_amount,payment_status,invoice_date
-     FROM invoices WHERE customer_id=? AND rep_id=? AND payment_type='credit'
-       AND (status='active'${draftScope}) AND remaining_amount>0 ORDER BY invoice_date,id LIMIT 200`, params);
+    `SELECT inv.id, inv.invoice_no, inv.grand_total, inv.paid_amount, inv.returned_amount,
+            GREATEST(0, inv.remaining_amount
+              - COALESCE((SELECT SUM(ir.grand_total) FROM invoice_returns ir WHERE ir.invoice_id = inv.id AND ir.status = 'draft'), 0)
+              - COALESCE((SELECT SUM(ra.amount) FROM receipt_allocations ra JOIN customer_receipts cr ON cr.id = ra.receipt_id WHERE ra.invoice_id = inv.id AND cr.status = 'draft'), 0)
+            ) AS remaining_amount,
+            inv.payment_status, inv.invoice_date
+     FROM invoices inv
+     WHERE inv.customer_id=? AND inv.rep_id=? AND inv.payment_type='credit'
+       AND (inv.status='active'${draftScope})
+     HAVING remaining_amount > 0
+     ORDER BY inv.invoice_date, inv.id LIMIT 200`, params);
   return rows;
 }
 
@@ -84,7 +92,11 @@ async function create({ repId, userId, customerId, visitId, amount, allocations,
          FROM receipt_allocations ra JOIN customer_receipts cr ON cr.id=ra.receipt_id
          WHERE ra.invoice_id=? AND cr.status='draft'`, [line.invoiceId]
       );
-      const available = money.sub(invoice.remaining_amount, pending.amount);
+      const [[pendingReturns]] = await db(conn).query(
+        `SELECT COALESCE(SUM(grand_total),0) AS amount
+         FROM invoice_returns WHERE invoice_id=? AND status='draft'`, [line.invoiceId]
+      );
+      const available = money.sub(money.sub(invoice.remaining_amount, pending.amount), pendingReturns.amount);
       if (!money.gt(line.amount, 0) || money.gt(line.amount, available)) throw new Error('قيمة توزيع التحصيل أكبر من المتبقي المتاح');
       allocated = money.add(allocated, line.amount);
     }
@@ -418,7 +430,12 @@ async function updateInVisit({ visitId, collectionId, repId, userId, amount, all
          WHERE ra.invoice_id = ? AND cr.status = 'draft' AND cr.id <> ?`,
         [line.invoiceId, collectionId]
       );
-      const available = money.sub(invoice.remaining_amount, pending.amount);
+      const [[pendingReturns]] = await db(conn).query(
+        `SELECT COALESCE(SUM(grand_total), 0) AS amount
+         FROM invoice_returns WHERE invoice_id = ? AND status = 'draft'`,
+        [line.invoiceId]
+      );
+      const available = money.sub(money.sub(invoice.remaining_amount, pending.amount), pendingReturns.amount);
       if (!money.gt(line.amount, 0) || money.gt(line.amount, available)) throw new Error('قيمة توزيع التحصيل أكبر من المتبقي المتاح');
       allocated = money.add(allocated, line.amount);
     }
