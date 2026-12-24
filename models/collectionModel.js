@@ -6,6 +6,7 @@ const customerModel = require('./customerModel');
 const documentSequenceModel = require('./documentSequenceModel');
 const accountingModel = require('./accountingModel');
 const dayCloseModel = require('./dayCloseModel');
+const invoiceModel = require('./invoiceModel');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -13,12 +14,11 @@ async function openInvoices(customerId, repId, visitId, conn) {
   const draftScope = visitId ? " OR (inv.status='draft' AND inv.visit_id=?)" : '';
   const params = visitId ? [customerId, repId, Number(visitId)] : [customerId, repId];
   const [rows] = await db(conn).query(
-    `SELECT inv.id, inv.invoice_no, inv.grand_total, inv.paid_amount, inv.returned_amount,
+    `SELECT inv.id, inv.invoice_no, inv.invoice_date, inv.grand_total,
+            inv.returned_amount, inv.paid_amount, inv.payment_status, inv.status, inv.visit_id,
             GREATEST(0, inv.remaining_amount
-              - COALESCE((SELECT SUM(ir.grand_total) FROM invoice_returns ir WHERE ir.invoice_id = inv.id AND ir.status = 'draft'), 0)
               - COALESCE((SELECT SUM(ra.amount) FROM receipt_allocations ra JOIN customer_receipts cr ON cr.id = ra.receipt_id WHERE ra.invoice_id = inv.id AND cr.status = 'draft'), 0)
-            ) AS remaining_amount,
-            inv.payment_status, inv.invoice_date
+            ) AS remaining_amount
      FROM invoices inv
      WHERE inv.customer_id=? AND inv.rep_id=? AND inv.payment_type='credit'
        AND (inv.status='active'${draftScope})
@@ -92,12 +92,8 @@ async function create({ repId, userId, customerId, visitId, amount, allocations,
          FROM receipt_allocations ra JOIN customer_receipts cr ON cr.id=ra.receipt_id
          WHERE ra.invoice_id=? AND cr.status='draft'`, [line.invoiceId]
       );
-      const [[pendingReturns]] = await db(conn).query(
-        `SELECT COALESCE(SUM(grand_total),0) AS amount
-         FROM invoice_returns WHERE invoice_id=? AND status='draft'`, [line.invoiceId]
-      );
-      const available = money.sub(money.sub(invoice.remaining_amount, pending.amount), pendingReturns.amount);
-      if (!money.gt(line.amount, 0) || money.gt(line.amount, available)) throw new Error('قيمة توزيع التحصيل أكبر من المتبقي المتاح');
+      const available = money.sub(invoice.remaining_amount, pending.amount);
+      if (!money.gt(line.amount, 0) || money.gt(line.amount, available)) throw new Error('المبلغ أكبر من المتبقي على الفاتورة بعد خصم المرتجع');
       allocated = money.add(allocated, line.amount);
     }
     if (!money.isZero(money.sub(amount, allocated))) throw new Error('يجب توزيع كامل مبلغ التحصيل على فواتير محددة');
@@ -146,7 +142,7 @@ async function postDraftsForVisit(conn, visit, userId) {
     let allocated = '0.0000';
     for (const allocation of allocations) {
       const [[invoice]] = await db(conn).query(
-        "SELECT id,customer_id,rep_id,payment_type,remaining_amount,paid_amount FROM invoices WHERE id=? AND status='active' FOR UPDATE",
+        "SELECT id,customer_id,rep_id,visit_id,payment_type,remaining_amount,paid_amount FROM invoices WHERE id=? AND status='active' FOR UPDATE",
         [allocation.invoice_id]
       );
       if (!invoice || Number(invoice.customer_id) !== Number(receipt.customer_id)
@@ -157,12 +153,17 @@ async function postDraftsForVisit(conn, visit, userId) {
         throw new Error(`المتبقي على الفاتورة ${invoice.id} تغير؛ عدّل توزيع التحصيل قبل إقفال الزيارة`);
       }
       const paid = money.add(invoice.paid_amount, allocation.amount);
-      const remaining = money.sub(invoice.remaining_amount, allocation.amount);
-      const status = money.isZero(remaining) ? 'paid' : (money.gt(paid, 0) ? 'partial' : 'unpaid');
       await db(conn).query(
-        'UPDATE invoices SET paid_amount=?,remaining_amount=?,payment_status=? WHERE id=?',
-        [paid, remaining, status, invoice.id]
+        'UPDATE invoices SET paid_amount=? WHERE id=?',
+        [paid, invoice.id]
       );
+      if (invoice.visit_id) {
+        await invoiceModel.recalculateVisitCreditInvoices(conn, {
+          visitId: Number(invoice.visit_id), customerId: invoice.customer_id, repId: invoice.rep_id,
+        });
+      } else {
+        await invoiceModel.recalculateInvoiceBalance(conn, invoice.id);
+      }
       allocated = money.add(allocated, allocation.amount);
     }
     if (!money.isZero(money.sub(receipt.amount, allocated))) throw new Error('إجمالي تخصيص التحصيل لا يساوي مبلغ السند');
@@ -246,7 +247,7 @@ async function collectOfficeDebt({ routeId, userId, items, notes, clientUuid, al
 
     for (const [invoiceId, amount] of amounts.entries()) {
       const [[invoice]] = await db(conn).query(
-        `SELECT id, invoice_no, rep_id, customer_id, payment_type, status, paid_amount, remaining_amount
+        `SELECT id, invoice_no, visit_id, rep_id, customer_id, payment_type, status, paid_amount, remaining_amount
          FROM invoices WHERE id=? FOR UPDATE`,
         [invoiceId]
       );
@@ -265,7 +266,7 @@ async function collectOfficeDebt({ routeId, userId, items, notes, clientUuid, al
       }
       if (!money.gt(invoice.remaining_amount, 0)) throw new Error(`الفاتورة ${invoice.invoice_no} مسددة بالكامل`);
       if (money.gt(amount, invoice.remaining_amount)) {
-        throw new Error(`المبلغ يتجاوز المتبقي على الفاتورة ${invoice.invoice_no}`);
+        throw new Error(`المبلغ أكبر من المتبقي على الفاتورة ${invoice.invoice_no} بعد خصم المرتجع`);
       }
 
       const receiptNo = await documentSequenceModel.nextNumber(conn, 'REC');
@@ -288,11 +289,19 @@ async function collectOfficeDebt({ routeId, userId, items, notes, clientUuid, al
       );
 
       const paid = money.add(invoice.paid_amount, amount);
-      const remaining = money.sub(invoice.remaining_amount, amount);
       await db(conn).query(
-        'UPDATE invoices SET paid_amount=?, remaining_amount=?, payment_status=? WHERE id=?',
-        [paid, remaining, money.isZero(remaining) ? 'paid' : 'partial', invoiceId]
+        'UPDATE invoices SET paid_amount=? WHERE id=?',
+        [paid, invoiceId]
       );
+      if (invoice.visit_id) {
+        await invoiceModel.recalculateVisitCreditInvoices(conn, {
+          visitId: Number(invoice.visit_id),
+          customerId: Number(invoice.customer_id),
+          repId: Number(invoice.rep_id),
+        });
+      } else {
+        await invoiceModel.recalculateInvoiceBalance(conn, invoiceId);
+      }
 
       await treasuryModel.applyTransaction(conn, {
         toTreasuryId: mainTreasury.id,
@@ -366,22 +375,34 @@ async function updateInVisit({ visitId, collectionId, repId, userId, amount, all
         'SELECT invoice_id, amount FROM receipt_allocations WHERE receipt_id = ?',
         [collectionId]
       );
+      const recalcVisits = new Map();
+      const recalcInvoices = [];
       for (const oldAlloc of oldAllocs) {
         const [[inv]] = await db(conn).query(
-          'SELECT id, grand_total, paid_amount, returned_amount FROM invoices WHERE id = ? FOR UPDATE',
+          'SELECT id, visit_id, customer_id, rep_id, grand_total, paid_amount, returned_amount FROM invoices WHERE id = ? FOR UPDATE',
           [oldAlloc.invoice_id]
         );
         if (inv) {
           const paid = money.sub(inv.paid_amount || '0.0000', oldAlloc.amount);
           const safePaid = money.lt(paid, 0) ? '0.0000' : paid;
-          const remaining = money.sub(money.sub(inv.grand_total, safePaid), inv.returned_amount || '0.0000');
-          const safeRem = money.lt(remaining, 0) ? '0.0000' : remaining;
-          const payStatus = money.isZero(safeRem) ? 'paid' : (money.gt(safePaid, 0) ? 'partial' : 'unpaid');
           await db(conn).query(
-            'UPDATE invoices SET paid_amount=?, remaining_amount=?, payment_status=? WHERE id=?',
-            [safePaid, safeRem, payStatus, inv.id]
+            'UPDATE invoices SET paid_amount=? WHERE id=?',
+            [safePaid, inv.id]
           );
+          if (inv.visit_id) {
+            recalcVisits.set(Number(inv.visit_id), {
+              visitId: Number(inv.visit_id), customerId: inv.customer_id, repId: inv.rep_id,
+            });
+          } else {
+            recalcInvoices.push(Number(inv.id));
+          }
         }
+      }
+      for (const params of recalcVisits.values()) {
+        await invoiceModel.recalculateVisitCreditInvoices(conn, params);
+      }
+      for (const id of recalcInvoices) {
+        await invoiceModel.recalculateInvoiceBalance(conn, id);
       }
       if (money.gt(rec.amount, 0)) {
         await customerModel.addBalance(rec.customer_id, rec.amount, conn);
@@ -430,13 +451,8 @@ async function updateInVisit({ visitId, collectionId, repId, userId, amount, all
          WHERE ra.invoice_id = ? AND cr.status = 'draft' AND cr.id <> ?`,
         [line.invoiceId, collectionId]
       );
-      const [[pendingReturns]] = await db(conn).query(
-        `SELECT COALESCE(SUM(grand_total), 0) AS amount
-         FROM invoice_returns WHERE invoice_id = ? AND status = 'draft'`,
-        [line.invoiceId]
-      );
-      const available = money.sub(money.sub(invoice.remaining_amount, pending.amount), pendingReturns.amount);
-      if (!money.gt(line.amount, 0) || money.gt(line.amount, available)) throw new Error('قيمة توزيع التحصيل أكبر من المتبقي المتاح');
+      const available = money.sub(invoice.remaining_amount, pending.amount);
+      if (!money.gt(line.amount, 0) || money.gt(line.amount, available)) throw new Error('المبلغ أكبر من المتبقي على الفاتورة بعد خصم المرتجع');
       allocated = money.add(allocated, line.amount);
     }
     if (!money.isZero(money.sub(amount, allocated))) throw new Error('يجب توزيع كامل مبلغ التحصيل على فواتير محددة');
@@ -454,7 +470,10 @@ async function updateInVisit({ visitId, collectionId, repId, userId, amount, all
     }
 
     if (wasPosted) {
-      await postDraftsForVisit(conn, { id: null, receiptId: Number(collectionId), rep_id: rec.rep_id, customer_id: rec.customer_id }, userId);
+      await postDraftsForVisit(conn, {
+        id: Number(visitId), receiptId: Number(collectionId),
+        rep_id: rec.rep_id, customer_id: rec.customer_id,
+      }, userId);
     }
 
     try {
@@ -470,7 +489,7 @@ async function updateInVisit({ visitId, collectionId, repId, userId, amount, all
     } catch (_e) { /* لا يؤثر على المسار */ }
 
     await conn.commit();
-    return { id: Number(collectionId), receiptNo: rec.receipt_no, amount: money.round(amount, 4), status: rec.status };
+    return { id: Number(collectionId), receiptNo: rec.receipt_no, amount: money.round(amount, 4), status: wasPosted ? 'posted' : 'draft' };
   } catch (err) {
     await conn.rollback();
     throw err;

@@ -14,11 +14,12 @@
 <div class="card-x" dir="rtl">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
     <div>
-      <h5 class="mb-1">تعديل المرتجع على الفاتورة <span class="num"><%= invoice.invoice_no %></span></h5>
+      <h5 class="mb-1">تعديل المرتجع على الفاتورة <span class="num"><%= invoice.invoice_no %> — <%= format.formatDate(invoice.invoice_date) %></span></h5>
       <div class="text-muted small">
         العميل: <strong><%= invoice.customer_name %></strong> ·
         نوع الدفع: <strong><%= invoice.payment_type === 'cash' ? 'كاش (سيتم رده للخزنة)' : 'آجل (سيتم خصمه من رصيد العميل)' %></strong> ·
         الإجمالي: <span class="num"><%= Number(invoice.grand_total).toLocaleString('en-US', {maximumFractionDigits:2}) %></span> ج.م
+        · المتبقي: <span class="num"><%= Number(invoice.remaining_amount || 0).toLocaleString('en-US', {maximumFractionDigits:2}) %></span> ج.م
       </div>
     </div>
     <a href="/invoice-returns/new" class="btn btn-sm btn-outline-secondary">تغيير الفاتورة</a>
@@ -26,8 +27,8 @@
 </div>
 
 <form method="POST" action="/invoice-returns/<%= doc.id %>" id="returnForm" novalidate>
+  <input type="hidden" name="_method" value="PUT">
   <input type="hidden" name="invoice_id" value="<%= invoice.id %>">
-  <input type="hidden" name="visit_id" value="<%= selectedVisitId || '' %>">
 
   <div class="card-x" dir="rtl">
     <h5><i class="fa-solid fa-location-dot ms-1"></i> الزيارة</h5>
@@ -46,38 +47,47 @@
     <div class="table-responsive">
     <table class="table table-x mb-0">
       <thead><tr>
-        <th>الصنف</th><th>كمية الفاتورة</th><th>مرتجع قبل كده</th><th>المتاح</th>
-        <th>صافي سعر الوحدة</th><th style="width:110px;">كمية المرتجع</th>
+        <th>الصنف</th>
+        <th>الكمية المباعة</th>
+        <th>مرتجع سابقًا</th>
+        <th>المتاح للإرجاع</th>
+        <th>سعر الوحدة</th>
+        <th style="width:120px;">كمية المرتجع</th>
+        <th>إجمالي السطر</th>
       </tr></thead>
       <tbody>
         <% items.forEach(it => {
-             const remaining = Number(it.qty) - Number(it.returned_qty);
-             const netPrice = Number(it.qty) > 0 ? Number(it.line_total) / Number(it.qty) : 0;
-             const existingItem = docItems.find(di => Number(di.invoice_item_id) === Number(it.id));
-             const currentQty = existingItem ? Number(existingItem.qty) : 0;
+             const soldQty = Number(it.qty) || 0;
+             const existingItem = (docItems || []).find(di => Number(di.invoice_item_id) === Number(it.id));
+             const currentQty = existingItem ? (Number(existingItem.qty) || 0) : 0;
+             const priorReturned = Math.max(0, (Number(it.returned_qty) || 0) - currentQty);
+             const remaining = Math.max(0, soldQty - priorReturned);
+             const netPrice = soldQty > 0 ? Number(it.line_total) / soldQty : 0;
         %>
         <tr class="<%= remaining <= 0 ? 'text-muted' : '' %>">
           <td>
             <%= it.name %>
             <% if (Number(it.is_bonus) === 1) { %><span class="badge-status badge-converted ms-1">بونص</span><% } %>
           </td>
-          <td class="num"><%= Number(it.qty) %> <small><%= it.sale_unit || it.unit %></small></td>
-          <td class="num"><%= Number(it.returned_qty) %> <small><%= it.sale_unit || it.unit %></small></td>
+          <td class="num"><%= soldQty %> <small><%= it.sale_unit || it.unit %></small></td>
+          <td class="num"><%= priorReturned %> <small><%= it.sale_unit || it.unit %></small></td>
           <td class="num fw-bold"><%= remaining %> <small><%= it.sale_unit || it.unit %></small></td>
           <td class="num"><%= netPrice.toLocaleString('en-US', {maximumFractionDigits:2}) %> / <%= it.sale_unit || it.unit %></td>
           <td>
             <input type="hidden" name="invoice_item_id[]" value="<%= it.id %>">
             <input type="number" name="qty[]" class="form-control form-control-sm num return-qty"
-                   min="0" max="<%= remaining %>" step="1" value="<%= currentQty %>"
-                   data-remaining="<%= remaining %>" data-price="<%= netPrice %>" <%= remaining <= 0 ? 'disabled' : '' %>>
+                   min="0" max="<%= remaining %>" step="0.01" value="<%= currentQty %>"
+                   data-remaining="<%= remaining %>" data-price="<%= netPrice %>" data-name="<%= it.name %>"
+                   <%= remaining <= 0 ? 'disabled' : '' %>>
           </td>
+          <td class="num fw-bold line-total">0</td>
         </tr>
         <% }) %>
       </tbody>
     </table>
     </div>
     <div class="form-text mt-2">
-      الكمية المجانية (بونص) سعرها صفر، فمرتجعها بيرجّع البضاعة للمخزن من غير أي مبلغ.
+      الكمية المجانية (بونص) سعرها صفر، فمرتجعها بيرجّع البضاعة للمخزن من غير أي مبلغ. المرتجع الحالي غير محسوب ضمن «مرتجع سابقًا». الكميات الصفرية لا تُحفظ.
     </div>
   </div>
 
@@ -105,9 +115,17 @@
     rows.forEach((input) => {
       const remaining = Number(input.dataset.remaining) || 0;
       let qty = Number(input.value) || 0;
-      if (qty > remaining) { qty = remaining; input.value = remaining; }
-      if (qty < 0) { qty = 0; input.value = 0; }
-      total += qty * (Number(input.dataset.price) || 0);
+      if (remaining <= 0) {
+        qty = 0;
+      } else {
+        if (qty < 0) qty = 0;
+        if (qty > remaining) qty = remaining;
+      }
+      if (String(qty) !== String(input.value) && input.value !== '') input.value = qty;
+      const lineTotal = qty * (Number(input.dataset.price) || 0);
+      const cell = input.closest('tr')?.querySelector('.line-total');
+      if (cell) cell.textContent = lineTotal.toLocaleString('en-US', { maximumFractionDigits: 2 });
+      total += lineTotal;
     });
     document.getElementById('returnTotal').textContent = total.toLocaleString('en-US', { maximumFractionDigits: 2 });
     return total;
@@ -117,13 +135,31 @@
   recalc();
 
   document.getElementById('returnForm').addEventListener('submit', function (event) {
+    let invalidRow = null;
     let any = false;
     rows.forEach((input) => {
-      if ((Number(input.value) || 0) > 0) any = true;
+      if (input.disabled) return;
+      const remaining = Number(input.dataset.remaining) || 0;
+      const qty = Number(input.value) || 0;
+      if (qty < 0) {
+        invalidRow = { input, message: 'كمية المرتجع يجب ألا تكون سالبة' };
+      } else if (qty > remaining && !invalidRow) {
+        invalidRow = {
+          input,
+          message: `الكمية المرتجعة أكبر من المتاح للصنف "${input.dataset.name}"، المتاح ${remaining}`,
+        };
+      }
+      if (qty > 0) any = true;
     });
+    if (invalidRow) {
+      event.preventDefault();
+      invalidRow.input.focus();
+      alert(invalidRow.message);
+      return;
+    }
     if (!any) {
       event.preventDefault();
-      alert('حدد كمية لسطر واحد على الأقل');
+      alert('يجب إدخال كمية لسطر واحد على الأقل');
     }
   });
 })();

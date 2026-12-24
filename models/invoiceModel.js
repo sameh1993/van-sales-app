@@ -147,14 +147,24 @@ async function insertBonusItem(line, conn) {
 
 /** فواتير المندوب النشطة (اختيار الفاتورة الأصلية عند المرتجع) */
 async function listActiveForRep(repId, conn) {
+  const where = ["inv.status IN ('active','draft')"];
+  const params = [];
+  if (Array.isArray(repId)) {
+    if (!repId.length) return [];
+    where.push('inv.rep_id IN (?)');
+    params.push(repId.map(Number));
+  } else if (repId) {
+    where.push('inv.rep_id = ?');
+    params.push(Number(repId));
+  }
   const [rows] = await db(conn).query(
     `SELECT inv.id, inv.invoice_no, inv.invoice_date, inv.grand_total, inv.payment_type,
-            inv.visit_id, inv.status, c.name AS customer_name
+            inv.returned_amount, inv.remaining_amount, inv.visit_id, inv.status, c.name AS customer_name
      FROM invoices inv
      JOIN customers c ON c.id = inv.customer_id
-     WHERE inv.rep_id = ? AND inv.status IN ('active','draft')
+     WHERE ${where.join(' AND ')}
      ORDER BY inv.id DESC LIMIT 200`,
-    [repId]
+    params
   );
   return rows;
 }
@@ -505,6 +515,9 @@ async function postDraftsForVisit(conn, visit, userId) {
         invoice.payment_type === 'cash' ? '0.0000' : invoice.grand_total,
         invoice.payment_type === 'cash' ? 'paid' : 'unpaid', invoice.id]
     );
+    if (invoice.payment_type === 'credit') {
+      await recalculateInvoiceBalance(conn, invoice.id);
+    }
     invoice.journal_entry_no = journalEntryNo;
   }
   return invoices;
@@ -1012,6 +1025,11 @@ async function updateDraft({ id, repId, userId, customerId, visitId, paymentType
       });
     }
 
+    // إعادة حساب مستحق فواتير الزيارة بعد تغيير قيمة الفاتورة (قد تكون مطبّقًا عليها رصيد مرتجع سابق).
+    await recalculateVisitCreditInvoices(conn, {
+      visitId: resolvedVisitId, customerId: lockedCustomerId, repId,
+    });
+
     try {
       const auditModel = require('./auditModel');
       await auditModel.record(conn, {
@@ -1054,7 +1072,7 @@ async function cancelDraft({ id, repId, userId, reason }) {
     await conn.beginTransaction();
 
     const [rows] = await db(conn).query(
-      `SELECT id, invoice_no, status, visit_id, rep_id
+      `SELECT id, invoice_no, status, visit_id, rep_id, customer_id
        FROM invoices WHERE id = ? FOR UPDATE`,
       [id]
     );
@@ -1095,6 +1113,12 @@ async function cancelDraft({ id, repId, userId, reason }) {
       [userId, cleanReason.slice(0, 255), id]
     );
 
+    if (inv.visit_id) {
+      await recalculateVisitCreditInvoices(conn, {
+        visitId: Number(inv.visit_id), customerId: inv.customer_id, repId: inv.rep_id,
+      });
+    }
+
     try {
       const auditModel = require('./auditModel');
       await auditModel.record(conn, {
@@ -1116,72 +1140,229 @@ async function cancelDraft({ id, repId, userId, reason }) {
   }
 }
 
+/**
+ * إعادة حساب مستحق الفاتورة من مصدر واحد:
+ * returned_amount = مجموع grand_total للمرتجعات غير الملغاة (draft/active)
+ * remaining_amount = max(0, grand_total - returned_amount - paid_amount - credit_applied)
+ * credit_applied = الجزء الزائد من مرتجعات الزيارة على فواتير سابقة والمُخصَّص لهذه الفاتورة
+ * payment_status = paid عند صفر المتبقي، partial عند وجود مدفوع أو مرتجع أو رصيد مطبق، وإلا unpaid
+ * @param {Object} conn - اتصال قاعدة البيانات (يُفضّل داخل نفس الـ transaction)
+ * @param {number} invoiceId
+ */
+async function recalculateInvoiceBalance(conn, invoiceId) {
+  const executor = db(conn);
+  const [[invoice]] = await executor.query(
+    `SELECT id, visit_id, customer_id, rep_id, payment_type, grand_total, paid_amount, status
+     FROM invoices WHERE id = ? FOR UPDATE`,
+    [invoiceId]
+  );
+  if (!invoice) return null;
+
+  const [[sum]] = await executor.query(
+    `SELECT COALESCE(SUM(grand_total), 0) AS returned_amount
+     FROM invoice_returns
+     WHERE invoice_id = ? AND status IN ('draft','active')`,
+    [invoiceId]
+  );
+
+  const returned = money.round(sum.returned_amount || '0.0000', 4);
+  const grand = money.round(invoice.grand_total || '0.0000', 4);
+  const paid = money.round(invoice.paid_amount || '0.0000', 4);
+
+  let creditApplied = '0.0000';
+  if (invoice.visit_id && invoice.payment_type === 'credit'
+    && ['draft', 'active'].includes(invoice.status)) {
+    const plan = await buildPreviousReturnCreditPlan(conn, {
+      visitId: Number(invoice.visit_id),
+      customerId: Number(invoice.customer_id),
+      repId: Number(invoice.rep_id),
+    });
+    creditApplied = plan.targetApplied.get(Number(invoiceId)) || '0.0000';
+  }
+
+  const rawRemaining = money.sub(
+    money.sub(money.sub(grand, returned), paid),
+    creditApplied
+  );
+  const remaining = money.gt(rawRemaining, 0) ? rawRemaining : '0.0000';
+  const hasActivity = money.gt(paid, 0) || money.gt(returned, 0) || money.gt(creditApplied, 0);
+  const paymentStatus = money.isZero(remaining) ? 'paid' : (hasActivity ? 'partial' : 'unpaid');
+
+  await executor.query(
+    'UPDATE invoices SET returned_amount=?, remaining_amount=?, payment_status=? WHERE id=?',
+    [returned, remaining, paymentStatus, invoice.id]
+  );
+
+  return {
+    invoiceId: Number(invoice.id),
+    grandTotal: grand,
+    paidAmount: paid,
+    returnedAmount: returned,
+    creditApplied,
+    remainingAmount: remaining,
+    paymentStatus,
+  };
+}
+
 /** فواتير العميل التي عليها مديونية (آجل ولها remaining_amount > 0)
+ *  تعتمد على القيم المخزنة المحدّثة مركزيًا عبر recalculateInvoiceBalance.
  * @param {Object} params
  * @param {number} params.repId - معرف المندوب
  * @param {number} params.customerId - معرف العميل
- * @param {number} [params.visitId] - معرف الزيارة (اختياري) لتضمين مسودات الزيارة وطرح مرتجعاتها
+ * @param {number} [params.visitId] - معرف الزيارة (اختياري) لتضمين مسودات الزيارة
  * @param {Object} [params.conn] - اتصال قاعدة البيانات (اختياري)
  */
 async function getCustomerInvoicesWithBalance({ repId, customerId, visitId = null, conn = null }) {
   const useConn = conn || db();
+  const [invoices] = await useConn.query(
+    `SELECT i.id, i.invoice_no, i.invoice_date, i.grand_total, i.returned_amount,
+            i.paid_amount, i.remaining_amount, i.payment_status
+     FROM invoices i
+     WHERE i.rep_id = ?
+       AND i.customer_id = ?
+       AND i.payment_type = 'credit'
+       AND i.remaining_amount > 0
+       AND (
+         i.status = 'active'
+         OR (i.status = 'draft' AND i.visit_id = ?)
+       )
+     ORDER BY i.invoice_date DESC, i.id DESC`,
+    [repId, customerId, visitId || 0]
+  );
+  return invoices;
+}
 
-  // بناء الاستعلام: فواتير نشطة + مسودات الزيارة الحالية (إن وجدت)
-  // طرح المرتجعات في الزيارة الحالية من المديونية
-  let sql = `
-    SELECT 
-      i.id,
-      i.invoice_no,
-      i.invoice_date,
-      i.grand_total,
-      i.remaining_amount,
-      i.payment_status,
-      i.status,
-      i.visit_id
-    FROM invoices i
-    WHERE i.rep_id = ?
-      AND i.customer_id = ?
-      AND i.payment_type = 'credit'
-      AND (
-        (i.status = 'active' AND i.remaining_amount > 0)
-        OR (i.status = 'draft' AND i.visit_id = ?)
-      )
-    ORDER BY i.invoice_date DESC, i.id DESC
-  `;
+/**
+ * خطة توزيع مرتجعات الزيارة الحالية على الفواتير السابقة (فواتير زيارة سابقة أو بدون زيارة):
+ * - أولًا: يُخصم من متبقي الفاتورة الأصلية (مرتجع مباشر على الفاتورة القديمة).
+ * - ثانيًا: الجزء الزائد يُخصم من فواتير الآجل الخاصة بالزيارة الحالية بالترتيب.
+ * - ثالثًا: أي زيادة متبقية تظل رصيدًا دائنًا للعميل (2104).
+ * تُحسب الخطة من حالة الفواتير والمرتجعات الحالية، لذا تختفي تلقائيًا عند إلغاء/تعديل المرتجع.
+ * @param {Object} conn
+ * @param {Object} params
+ * @param {number} params.visitId
+ * @param {number} params.customerId
+ * @param {number} params.repId
+ */
+async function buildPreviousReturnCreditPlan(conn, { visitId, customerId, repId }) {
+  const targetApplied = new Map();
+  const byReturn = new Map();
+  if (!visitId || !customerId || !repId) return { targetApplied, byReturn };
 
-  const params = [repId, customerId, visitId || 0];
+  const [returns] = await db(conn).query(
+    `SELECT ir.id, ir.invoice_id, ir.grand_total,
+            inv.grand_total AS invoice_grand_total,
+            inv.paid_amount AS invoice_paid_amount
+     FROM invoice_returns ir
+     JOIN invoices inv ON inv.id = ir.invoice_id
+     WHERE ir.visit_id = ? AND ir.status IN ('draft','active')
+       AND ir.customer_id = ? AND ir.rep_id = ?
+       AND inv.payment_type = 'credit'
+       AND (inv.visit_id IS NULL OR inv.visit_id <> ?)
+     ORDER BY ir.id`,
+    [Number(visitId), Number(customerId), Number(repId), Number(visitId)]
+  );
+  if (!returns.length) return { targetApplied, byReturn };
 
-  const [invoices] = await useConn.query(sql, params);
+  const originalIds = [...new Set(returns.map((row) => Number(row.invoice_id)))];
+  const [priorRows] = await db(conn).query(
+    `SELECT invoice_id, COALESCE(SUM(grand_total), 0) AS returned_amount
+     FROM invoice_returns
+     WHERE invoice_id IN (?) AND status IN ('draft','active')
+       AND (visit_id IS NULL OR visit_id <> ?)
+     GROUP BY invoice_id`,
+    [originalIds, Number(visitId)]
+  );
+  const priorReturned = new Map(priorRows.map((row) => [
+    Number(row.invoice_id), money.round(row.returned_amount || '0.0000', 4),
+  ]));
 
-  // إذا كان هناك visitId، نجلب المرتجعات في هذه الزيارة ونطرحها من المديونية
-  if (visitId) {
-    const [returns] = await useConn.query(
-      `SELECT iri.invoice_item_id, iri.qty, iri.line_total, ii.invoice_id
-       FROM invoice_return_items iri
-       JOIN invoice_returns ir ON ir.id = iri.invoice_return_id
-       JOIN invoice_items ii ON ii.id = iri.invoice_item_id
-       WHERE ir.visit_id = ? AND ir.status IN ('active', 'draft')
-       AND iri.qty > 0`,
-      [visitId]
-    );
-
-    // تجميع المرتجعات لكل فاتورة
-    const returnAmounts = {};
-    for (const r of returns) {
-      returnAmounts[r.invoice_id] = (returnAmounts[r.invoice_id] || 0) + Number(r.line_total || 0);
-    }
-
-    // طرح المرتجعات من المديونية
-    for (const inv of invoices) {
-      const returnTotal = returnAmounts[inv.id] || 0;
-      if (returnTotal > 0) {
-        inv.remaining_amount = Math.max(0, Number(inv.remaining_amount) - returnTotal);
-      }
-    }
+  const originalCapacity = new Map();
+  for (const row of returns) {
+    const invoiceId = Number(row.invoice_id);
+    if (originalCapacity.has(invoiceId)) continue;
+    const grand = money.round(row.invoice_grand_total || '0.0000', 4);
+    const paid = money.round(row.invoice_paid_amount || '0.0000', 4);
+    const prior = priorReturned.get(invoiceId) || '0.0000';
+    const raw = money.sub(money.sub(grand, paid), prior);
+    originalCapacity.set(invoiceId, money.gt(raw, 0) ? raw : '0.0000');
   }
 
-  // تصفية الفواتير التي مديونيتها > 0 بعد طرح المرتجعات
-  return invoices.filter(inv => Number(inv.remaining_amount) > 0);
+  const [targets] = await db(conn).query(
+    `SELECT inv.id, inv.grand_total, inv.paid_amount,
+            COALESCE((
+              SELECT SUM(tir.grand_total) FROM invoice_returns tir
+              WHERE tir.invoice_id = inv.id AND tir.status IN ('draft','active')
+            ), 0) AS returned_amount
+     FROM invoices inv
+     WHERE inv.visit_id = ? AND inv.customer_id = ? AND inv.rep_id = ?
+       AND inv.payment_type = 'credit' AND inv.status IN ('draft','active')
+     ORDER BY inv.invoice_date, inv.id`,
+    [Number(visitId), Number(customerId), Number(repId)]
+  );
+  const targetOrder = [];
+  const targetCapacity = new Map();
+  for (const row of targets) {
+    const invoiceId = Number(row.id);
+    const grand = money.round(row.grand_total || '0.0000', 4);
+    const paid = money.round(row.paid_amount || '0.0000', 4);
+    const returned = money.round(row.returned_amount || '0.0000', 4);
+    const raw = money.sub(money.sub(grand, returned), paid);
+    targetOrder.push(invoiceId);
+    targetCapacity.set(invoiceId, money.gt(raw, 0) ? raw : '0.0000');
+  }
+
+  for (const row of returns) {
+    const returnId = Number(row.id);
+    const originalId = Number(row.invoice_id);
+    let remaining = money.round(row.grand_total || '0.0000', 4);
+
+    let originalCap = originalCapacity.get(originalId) || '0.0000';
+    const receivableCredit = money.gt(remaining, 0) && money.gt(originalCap, 0)
+      ? (money.gte(originalCap, remaining) ? remaining : originalCap)
+      : '0.0000';
+    originalCapacity.set(originalId, money.sub(originalCap, receivableCredit));
+    remaining = money.sub(remaining, receivableCredit);
+
+    let appliedCredit = '0.0000';
+    for (const targetId of targetOrder) {
+      if (!money.gt(remaining, 0)) break;
+      const capacity = targetCapacity.get(targetId) || '0.0000';
+      if (!money.gt(capacity, 0)) continue;
+      const applied = money.gte(capacity, remaining) ? remaining : capacity;
+      targetCapacity.set(targetId, money.sub(capacity, applied));
+      targetApplied.set(targetId, money.add(targetApplied.get(targetId) || '0.0000', applied));
+      appliedCredit = money.add(appliedCredit, applied);
+      remaining = money.sub(remaining, applied);
+    }
+
+    byReturn.set(returnId, {
+      returnAmount: money.round(row.grand_total || '0.0000', 4),
+      receivableCredit,
+      appliedCredit,
+      advanceCredit: remaining,
+    });
+  }
+
+  return { targetApplied, byReturn };
+}
+
+/** إعادة حساب كل فواتير الآجل (مسودة/مرحلة) في الزيارة بعد أي تغيير في المرتجعات أو التحصيلات. */
+async function recalculateVisitCreditInvoices(conn, { visitId, customerId, repId }) {
+  if (!visitId || !customerId || !repId) return [];
+  const [rows] = await db(conn).query(
+    `SELECT id FROM invoices
+     WHERE visit_id = ? AND customer_id = ? AND rep_id = ?
+       AND payment_type = 'credit' AND status IN ('draft','active')
+     ORDER BY invoice_date, id`,
+    [Number(visitId), Number(customerId), Number(repId)]
+  );
+  const results = [];
+  for (const row of rows) {
+    const result = await recalculateInvoiceBalance(conn, Number(row.id));
+    if (result) results.push(result);
+  }
+  return results;
 }
 
 module.exports = {
@@ -1210,5 +1391,8 @@ module.exports = {
   findDraftForEdit,
   updateDraft,
   cancelDraft,
+  recalculateInvoiceBalance,
+  recalculateVisitCreditInvoices,
   getCustomerInvoicesWithBalance,
+  buildPreviousReturnCreditPlan,
 };

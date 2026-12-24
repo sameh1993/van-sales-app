@@ -336,6 +336,7 @@ import useVuelidate from '@vuelidate/core';
 import { helpers, required } from '@vuelidate/validators';
 import http, { apiError, uuid } from '@/api/http';
 import { cacheInvoiceMeta, enqueueInvoice, syncQueue } from '@/api/offlineStore';
+import { loadOfflineConfig, isOfflineEnabled, saveOfflineInvoice, checkLocalStock } from '@/api/offlineInvoiceService';
 
 const $q = useQuasar();
 const router = useRouter();
@@ -343,6 +344,7 @@ const route = useRoute();
 const isEditMode = computed(() => route.meta.mode === 'edit' && Boolean(route.params.id));
 const clientUuid = ref(uuid());
 const offlineEnabled = ref(false);
+const localStock = ref({});
 
 const loading = ref(true);
 const loadError = ref('');
@@ -606,7 +608,7 @@ async function submit() {
 
     if (!navigator.onLine) {
       if (!offlineEnabled.value) throw new Error('العمل دون اتصال غير مفعّل من الإدارة');
-      await enqueueInvoice(payload);
+      await saveOfflineInvoice(payload, localStock.value);
       $q.notify({ type: 'warning', message: 'تم حفظ الفاتورة محليًا — ستتم مزامنتها عند عودة الشبكة' });
       router.push({ name: 'invoices' });
       return;
@@ -629,7 +631,7 @@ async function submit() {
 
 onMounted(async () => {
   try {
-    offlineEnabled.value = Boolean((await http.get('/offline/config')).data.enabled);
+    offlineEnabled.value = await loadOfflineConfig();
     const { data } = await http.get('/invoices/meta');
     await cacheInvoiceMeta(data);
     await syncQueue(http, (message) => $q.notify({ type: 'warning', message }));
@@ -640,6 +642,12 @@ onMounted(async () => {
     prices.value = data.prices || {};
     defaultPriceListId.value = data.defaultPriceListId || null;
     openVisits.value = data.openVisits || [];
+
+    // تخزين الرصيد المحلي للتحقق من البيع دون اتصال
+    localStock.value = {};
+    for (const item of custody.value) {
+      localStock.value[item.item_id] = Number(item.qty || 0);
+    }
 
     if (isEditMode.value) {
       const { data: invRes } = await http.get(`/invoices/${route.params.id}`);

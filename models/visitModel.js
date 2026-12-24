@@ -222,7 +222,12 @@ async function invoices(visitId, conn) {
 /** مرتجعات الزيارة */
 async function returns(visitId, conn) {
   const [rows] = await db(conn).query(
-    `SELECT ir.*, inv.invoice_no
+    `SELECT ir.*, inv.invoice_no, inv.invoice_date,
+            inv.grand_total AS invoice_grand_total,
+            inv.returned_amount AS invoice_returned_amount,
+            inv.paid_amount AS invoice_paid_amount,
+            inv.remaining_amount AS invoice_remaining_amount,
+            inv.payment_status AS invoice_payment_status
      FROM invoice_returns ir
      JOIN invoices inv ON inv.id = ir.invoice_id
      WHERE ir.visit_id = ?
@@ -691,23 +696,21 @@ module.exports = {
          WHERE cr.visit_id=? GROUP BY cr.id ORDER BY cr.id DESC`, [id]
       ).then(([rows]) => rows),
     ]);
-    const [openInvoices] = await db(null).query(
-      `SELECT inv.id, inv.invoice_no, inv.invoice_date, inv.grand_total, inv.returned_amount, inv.status,
-              COALESCE((SELECT SUM(ir.grand_total) FROM invoice_returns ir WHERE ir.invoice_id = inv.id AND ir.status = 'draft'), 0) AS draft_returned,
-              GREATEST(0, inv.remaining_amount
-                - COALESCE((SELECT SUM(ir.grand_total) FROM invoice_returns ir WHERE ir.invoice_id = inv.id AND ir.status = 'draft'), 0)
-                - COALESCE((SELECT SUM(ra.amount) FROM receipt_allocations ra JOIN customer_receipts cr ON cr.id = ra.receipt_id WHERE ra.invoice_id = inv.id AND cr.status = 'draft'), 0)
-              ) AS remaining_amount
-       FROM invoices inv
-       WHERE inv.customer_id=? AND inv.rep_id=? AND inv.payment_type='credit'
-         AND (inv.status='active' OR (inv.status='draft' AND inv.visit_id=?))
-       HAVING remaining_amount > 0
-       ORDER BY inv.invoice_date, inv.id`,
-      [visit.customer_id, visit.rep_id, id]
-    );
+    const [openInvoices] = await Promise.all([
+      require('./collectionModel').openInvoices(visit.customer_id, visit.rep_id, id),
+    ]);
     const [returnableLines] = await db(null).query(
-      `SELECT inv.id AS invoice_id,inv.invoice_no,ii.id AS invoice_item_id,ii.item_id,
-              ii.qty,ii.sale_unit,i.name,
+      `SELECT inv.id AS invoice_id, inv.invoice_no, inv.invoice_date,
+              inv.grand_total AS invoice_grand_total,
+              inv.returned_amount AS invoice_returned_amount,
+              inv.paid_amount AS invoice_paid_amount,
+              inv.remaining_amount AS invoice_remaining_amount,
+              inv.payment_status AS invoice_payment_status,
+              ii.id AS invoice_item_id, ii.item_id, i.name,
+              ii.qty, ii.sale_unit, ii.unit_price, ii.line_total, ii.is_bonus,
+              COALESCE((SELECT SUM(iri.qty) FROM invoice_return_items iri
+                JOIN invoice_returns ir ON ir.id=iri.invoice_return_id
+                WHERE iri.invoice_item_id=ii.id AND ir.status IN ('active','draft')),0) AS returned_qty,
               GREATEST(ii.qty-COALESCE((SELECT SUM(iri.qty) FROM invoice_return_items iri
                 JOIN invoice_returns ir ON ir.id=iri.invoice_return_id
                 WHERE iri.invoice_item_id=ii.id AND ir.status IN ('active','draft')),0),0) AS remaining_qty

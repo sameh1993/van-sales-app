@@ -53,7 +53,7 @@ exports.createReturn = [
   body('invoice_id').isInt({ min: 1 }).withMessage('اختر الفاتورة الأصلية').toInt(),
   body('items').isArray({ min: 1, max: 50 }).withMessage('أضف صنفًا مرتجعًا واحدًا على الأقل'),
   body('items.*.invoice_item_id').isInt({ min: 1 }).withMessage('سطر الفاتورة غير صحيح'),
-  body('items.*.qty').isFloat({ gt: 0 }).withMessage('كمية المرتجع يجب أن تكون أكبر من صفر'),
+  body('items.*.qty').isFloat({ min: 0 }).withMessage('كمية المرتجع يجب ألا تكون سالبة'),
   body('notes').optional({ checkFalsy: true }).isString().isLength({ max: 255 }).withMessage('الملاحظات لا تتجاوز 255 حرفًا').trim(),
   body('client_uuid').isUUID().withMessage('معرّف الطلب مطلوب وغير صحيح'),
 ];
@@ -88,6 +88,6 @@ exports.updateReturn = [
   param('returnId').isInt({ min: 1 }).withMessage('رقم المرتجع غير صحيح').toInt(),
   body('items').isArray({ min: 1, max: 50 }).withMessage('أضف صنفًا مرتجعًا واحدًا على الأقل'),
   body('items.*.invoice_item_id').isInt({ min: 1 }).withMessage('سطر الفاتورة غير صحيح'),
-  body('items.*.qty').isFloat({ gt: 0 }).withMessage('كمية المرتجع يجب أن تكون أكبر من صفر'),
+  body('items.*.qty').isFloat({ min: 0 }).withMessage('كمية المرتجع يجب ألا تكون سالبة'),
   body('notes').optional({ checkFalsy: true }).isString().isLength({ max: 255 }).withMessage('الملاحظات لا تتجاوز 255 حرفًا').trim(),
 ];

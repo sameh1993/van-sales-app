@@ -11,8 +11,14 @@ function error(res, err) {
     console.error('[api/visits]', err.code || '', err.message);
     return res.status(500).json({ error: 'تعذر تنفيذ العملية، حاول مرة أخرى', code: 'INTERNAL_ERROR' });
   }
-  if (/خارج نطاق|ليس لديك صلاحية/.test(err.message)) return res.status(403).json({ error: err.message, code: 'FORBIDDEN' });
-  return res.status(400).json({ error: err.message || 'تعذر تنفيذ العملية', code: 'REQUEST_INVALID' });
+  const message = err.message || '';
+  if (/خارج نطاق|ليس لديك صلاحية|ليس لك|لا تتبع هذا/.test(message)) {
+    return res.status(403).json({ error: message, code: 'FORBIDDEN' });
+  }
+  if (/الفاتورة غير موجودة|الفاتورة الأصلية غير موجودة|الزيارة غير موجودة|المرتجع غير موجود/.test(message)) {
+    return res.status(404).json({ error: message, code: 'NOT_FOUND' });
+  }
+  return res.status(400).json({ error: message || 'تعذر تنفيذ العملية', code: 'REQUEST_INVALID' });
 }
 
 exports.list = async (req, res) => {
@@ -135,14 +141,19 @@ exports.createReturn = async (req, res) => {
   const repId = Number(req.session.user.repId || 0);
   if (!repId) return res.status(403).json({ error: 'تسجيل المرتجع متاح للمندوب فقط', code: 'FORBIDDEN' });
   try {
+    const items = Array.isArray(req.body.items) ? req.body.items : [];
     const result = await invoiceReturnModel.createDraft({
       repId, userId: req.session.user.id, invoiceId: req.body.invoice_id,
-      visitId: req.params.id,
-      itemIds: req.body.items.map((line) => line.invoice_item_id),
-      qtys: req.body.items.map((line) => line.qty), notes: req.body.notes,
+      visitId: Number(req.params.id),
+      itemIds: items.map((line) => line.invoice_item_id),
+      qtys: items.map((line) => line.qty), notes: req.body.notes,
       clientUuid: req.body.client_uuid,
     });
-    res.status(result.status === 'draft' ? 201 : 200).json(result);
+    const payload = {
+      returnId: result.returnId, returnNo: result.returnNo,
+      grandTotal: result.grandTotal, status: result.status,
+    };
+    res.status(result.replay ? 200 : 201).json(payload);
   } catch (err) { error(res, err); }
 };
 
@@ -220,15 +231,19 @@ exports.updateReturn = async (req, res) => {
   const repId = Number(req.session.user.repId || 0);
   if (!repId) return res.status(403).json({ error: 'تعديل المرتجع متاح للمندوب فقط', code: 'FORBIDDEN' });
   try {
+    const items = Array.isArray(req.body.items) ? req.body.items : [];
     const result = await invoiceReturnModel.updateInVisit({
       visitId: Number(req.params.id),
       returnId: Number(req.params.returnId),
       repId,
       userId: req.session.user.id,
-      itemIds: req.body.items.map((line) => line.invoice_item_id),
-      qtys: req.body.items.map((line) => line.qty),
+      itemIds: items.map((line) => line.invoice_item_id),
+      qtys: items.map((line) => line.qty),
       notes: req.body.notes,
     });
-    res.json(result);
+    res.json({
+      returnId: result.returnId, returnNo: result.returnNo,
+      grandTotal: result.grandTotal, status: result.status,
+    });
   } catch (err) { error(res, err); }
 };

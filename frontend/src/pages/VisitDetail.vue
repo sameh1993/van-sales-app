@@ -151,7 +151,7 @@
           >
             <div class="row items-start justify-between q-gutter-sm q-mb-sm">
               <div>
-                <div class="text-weight-bold">{{ inv.invoice_no }}</div>
+                <div class="text-weight-bold">{{ inv.invoice_no }} — {{ formatDate(inv.invoice_date) }}</div>
                 <div class="text-caption text-grey-7">
                   {{ inv.payment_type === "cash" ? "نقدي" : "آجل" }}
                   <span v-if="inv.payment_status">
@@ -324,10 +324,10 @@
               <div>
                 <div class="text-weight-bold">{{ ret.return_no }}</div>
                 <div class="text-caption text-grey-7">
-                  فاتورة: {{ ret.invoice_no }} · {{ docStatus(ret.status) }}
+                  فاتورة: {{ ret.invoice_no }} — {{ formatDate(ret.invoice_date) }} · {{ docStatus(ret.status) }}
                 </div>
               </div>
-              <div class="edit-btn column items-end q-gutter-xs">
+              <!-- <div class="edit-btn column items-end q-gutter-xs">
                 <q-btn
                   v-if="canWork && ret.status !== 'cancelled'"
                   dense
@@ -339,7 +339,7 @@
                   no-caps
                   @click="openEditReturn(ret)"
                 />
-              </div>
+              </div> -->
             </div>
 
             <div class="invoice-lines-scroll">
@@ -445,55 +445,86 @@
     </template>
 
     <q-dialog v-model="collectionDialog" persistent
-      ><q-card style="width: 540px; max-width: 95vw"
+      ><q-card style="width: 860px; max-width: 96vw"
         ><q-card-section class="text-h6">{{
           editingCollectionId ? "تعديل تحصيل" : "تسجيل تحصيل"
         }}</q-card-section
         ><q-card-section class="q-gutter-md">
-          <div class="text-subtitle2 text-weight-bold">فواتير العميل المستحقة</div>
-          <q-list v-if="(data?.openInvoices || []).length" bordered separator class="rounded-borders">
-            <q-item v-for="inv in data.openInvoices" :key="inv.id" dense class="q-py-xs">
-              <q-item-section side>
-                <q-checkbox
-                  :model-value="receipt.invoiceIds.includes(inv.id)"
-                  @update:model-value="(checked) => toggleCollectionInvoice(inv.id, checked)"
-                />
-              </q-item-section>
-              <q-item-section>
-                <q-item-label class="text-weight-medium">
-                  {{ inv.invoice_no }}
-                  <q-badge v-if="inv.status === 'draft'" color="teal" label="فاتورة الزيارة" class="q-mr-xs" />
-                </q-item-label>
-                <q-item-label caption class="num">
-                  <template v-if="Number(inv.draft_returned || 0) > 0">
-                    <span class="text-negative">خصم مرتجع الزيارة: -{{ money(inv.draft_returned) }}</span> ·
-                  </template>
-                  المتبقي: <strong class="text-negative">{{ money(inv.remaining_amount) }} ج.م</strong>
-                </q-item-label>
-              </q-item-section>
-              <q-item-section v-if="receipt.invoiceIds.includes(inv.id)" side style="min-width:120px">
-                <q-input
-                  v-model="receipt.allocations[inv.id]"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  label="التخصيص"
-                  outlined
-                  dense
-                />
-              </q-item-section>
-            </q-item>
-          </q-list>
-          <div v-else class="text-caption text-grey-7">لا توجد فواتير مستحقة على العميل.</div>
-          <q-input
-            v-model="receipt.amount"
-            type="number"
-            min="0.01"
-            step="0.01"
-            label="المبلغ الإجمالي"
-            outlined
-            @update:model-value="onReceiptAmountChange"
-          />
+          <div class="row q-col-gutter-sm text-center">
+            <div class="col-4">
+              <div class="text-caption text-grey-7">
+                إجمالي المديونية (بعد المرتجع)
+              </div>
+              <div class="text-subtitle1 text-weight-bold num">
+                {{ money(customerTotalDebt) }} ج.م
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="text-caption text-grey-7">المبلغ المحصّل (مجموع التخصيصات)</div>
+              <div class="text-subtitle1 text-weight-bold num text-positive">
+                {{ money(totalAllocated) }} ج.م
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="text-caption text-grey-7">
+                المتبقي بعد التحصيل
+              </div>
+              <div class="text-subtitle1 text-weight-bold num text-negative">
+                {{ money(debtAfterCollection) }} ج.م
+              </div>
+            </div>
+          </div>
+          <div class="text-subtitle2 text-weight-bold">
+            فواتير العميل المستحقة (الأكثر إلحاحاً أولاً)
+          </div>
+          <div
+            v-if="(sortedOpenInvoices || []).length"
+            class="invoice-lines-scroll"
+          >
+            <table class="visit-invoice-table">
+              <thead>
+                <tr>
+                  <th class="text-center"></th>
+                  <th class="text-right">رقم الفاتورة</th>
+                  <th class="text-center">المبلغ المخصص</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="inv in sortedOpenInvoices" :key="inv.id">
+                  <td class="text-center">
+                    <q-checkbox
+                      :model-value="receipt.invoiceIds.includes(inv.id)"
+                      @update:model-value="(checked) => toggleCollectionInvoice(inv.id, checked)"
+                    />
+                  </td>
+                  <td class="text-right">
+                    <div class="num text-weight-bold">{{ inv.invoice_no }}</div>
+                    <div class="text-caption text-grey-7 num">
+                      المديونية: {{ money(inv.remaining_amount) }} ج.م
+                    </div>
+                  </td>
+                  <td class="text-center" style="min-width: 140px">
+                    <q-input
+                      v-if="receipt.invoiceIds.includes(inv.id)"
+                      v-model="receipt.allocations[inv.id]"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      :max="inv.remaining_amount"
+                      outlined
+                      dense
+                      class="num"
+                      label=""
+                      @update:model-value="onAllocationChange(inv.id)"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="text-caption text-grey-7">
+            لا توجد فواتير عليها متبقي للتحصيل.
+          </div>
           <q-input
             v-model="receipt.notes"
             label="ملاحظات"
@@ -508,14 +539,15 @@
             color="primary"
             label="حفظ التحصيل"
             :loading="busy"
+            :disable="totalAllocated <= 0"
             @click="saveCollection" /></q-card-actions></q-card
     ></q-dialog>
 
     <q-dialog v-model="returnDialog" persistent
-      ><q-card style="width: 540px; max-width: 95vw"
+      ><q-card style="width: 760px; max-width: 96vw"
         ><q-card-section class="text-h6">{{
           editingReturnId ? "تعديل مرتجع" : "تسجيل مرتجع"
-        }}</q-card-section
+        }}</q-card-section>
         ><q-card-section class="q-gutter-md">
           <q-select
             v-model="returnForm.invoiceId"
@@ -525,24 +557,94 @@
             label="الفاتورة الأصلية"
             outlined
             :disable="Boolean(editingReturnId)"
-            @update:model-value="returnForm.lineId = null"
+            @update:model-value="onReturnInvoiceChange"
           />
-          <q-select
-            v-model="returnForm.lineId"
-            :options="returnLineOptions"
-            emit-value
-            map-options
-            label="الصنف"
-            outlined
-          />
-          <q-input
-            v-model="returnForm.qty"
-            type="number"
-            min="0.01"
-            step="0.01"
-            label="الكمية المرتجعة"
-            outlined
-          />
+          <div
+            v-if="returnForm.invoiceId && selectedReturnInvoiceLabel"
+            class="text-caption text-weight-bold text-primary num"
+          >
+            {{ selectedReturnInvoiceLabel }}
+          </div>
+          <div v-if="returnForm.invoiceId">
+            <div
+              v-if="returnRows.length"
+              class="invoice-lines-scroll q-mb-sm"
+            >
+              <table class="visit-invoice-table">
+                <thead>
+                  <tr>
+                    <th class="text-right">الصنف</th>
+                    <th class="text-center">الكمية المباعة</th>
+                    <th class="text-center">مرتجع سابقًا</th>
+                    <th class="text-center">المتاح للإرجاع</th>
+                    <th class="text-center">كمية المرتجع</th>
+                    <th class="text-center">سعر الوحدة</th>
+                    <th class="text-center">إجمالي السطر</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in returnRows"
+                    :key="row.invoice_item_id"
+                    :class="{ 'text-grey-6': row.available <= 0 }"
+                  >
+                    <td class="text-right">
+                      <span class="text-weight-medium">{{ row.name }}</span>
+                      <q-badge
+                        v-if="Number(row.is_bonus) === 1"
+                        color="orange-7"
+                        text-color="white"
+                        label="بونص"
+                        class="q-mr-xs"
+                      />
+                    </td>
+                    <td class="text-center">
+                      {{ fmtQty(row.soldQty) }}
+                      <span class="text-caption text-grey-7">{{
+                        row.sale_unit || ""
+                      }}</span>
+                    </td>
+                    <td class="text-center">
+                      {{ fmtQty(row.priorReturned) }}
+                    </td>
+                    <td class="text-center text-weight-bold">
+                      {{ fmtQty(row.available) }}
+                    </td>
+                    <td class="text-center" style="min-width: 96px">
+                      <q-input
+                        v-model="returnForm.quantities[row.invoice_item_id]"
+                        type="number"
+                        min="0"
+                        :max="row.available"
+                        step="0.01"
+                        outlined
+                        dense
+                        class="num"
+                        :disable="row.available <= 0"
+                        @update:model-value="normalizeReturnQty(row)"
+                      />
+                    </td>
+                    <td class="text-center">{{ money(row.netPrice) }}</td>
+                    <td class="text-center text-weight-bold">
+                      {{ money(returnLinePreviewTotal(row)) }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div v-else class="text-caption text-grey-7">
+              لا توجد أصناف متاحة لهذه الفاتورة.
+            </div>
+            <div class="invoice-total-footer">
+              <span class="text-weight-bold"
+                >إجمالي المرتجع التقريبي (قبل الضريبة)</span
+              >
+              <span class="num text-weight-bolder total-value"
+                >{{ money(returnPreviewTotal) }}
+                <span class="text-caption text-weight-medium">ج.م</span></span
+              >
+            </div>
+          </div>
           <q-input
             v-model="returnForm.notes"
             label="ملاحظات"
@@ -713,6 +815,7 @@ const returnDialog = ref(false);
 const rescheduleDialog = ref(false);
 const editingCollectionId = ref(null);
 const editingReturnId = ref(null);
+const modifyReturnDialog = ref(false);
 const modifyLineDialog = ref(false);
 const cancelLineDialog = ref(false);
 const receipt = ref({
@@ -724,8 +827,7 @@ const receipt = ref({
 });
 const returnForm = ref({
   invoiceId: null,
-  lineId: null,
-  qty: "",
+  quantities: {},
   notes: "",
   clientUuid: uuid(),
 });
@@ -790,8 +892,26 @@ const customerTotalDebt = computed(() =>
   ),
 );
 const debtAfterCollection = computed(() =>
-  Math.max(0, customerTotalDebt.value - Number(receipt.value.amount || 0)),
+  Math.max(0, customerTotalDebt.value - Number(totalAllocated.value || 0)),
 );
+
+// المبلغ الإجمالي يُحسب تلقائياً من مجموع التخصيصات لكل الفواتير
+const totalAllocated = computed(() => {
+  const allocations = receipt.value?.allocations || {};
+  return Object.values(allocations).reduce(
+    (sum, val) => sum + Number(val || 0),
+    0,
+  );
+});
+
+const sortedOpenInvoices = computed(() => {
+  const invoices = (data.value?.openInvoices || []).slice();
+  return invoices.sort((a, b) => {
+    const aRemaining = Number(a?.remaining_amount || 0);
+    const bRemaining = Number(b?.remaining_amount || 0);
+    return bRemaining - aRemaining; // الأكثر متبقياً أولاً
+  });
+});
 const canSchedule = computed(() => auth.canManageTeamVisitsInApp);
 const canWork = computed(
   () => auth.canCreateInvoice && data.value?.visit.status === "open",
@@ -834,6 +954,17 @@ const dateLabel = computed(() => {
     .replace("T", " ")
     .slice(0, 16);
 });
+
+function formatDate(date) {
+  if (!date) return '—';
+  const d = typeof date === 'string' ? new Date(date + 'T00:00:00') : new Date(date);
+  if (isNaN(d.getTime())) return '—';
+  const toArabic = (n) => String(n).replace(/[0-9]/g, (digit) => String.fromCharCode(0x0660 + Number(digit)));
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${toArabic(y)}/${toArabic(m)}/${toArabic(day)}`;
+}
 const openInvoiceOptions = computed(() => {
   const map = new Map();
   for (const x of data.value?.openInvoices || []) {
@@ -879,34 +1010,64 @@ const returnInvoiceOptions = computed(() => {
   }
   return [...map.values()];
 });
-const returnLineOptions = computed(() => {
-  const map = new Map();
-  for (const x of data.value?.returnableLines || []) {
-    if (
-      Number(x.invoice_id) === Number(returnForm.value.invoiceId) &&
-      Number(x.remaining_qty) > 0
-    ) {
-      map.set(Number(x.invoice_item_id), {
-        label: `${x.name} · متاح ${x.remaining_qty} ${x.sale_unit}`,
-        value: x.invoice_item_id,
-      });
-    }
-  }
-  if (editingReturnId.value) {
-    const ret = (data.value?.returns || []).find(
-      (r) => Number(r.id) === Number(editingReturnId.value),
-    );
-    for (const l of ret?.lines || []) {
-      if (!map.has(Number(l.invoice_item_id))) {
-        map.set(Number(l.invoice_item_id), {
-          label: `${l.item_name} · الكمية الحالية ${l.qty}`,
-          value: l.invoice_item_id,
-        });
-      }
-    }
-  }
-  return [...map.values()];
+const returnRows = computed(() => {
+  const invoiceId = Number(returnForm.value.invoiceId || 0);
+  if (!invoiceId) return [];
+  const currentReturn = editingReturnId.value
+    ? (data.value?.returns || []).find(
+        (r) => Number(r.id) === Number(editingReturnId.value),
+      )
+    : null;
+  const currentQtyByLine = new Map(
+    (currentReturn?.lines || []).map((l) => [
+      String(l.invoice_item_id),
+      Number(l.qty || 0),
+    ]),
+  );
+  return (data.value?.returnableLines || [])
+    .filter((x) => Number(x.invoice_id) === invoiceId)
+    .map((x) => {
+      const soldQty = Number(x.qty || 0);
+      const currentQty = currentQtyByLine.get(String(x.invoice_item_id)) || 0;
+      const priorReturned = Math.max(
+        0,
+        Number(x.returned_qty || 0) - currentQty,
+      );
+      const available = Math.max(0, soldQty - priorReturned);
+      const netPrice = soldQty > 0 ? Number(x.line_total || 0) / soldQty : 0;
+      return {
+        ...x,
+        soldQty,
+        currentQty,
+        priorReturned,
+        available,
+        netPrice,
+      };
+    });
 });
+function lineQty(row) {
+  const raw = returnForm.value.quantities[row.invoice_item_id];
+  const qty = Number(raw || 0);
+  return Number.isFinite(qty) && qty > 0 ? qty : 0;
+}
+function normalizeReturnQty(row) {
+  const key = row.invoice_item_id;
+  const raw = returnForm.value.quantities[key];
+  if (raw === "" || raw === null || raw === undefined) return;
+  let qty = Number(raw);
+  if (!Number.isFinite(qty) || qty < 0) qty = 0;
+  if (qty > row.available) qty = row.available;
+  returnForm.value.quantities[key] = String(qty);
+}
+function returnLinePreviewTotal(row) {
+  return lineQty(row) * Number(row.netPrice || 0);
+}
+const returnPreviewTotal = computed(() =>
+  returnRows.value.reduce(
+    (sum, row) => sum + returnLinePreviewTotal(row),
+    0,
+  ),
+);
 function money(v) {
   return new Intl.NumberFormat("en-US", {
     minimumFractionDigits: 2,
@@ -1023,12 +1184,15 @@ async function cancelVisit() {
 function openNewCollection() {
   editingCollectionId.value = null;
   dialogError.value = "";
-  const openList = data.value?.openInvoices || [];
-  const defaultInv =
-    openList.find((inv) => inv.status === "draft") || openList[0];
+  // الافتراضي أعلى فاتورة في قائمة المديونية (الأقدم/الأكبر مستحقًا) وليس مسودة الزيارة الحالية
+  const defaultInv = sortedOpenInvoices.value[0] || null;
   receipt.value = {
     invoiceIds: defaultInv ? [defaultInv.id] : [],
-    allocations: {},
+    allocations: defaultInv
+      ? {
+          [defaultInv.id]: Number(defaultInv.remaining_amount || 0).toFixed(2),
+        }
+      : {},
     amount: "",
     notes: "",
     clientUuid: uuid(),
@@ -1041,8 +1205,16 @@ function toggleCollectionInvoice(invId, checked) {
     if (!receipt.value.invoiceIds.includes(numId)) {
       receipt.value.invoiceIds = [...receipt.value.invoiceIds, numId];
     }
-    if (receipt.value.invoiceIds.length === 1 && receipt.value.amount) {
-      receipt.value.allocations[numId] = String(receipt.value.amount);
+    const inv = (data.value?.openInvoices || []).find(
+      (x) => Number(x.id) === numId,
+    );
+    const remaining = Number(inv?.remaining_amount || 0);
+    if (
+      receipt.value.allocations[numId] === undefined ||
+      receipt.value.allocations[numId] === ""
+    ) {
+      receipt.value.allocations[numId] =
+        remaining > 0 ? remaining.toFixed(2) : "";
     }
   } else {
     receipt.value.invoiceIds = receipt.value.invoiceIds.filter((x) => Number(x) !== numId);
@@ -1053,6 +1225,21 @@ function onReceiptAmountChange(val) {
   if (receipt.value.invoiceIds.length === 1) {
     const onlyId = receipt.value.invoiceIds[0];
     receipt.value.allocations[onlyId] = String(val ?? "");
+  }
+}
+
+/** تقييد مبلغ التخصيص حتى لا يتجاوز مديونية الفاتورة (المتبقي بعد المرتجع) */
+function onAllocationChange(invId) {
+  const numId = Number(invId);
+  const inv = (data.value?.openInvoices || []).find(
+    (x) => Number(x.id) === numId,
+  );
+  const remaining = Number(inv?.remaining_amount || 0);
+  const current = Number(receipt.value.allocations[numId] || 0);
+  if (!Number.isFinite(current) || current < 0) {
+    receipt.value.allocations[numId] = "";
+  } else if (current > remaining) {
+    receipt.value.allocations[numId] = remaining > 0 ? String(remaining) : "";
   }
 }
 function onReceiptInvoicesChange(ids) {
@@ -1083,23 +1270,26 @@ function openNewReturn() {
   dialogError.value = "";
   returnForm.value = {
     invoiceId: null,
-    lineId: null,
-    qty: "",
+    quantities: {},
     notes: "",
     clientUuid: uuid(),
   };
   returnDialog.value = true;
 }
+function onReturnInvoiceChange() {
+  returnForm.value.quantities = {};
+  dialogError.value = "";
+}
 function openEditReturn(ret) {
   editingReturnId.value = Number(ret.id);
   dialogError.value = "";
-  const firstLine = (ret.lines || [])[0] || {};
+  const quantities = {};
+  for (const line of ret.lines || []) {
+    quantities[Number(line.invoice_item_id)] = String(Number(line.qty || 0));
+  }
   returnForm.value = {
     invoiceId: Number(ret.invoice_id),
-    lineId: firstLine.invoice_item_id
-      ? Number(firstLine.invoice_item_id)
-      : null,
-    qty: firstLine.qty ? String(firstLine.qty) : "",
+    quantities,
     notes: ret.notes || "",
     clientUuid: uuid(),
   };
@@ -1148,42 +1338,21 @@ async function deleteReturnLine(returnId, lineId) {
 }
 async function saveCollection() {
   dialogError.value = "";
-  const totalAmountNum = Number(receipt.value.amount || 0);
+  // المبلغ الإجمالي يُحسب تلقائيًا من مجموع التخصيصات المدخلة لكل فاتورة
+  const totalAmountNum = Number(totalAllocated.value || 0);
   if (!Number.isFinite(totalAmountNum) || totalAmountNum <= 0) {
-    return (dialogError.value = "أدخل مبلغ تحصيل أكبر من صفر");
+    return (dialogError.value = "اختر فاتورة وأدخل قيمة التخصيص لسدادها");
   }
-  const amountStr = String(receipt.value.amount).trim();
+  const amountStr = totalAmountNum.toFixed(2);
 
   let allocations = [];
   if (!receipt.value.invoiceIds.length) {
-    // توزيع تلقائي على الفواتير المفتوحة إذا لم يحدد المندوب فواتير يدويًا
-    let left = totalAmountNum;
-    for (const inv of data.value?.openInvoices || []) {
-      if (left <= 0.0001) break;
-      const rem = Number(inv.remaining_amount || 0);
-      if (rem <= 0) continue;
-      const take = Math.min(left, rem);
-      allocations.push({ invoice_id: inv.id, amount: take.toFixed(2) });
-      left = Number((left - take).toFixed(4));
-    }
-    if (!allocations.length)
-      return (dialogError.value = "لا توجد فواتير مفتوحة للتحصيل عليها");
-    if (left > 0.0001)
-      return (dialogError.value =
-        "مبلغ التحصيل أكبر من إجمالي المديونية المستحقة");
-  } else {
-    if (
-      receipt.value.invoiceIds.length === 1 &&
-      (!receipt.value.allocations[receipt.value.invoiceIds[0]] ||
-        Number(receipt.value.allocations[receipt.value.invoiceIds[0]]) === 0)
-    ) {
-      receipt.value.allocations[receipt.value.invoiceIds[0]] = amountStr;
-    }
-    allocations = receipt.value.invoiceIds.map((invoiceId) => ({
-      invoice_id: invoiceId,
-      amount: String(receipt.value.allocations[invoiceId] ?? "0").trim(),
-    }));
+    return (dialogError.value = "اختر الفواتير المطلوب سدادها أولاً");
   }
+  allocations = receipt.value.invoiceIds.map((invoiceId) => ({
+    invoice_id: invoiceId,
+    amount: String(receipt.value.allocations[invoiceId] ?? "0").trim(),
+  }));
 
   if (editingCollectionId.value) {
     busy.value = true;
@@ -1225,19 +1394,40 @@ async function saveCollection() {
     };
 }
 async function saveReturn() {
-  if (!returnForm.value.invoiceId || !returnForm.value.lineId)
-    return (dialogError.value = "اختر الفاتورة والصنف");
+  dialogError.value = "";
+  if (!returnForm.value.invoiceId) {
+    dialogError.value = "اختر الفاتورة الأصلية";
+    return;
+  }
+  const items = [];
+  for (const row of returnRows.value) {
+    const raw = returnForm.value.quantities[row.invoice_item_id];
+    if (raw === "" || raw === null || raw === undefined) continue;
+    const qty = Number(raw);
+    if (!Number.isFinite(qty) || qty < 0) {
+      dialogError.value = "كمية المرتجع يجب ألا تكون سالبة";
+      return;
+    }
+    if (qty === 0) continue;
+    if (qty > row.available) {
+      dialogError.value = `الكمية المرتجعة أكبر من المتاح للصنف "${row.name}"، المتاح ${fmtQty(row.available)}`;
+      return;
+    }
+    items.push({
+      invoice_item_id: Number(row.invoice_item_id),
+      qty: String(qty),
+    });
+  }
+  if (!items.length) {
+    dialogError.value = "يجب إدخال كمية لسطر واحد على الأقل";
+    return;
+  }
+
   if (editingReturnId.value) {
     busy.value = true;
-    dialogError.value = "";
     try {
       await http.put(`/visits/${id.value}/returns/${editingReturnId.value}`, {
-        items: [
-          {
-            invoice_item_id: returnForm.value.lineId,
-            qty: returnForm.value.qty,
-          },
-        ],
+        items,
         notes: returnForm.value.notes,
       });
       await load();
@@ -1254,17 +1444,14 @@ async function saveReturn() {
   if (
     await mutate("returns", {
       invoice_id: returnForm.value.invoiceId,
-      items: [
-        { invoice_item_id: returnForm.value.lineId, qty: returnForm.value.qty },
-      ],
+      items,
       notes: returnForm.value.notes,
       client_uuid: returnForm.value.clientUuid,
     })
   )
     returnForm.value = {
       invoiceId: null,
-      lineId: null,
-      qty: "",
+      quantities: {},
       notes: "",
       clientUuid: uuid(),
     };

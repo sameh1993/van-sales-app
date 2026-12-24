@@ -1,5 +1,5 @@
 const DB_NAME = 'van-sales-offline';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -8,7 +8,7 @@ function openDb() {
       const db = request.result;
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
       if (!db.objectStoreNames.contains('sync_queue')) db.createObjectStore('sync_queue', { keyPath: 'client_uuid' });
-      for (const store of ['customers', 'items', 'prices', 'promotions', 'stock']) {
+      for (const store of ['customers', 'items', 'prices', 'promotions', 'stock', 'categories', 'outstanding_invoices', 'app_meta']) {
         if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: 'id' });
       }
     };
@@ -81,6 +81,63 @@ export async function updateQueue(entry) {
     tx.objectStore('sync_queue').put(entry);
     tx.oncomplete = resolve;
     tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function cacheCategories(categories) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('categories', 'readwrite');
+    for (const cat of categories) tx.objectStore('categories').put(cat);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getCategories() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('categories').objectStore('categories').getAll();
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function cacheOutstandingInvoices(invoices) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('outstanding_invoices', 'readwrite');
+    for (const inv of invoices) tx.objectStore('outstanding_invoices').put(inv);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getOutstandingInvoices() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('outstanding_invoices').objectStore('outstanding_invoices').getAll();
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function cacheAppMeta(key, value) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('app_meta', 'readwrite');
+    tx.objectStore('app_meta').put({ key, value, savedAt: Date.now() });
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getAppMeta(key) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('app_meta').objectStore('app_meta').get(key);
+    request.onsuccess = () => resolve(request.result ? request.result.value : null);
+    request.onerror = () => reject(request.error);
   });
 }
 

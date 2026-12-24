@@ -7,6 +7,7 @@ import ForecastDetail from '@/pages/ForecastDetail.vue';
 import ForecastForm from '@/pages/ForecastForm.vue';
 import InvoiceList from '@/pages/InvoiceList.vue';
 import InvoiceForm from '@/pages/InvoiceForm.vue';
+import InvoiceReceipt from '@/pages/InvoiceReceipt.vue';
 import UrgentVisits from '@/pages/UrgentVisits.vue';
 import Visits from '@/pages/Visits.vue';
 import VisitDetail from '@/pages/VisitDetail.vue';
@@ -16,6 +17,7 @@ import Settlement from '@/pages/Settlement.vue';
 import CashRemittance from '@/pages/CashRemittance.vue';
 import Treasury from '@/pages/Treasury.vue';
 import TeamFollowup from '@/pages/TeamFollowup.vue';
+import Targets from '@/pages/Targets.vue';
 import NotFound from '@/pages/NotFound.vue';
 import RepToRepTransfer from '@/pages/RepToRepTransfer.vue';
 
@@ -36,10 +38,12 @@ const router = createRouter({
         { path: 'invoices', name: 'invoices', component: InvoiceList, meta: { repOnly: true } },
         { path: 'invoices/new', name: 'invoice-new', component: InvoiceForm, meta: { repOnly: true } },
         { path: 'invoices/:id/edit', name: 'invoice-edit', component: InvoiceForm, props: true, meta: { repOnly: true, mode: 'edit' } },
+        { path: 'invoices/:id/receipt', name: 'invoice-receipt', component: InvoiceReceipt, props: true, meta: { repOnly: true } },
         { path: 'settlements', name: 'settlements', component: Settlement, meta: { settlementAccess: true } },
         { path: 'cash-remittances', name: 'cash-remittances', component: CashRemittance, meta: { remittanceAccess: true } },
         { path: 'treasury', name: 'treasury', component: Treasury, meta: { repOnly: true, treasuryAccess: true } },
         { path: 'team-followup', name: 'team-followup', component: TeamFollowup, meta: { followupAccess: true } },
+        { path: 'targets', name: 'targets', component: Targets, meta: { followupAccess: true } },
         { path: 'visits', name: 'visits', component: Visits, meta: { visitAccess: true } },
         { path: 'visits/:id', name: 'visit-detail', component: VisitDetail, props: true, meta: { visitAccess: true } },
         { path: 'visits/urgent', name: 'urgent-visits', component: UrgentVisits, meta: { repOnly: true } },
@@ -97,6 +101,7 @@ const TITLES = {
   'cash-remittances': 'التوريد النقدي',
   treasury: 'خزنتي',
   'team-followup': 'متابعة الفريق',
+  targets: 'أهداف المندوبين',
 };
 
 router.afterEach((to) => {

@@ -4,6 +4,7 @@
  */
 
 const invoiceReturnModel = require('../models/invoiceReturnModel');
+const invoiceModel = require('../models/invoiceModel');
 const invoiceReturnService = require('../services/invoiceReturnService');
 const { safeMessage } = require('../middleware/asyncHandler');
 const authorizationModel = require('../models/authorizationModel');
@@ -12,9 +13,12 @@ function returnScope(req) {
   return authorizationModel.allowedRepIds(req.authorization, 'invoice_return.view');
 }
 
-function canSeeReturn(req, repId) {
-  const scope = returnScope(req);
+function canAccessRep(scope, repId) {
   return scope === null || (Array.isArray(scope) && scope.includes(Number(repId)));
+}
+
+function canSeeReturn(req, repId) {
+  return canAccessRep(returnScope(req), repId);
 }
 
 // قائمة مرتجعات العملاء: المندوب يشوف مرتجعاته بس
@@ -34,7 +38,12 @@ async function index(req, res) {
 
 // مرتجع جديد (مندوب) — ممكن تيجي الفاتورة أو الزيارة من الرابط
 async function newForm(req, res) {
-  const form = await invoiceReturnService.formData(req.session.user.repId, {
+  const scope = authorizationModel.allowedRepIds(req.authorization, 'invoice_return.create');
+  if (Array.isArray(scope) && !scope.length) {
+    req.flash('error', 'ليس لديك صلاحية لتسجيل مرتجع');
+    return res.redirect('/invoice-returns');
+  }
+  const form = await invoiceReturnService.formData(scope, {
     invoiceId: req.query.invoice_id || null,
     visitId: req.query.visit_id || null,
   });
@@ -48,10 +57,18 @@ async function newForm(req, res) {
 
 async function create(req, res) {
   try {
+    const scope = authorizationModel.allowedRepIds(req.authorization, 'invoice_return.create');
+    const invoiceId = Number(req.body.invoice_id);
+    const invoice = Number.isInteger(invoiceId) && invoiceId > 0
+      ? await invoiceModel.findForReturn(invoiceId, null, false)
+      : null;
+    if (!invoice) throw new Error('الفاتورة غير موجودة');
+    if (!canAccessRep(scope, invoice.rep_id)) throw new Error('ليس لديك صلاحية على هذه الفاتورة');
+
     const result = await invoiceReturnService.create({
-      repId: req.session.user.repId,
+      repId: invoice.rep_id,
       userId: req.session.user.id,
-      invoiceId: req.body.invoice_id,
+      invoiceId: invoice.id,
       visitId: req.body.visit_id || null,
       itemIds: req.body.invoice_item_id,
       qtys: req.body.qty,
@@ -89,53 +106,63 @@ async function view(req, res) {
     doc: data.doc,
     items: data.items,
     docItems: data.items,
-    canEdit: data.doc.status === 'draft' && canEditReturn(req, data.doc.rep_id),
+    canEdit: ['draft', 'active'].includes(data.doc.status) && canEditReturn(req, data.doc.rep_id),
     canCancel: data.doc.status !== 'cancelled' && canSeeReturn(req, data.doc.rep_id),
   });
 }
 
 function canEditReturn(req, repId) {
   const scope = authorizationModel.allowedRepIds(req.authorization, 'invoice_return.update');
-  return scope === null || (Array.isArray(scope) && scope.includes(Number(repId)));
+  return canAccessRep(scope, repId);
 }
 
-// نموذج تعديل المرتجع (مسودة فقط)
+// نموذج تعديل المرتجع (مسودة أو مرحّل — المرحّل يُعكس ثم يُعاد ترحيله)
 async function editForm(req, res) {
   const ret = await invoiceReturnModel.findDetail(req.params.id);
   if (!ret) {
     req.flash('error', 'المرتجع غير موجود');
     return res.redirect('/invoice-returns');
   }
-  if (ret.status !== 'draft') {
-    req.flash('error', 'لا يمكن تعديل مرتجع غير مسودة');
+  if (!['draft', 'active'].includes(ret.status)) {
+    req.flash('error', 'لا يمكن تعديل مرتجع ملغى');
     return res.redirect('/invoice-returns/' + req.params.id);
   }
   if (!canEditReturn(req, ret.rep_id)) {
     req.flash('error', 'ليس لديك صلاحية تعديل هذا المرتجع');
     return res.redirect('/invoice-returns/' + req.params.id);
   }
-  const form = await invoiceReturnService.formData(req.session.user.repId, {
+  const scope = authorizationModel.allowedRepIds(req.authorization, 'invoice_return.update');
+  const form = await invoiceReturnService.formData(scope, {
     invoiceId: ret.invoice_id,
     visitId: ret.visit_id,
   });
-  const items = await invoiceReturnModel.items(req.params.id);
+  const returnItems = await invoiceReturnModel.items(req.params.id);
 
   res.render('invoice_returns/edit', {
     pageTitle: 'تعديل المرتجع ' + ret.return_no,
     active: 'invoice_returns',
     doc: ret,
     ...form,
-    items,
+    docItems: returnItems,
   });
 }
 
 // تعديل المرتجع (معاملة ذرية: عكس القديم ثم تسجيل الجديد)
 async function update(req, res) {
   try {
+    const detail = await invoiceReturnModel.findDetail(req.params.id);
+    if (!detail) throw new Error('المرتجع غير موجود');
+    const scope = authorizationModel.allowedRepIds(req.authorization, 'invoice_return.update');
+    if (!canAccessRep(scope, detail.rep_id)) throw new Error('ليس لديك صلاحية تعديل هذا المرتجع');
+    if (!['draft', 'active'].includes(detail.status)) throw new Error('لا يمكن تعديل مرتجع ملغى');
+
+    const visitId = Number(req.body.visit_id) || Number(detail.visit_id);
+    if (!visitId) throw new Error('الزيارة غير محددة');
+
     const result = await invoiceReturnService.updateInVisit({
-      visitId: req.body.visit_id || null,
-      returnId: req.params.id,
-      repId: req.session.user.repId,
+      visitId,
+      returnId: Number(req.params.id),
+      repId: detail.rep_id,
       userId: req.session.user.id,
       itemIds: req.body.invoice_item_id,
       qtys: req.body.qty,
@@ -154,7 +181,8 @@ async function update(req, res) {
 async function cancel(req, res) {
   try {
     const detail = await invoiceReturnModel.findDetail(req.params.id);
-    if (!detail || !canSeeReturn(req, detail.rep_id)) {
+    const scope = authorizationModel.allowedRepIds(req.authorization, 'invoice_return.create');
+    if (!detail || !canAccessRep(scope, detail.rep_id)) {
       req.flash('error', 'ليس لديك صلاحية على هذا المرتجع');
       return res.redirect('/invoice-returns');
     }

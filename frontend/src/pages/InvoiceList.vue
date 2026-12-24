@@ -157,14 +157,25 @@ const totalDebt = ref('0.0000');
 const debtPageCount = computed(() => Math.max(1, Math.ceil(debtTotal.value / debtPageSize)));
 const pendingQueue = ref([]);
 const pendingQueueLabel = computed(() => {
-  const review = pendingQueue.value.filter((item) => item.status === 'review').length;
-  return review ? `${review} تحتاج مراجعة` : 'في انتظار المزامنة';
+  const review = pendingQueue.value.filter((item) => item.status === 'review' || item.status === 'needs_review').length;
+  const failed = pendingQueue.value.filter((item) => item.status === 'failed').length;
+  const pending = pendingQueue.value.filter((item) => item.status === 'pending').length;
+  const parts = [];
+  if (pending) parts.push(`${pending} في الانتظار`);
+  if (failed) parts.push(`${failed} فشلت`);
+  if (review) parts.push(`${review} تحتاج مراجعة`);
+  return parts.length ? parts.join(' ، ') : 'في انتظار المزامنة';
 });
 
 const STATUS_META = {
   draft: { label: 'مسودة', color: 'orange' },
   active: { label: 'مرحّلة', color: 'teal' },
   cancelled: { label: 'ملغاة', color: 'grey' },
+  pending: { label: 'في الانتظار', color: 'amber' },
+  synced: { label: 'متزامنة', color: 'positive' },
+  failed: { label: 'فشلت', color: 'negative' },
+  needs_review: { label: 'تحتاج مراجعة', color: 'warning' },
+  review: { label: 'تحتاج مراجعة', color: 'warning' },
 };
 
 function statusMeta(status) {
@@ -233,6 +244,11 @@ function changeDebtPage(delta) {
 async function syncPending() {
   await syncQueue(http);
   pendingQueue.value = (await listQueue()).filter((item) => item.status !== 'synced');
+}
+
+async function retryItem(item) {
+  await syncQueue(http);
+  pendingQueue.value = (await listQueue()).filter((i) => i.status !== 'synced');
 }
 
 watch(activeTab, (tab) => {

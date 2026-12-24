@@ -100,6 +100,7 @@
     <q-page-container>
       <q-page class="q-pa-md">
         <div class="app-page">
+          <ConnectionStatus />
           <router-view />
         </div>
       </q-page>
@@ -112,6 +113,7 @@ import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { Notify } from 'quasar';
 import { useAuthStore } from '@/stores/auth';
+import ConnectionStatus from '@/components/ConnectionStatus.vue';
 
 const auth = useAuthStore();
 const { user } = storeToRefs(auth);

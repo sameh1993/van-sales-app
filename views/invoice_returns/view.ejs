@@ -4,7 +4,7 @@
     <div>
       <h5 class="mb-1"><i class="fa-solid fa-rotate-left ms-1"></i> <%= doc.return_no %></h5>
       <div class="text-muted small">
-        الفاتورة الأصلية: <strong class="num"><%= doc.invoice_no %></strong> ·
+        الفاتورة الأصلية: <strong class="num"><%= doc.invoice_no %> — <%= format.formatDate(doc.invoice_date) %></strong> ·
         العميل: <strong><%= doc.customer_name %></strong> ·
         المندوب: <strong><%= doc.rep_name %></strong>
       </div>
@@ -18,6 +18,10 @@
       <% if (doc.notes) { %><div class="text-muted small mt-1">ملاحظات: <%= doc.notes %></div><% } %>
     </div>
     <div class="text-end">
+      <div class="text-muted small mb-1">
+        إجمالي الفاتورة: <span class="num"><%= Number(doc.invoice_grand_total || 0).toLocaleString('en-US', {maximumFractionDigits:2}) %></span> ج.م ·
+        المتبقي: <span class="num"><%= Number(doc.invoice_remaining_amount || 0).toLocaleString('en-US', {maximumFractionDigits:2}) %></span> ج.م
+      </div>
       <span class="badge-status <%= doc.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %>">
         <%= doc.refund_type === 'cash' ? 'رد كاش من الخزنة' : 'خصم من رصيد العميل' %>
       </span>

@@ -46,50 +46,18 @@
       </div>
 
       <template v-else-if="dayClose">
+        <!-- بطاقة واحدة فقط: قيمة الفاتورة الإجمالية -->
         <div class="row q-col-gutter-md q-mb-md">
-          <div class="col-6 col-md-3">
+          <div class="col-12 col-md-4">
             <q-card flat bordered><q-card-section>
-              <div class="text-caption text-grey-7">الزيارات</div>
-              <div class="text-h6 text-weight-bold num">{{ dayClose.activities_summary.visits_count }}</div>
-            </q-card-section></q-card>
-          </div>
-          <div class="col-6 col-md-3">
-            <q-card flat bordered><q-card-section>
-              <div class="text-caption text-grey-7">الفواتير</div>
-              <div class="text-h6 text-weight-bold num">{{ dayClose.activities_summary.invoices_count }}</div>
-              <div class="text-caption text-grey-7 num">
-                كاش {{ fmtMoney(dayClose.activities_summary.invoices_cash) }} · آجل {{ fmtMoney(dayClose.activities_summary.invoices_credit) }}
+              <div class="text-caption text-grey-7">قيمه الفاتورة الإجمالية</div>
+              <div class="text-h6 text-weight-bold num text-primary">
+                {{ fmtMoney(dayClose.activities_summary.invoices_cash) }} · كاش
+                {{ fmtMoney(dayClose.activities_summary.invoices_credit) }} · آجل
               </div>
-            </q-card-section></q-card>
-          </div>
-          <div class="col-6 col-md-3">
-            <q-card flat bordered><q-card-section>
-              <div class="text-caption text-grey-7">المرتجعات</div>
-              <div class="text-h6 text-weight-bold num">{{ dayClose.activities_summary.returns_count }}</div>
-              <div class="text-caption text-grey-7 num">{{ fmtMoney(dayClose.activities_summary.returns) }} ج.م</div>
-            </q-card-section></q-card>
-          </div>
-          <div class="col-6 col-md-3">
-            <q-card flat bordered><q-card-section>
-              <div class="text-caption text-grey-7">التحصيلات</div>
-              <div class="text-h6 text-weight-bold num">{{ dayClose.activities_summary.collections_count }}</div>
-              <div class="text-caption text-grey-7 num">{{ fmtMoney(dayClose.activities_summary.collections) }} ج.م</div>
-            </q-card-section></q-card>
-          </div>
-        </div>
-
-        <div class="row q-col-gutter-md q-mb-md">
-          <div class="col-12 col-md-6">
-            <q-card flat bordered><q-card-section>
-              <div class="text-caption text-grey-7">الكاش المفروض في الخزنة</div>
-              <div class="text-h6 text-weight-bold num text-primary">{{ fmtMoney(dayClose.activities_summary.cash_due) }} ج.م</div>
-            </q-card-section></q-card>
-          </div>
-          <div class="col-12 col-md-6">
-            <q-card flat bordered><q-card-section>
-              <div class="text-caption text-grey-7">البضاعة المفروض تفضل معك</div>
-              <div class="text-h6 text-weight-bold num text-teal">{{ fmtQty(dayClose.activities_summary.goods_due) }}</div>
-              <div class="text-caption text-grey-7">{{ dayClose.activities_summary.goods_items }} صنف</div>
+              <div class="text-caption text-grey-7 num">
+                الإجمالي: {{ fmtMoney(moneyAdd(dayClose.activities_summary.invoices_cash, dayClose.activities_summary.invoices_credit)) }} ج.م
+              </div>
             </q-card-section></q-card>
           </div>
         </div>
@@ -333,6 +301,7 @@ import { computed, onMounted, ref } from 'vue';
 import { Notify } from 'quasar';
 import http, { apiError, uuid } from '@/api/http';
 import { useAuthStore } from '@/stores/auth';
+import { listQueue } from '@/api/offlineStore';
 
 const auth = useAuthStore();
 const dayClose = ref(null);
@@ -403,6 +372,11 @@ function formatDateTime(value) {
   return date.toLocaleString('ar-EG');
 }
 
+/** جمع قيمتين ماليتين بنظام 4 كسور عشرية (BigInt) */
+function moneyAdd(a, b) {
+  return fmtUnits(toUnits(String(a ?? '0')) + toUnits(String(b ?? '0')));
+}
+
 async function loadDayClose() {
   if (!auth.isRep || !repId.value) return;
   dayCloseLoading.value = true;
@@ -419,6 +393,20 @@ async function loadDayClose() {
 
 async function closeDay() {
   if (!dayClose.value || dayClose.value.locked || closeSaving.value) return;
+
+  // منع إقفال اليوم إذا كانت هناك فواتير محلية غير مزامنة
+  try {
+    const queue = await listQueue();
+    const pending = queue.filter((item) => item.status === 'pending' || item.status === 'failed' || item.status === 'needs_review');
+    if (pending.length > 0) {
+      dayCloseError.value = `لا يمكن إقفال اليوم: يوجد ${pending.length} عملية محلية غير مزامنة (في الانتظار / فشلت / تحتاج مراجعة). يرجى المزامنة أولاً.`;
+      Notify.create({ type: 'negative', message: dayCloseError.value });
+      return;
+    }
+  } catch (_e) {
+    // إذا فشل قراءة الطابور المحلي، نكمل الإقفال (الخادم هو المصدر النهائي)
+  }
+
   closeSaving.value = true;
   dayCloseError.value = '';
   try {

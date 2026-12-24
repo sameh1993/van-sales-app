@@ -138,6 +138,7 @@ import { computed, onMounted, ref } from 'vue';
 import { Notify } from 'quasar';
 import http, { apiError, uuid } from '@/api/http';
 import { useAuthStore } from '@/stores/auth';
+import { listQueue } from '@/api/offlineStore';
 
 const auth = useAuthStore();
 const meta = ref(null);
@@ -237,6 +238,20 @@ async function load() {
 
 async function submit() {
   if (!canSubmit.value) return;
+
+  // منع التوريد النقدي إذا كانت هناك عمليات محلية غير مزامنة
+  try {
+    const queue = await listQueue();
+    const pending = queue.filter((item) => item.status === 'pending' || item.status === 'failed' || item.status === 'needs_review');
+    if (pending.length > 0) {
+      error.value = `لا يمكن توريد النقدية: يوجد ${pending.length} عملية محلية غير مزامنة (في الانتظار / فشلت / تحتاج مراجعة). يرجى المزامنة أولاً.`;
+      Notify.create({ type: 'negative', message: error.value });
+      return;
+    }
+  } catch (_e) {
+    // إذا فشل قراءة الطابور المحلي، نكمل الإجراء (الخادم هو المصدر النهائي)
+  }
+
   saving.value = true;
   error.value = '';
   try {

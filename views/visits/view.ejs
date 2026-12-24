@@ -132,7 +132,7 @@
       <% returns.forEach(r => { %>
       <tr class="<%= r.status === 'active' ? 'table-active' : '' %>">
         <td class="num"><%= r.return_no %></td>
-        <td class="num"><%= r.invoice_no %></td>
+        <td class="num"><%= r.invoice_no %> — <%= format.formatDate(r.invoice_date) %></td>
         <td><span class="badge-status <%= r.refund_type === 'cash' ? 'badge-approved' : 'badge-proposed' %> d-block"><%= r.refund_type === 'cash' ? 'نقدي' : 'خصم آجل' %></span></td>
         <td class="num fw-bold"><%= format.formatCurrency(r.grand_total) %></td>
         <td class="num"><%= format.formatDate(r.return_date) %></td>
@@ -159,56 +159,67 @@
 
 <% if (visit.status === 'open' && role === 'rep') { %>
 <div class="card-x" dir="rtl">
-  <h5><i class="fa-solid fa-money-bill-wave ms-1"></i> تحصيل على فواتير محددة</h5>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <h5 class="mb-0"><i class="fa-solid fa-money-bill-wave ms-1"></i> تحصيل على فواتير محددة</h5>
+    <span class="text-muted small">المبالغ محسوبة بعد خصم المرتجعات</span>
+  </div>
   <div class="row g-3 mb-3">
     <div class="col-md-4">
-      <label class="form-label">مديونية العميل الإجمالية (قبل التحصيل)</label>
-      <input class="form-control num" type="number" step="0.0001" value="<%= Number(totalOutstanding || 0).toFixed(4) %>" readonly>
+      <label class="form-label">إجمالي المديونية (بعد المرتجع)</label>
+      <input class="form-control num" type="text" dir="ltr" value="<%= Number(totalOutstanding || 0).toFixed(4) %>" readonly>
     </div>
     <div class="col-md-4">
-      <label class="form-label">المبلغ المحصل في هذه الزيارة</label>
-      <input class="form-control num" type="number" step="0.0001" value="0" id="collectedTotal" readonly>
+      <label class="form-label">المبلغ المحصّل</label>
+      <input class="form-control num" type="text" dir="ltr" value="0.0000" id="collectedTotal" readonly>
     </div>
-    <div class="col-md-4 d-flex align-items-end">
-      <label class="form-label mb-0">مديونية العميل بعد التحصيل</label>
-      <input class="form-control num" type="number" step="0.0001" value="<%= Number(totalOutstanding || 0).toFixed(4) %>" id="remainingTotal" readonly>
+    <div class="col-md-4">
+      <label class="form-label">المتبقي بعد التحصيل</label>
+      <input class="form-control num" type="text" dir="ltr" value="<%= Number(totalOutstanding || 0).toFixed(4) %>" id="remainingTotal" data-initial="<%= Number(totalOutstanding || 0) %>" readonly>
     </div>
   </div>
   <% if (openInvoices && openInvoices.length) { %>
   <form method="POST" action="/visits/<%= visit.id %>/collections" id="collectionForm">
     <input type="hidden" name="customer_id" value="<%= visit.customer_id %>">
+    <input type="hidden" name="amount" id="collectionAmount" value="0.0000">
     <div class="table-responsive">
-    <table class="table table-column-shadow mb-0">
+    <table class="table table-column-shadow mb-0 align-middle">
       <thead>
         <tr>
-          <th class="text-end">الفاتورة</th>
-          <th class="text-end fw-bold" style="max-width:120px">المتبقي قبل</th>
-          <th style="max-width:140px">المبلغ المحصل</th>
-          <th class="text-end fw-bold" style="max-width:120px">المتبقي بعد</th>
-          <th></th>
+          <th class="text-end">رقم الفاتورة</th>
+          <th class="text-end">التاريخ</th>
+          <th class="text-end">الإجمالي</th>
+          <th class="text-end">المرتجع</th>
+          <th class="text-end">المدفوع</th>
+          <th class="text-end fw-bold">المتبقي قبل</th>
+          <th class="text-center" style="min-width:140px">مبلغ التحصيل</th>
+          <th class="text-end fw-bold">المتبقي بعد</th>
         </tr>
       </thead>
       <tbody>
         <% openInvoices.forEach((inv) => { %>
         <tr class="table-row-hover">
-          <td class="num"><%= inv.invoice_no %></td>
-          <td class="num fw-bold" id="before-<%= inv.id %>"><%= Number(inv.remaining_amount).toFixed(4) %></td>
+          <td class="num fw-bold"><%= inv.invoice_no %></td>
+          <td class="num"><%= format.formatDate(inv.invoice_date) %></td>
+          <td class="num"><%= Number(inv.grand_total || 0).toFixed(4) %></td>
+          <td class="num text-negative"><%= Number(inv.returned_amount || 0).toFixed(4) %></td>
+          <td class="num"><%= Number(inv.paid_amount || 0).toFixed(4) %></td>
+          <td class="num fw-bold" id="before-<%= inv.id %>"><%= Number(inv.remaining_amount || 0).toFixed(4) %></td>
           <td style="max-width:160px">
             <input type="hidden" name="alloc_invoice_id" value="<%= inv.id %>">
-            <input name="alloc_amount" class="form-control form-control-sm num alloc-amount" type="number" min="0" max="<%= inv.remaining_amount %>" step="0.0001" value="0" data-invoice-id="<%= inv.id %>" data-remaining="<%= inv.remaining_amount %>">
+            <input name="alloc_amount" class="form-control form-control-sm num alloc-amount" type="number" min="0" step="0.0001" value="0" data-invoice-id="<%= inv.id %>" data-remaining="<%= Number(inv.remaining_amount || 0) %>">
           </td>
-          <td class="num fw-bold" id="after-<%= inv.id %>"><%= Number(inv.remaining_amount).toFixed(4) %></td>
-          <td></td>
+          <td class="num fw-bold" id="after-<%= inv.id %>"><%= Number(inv.remaining_amount || 0).toFixed(4) %></td>
         </tr>
         <% }) %>
       </tbody>
     </table>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 mt-3">
       <button class="btn btn-brand d-flex gap-2"><i class="fa-solid fa-check ms-1"></i> تسجيل التحصيل</button>
       <a href="/visits/<%= visit.id %>" class="btn btn-outline-secondary d-flex gap-1"><i class="fa-solid fa-arrow-left ms-1"></i> إلغاء والرجوع</a>
     </div>
-  <% } else { %><div class="text-muted">لا توجد فواتير آجلة مفتوحة لهذا العميل.</div><% } %>
+  </form>
+  <% } else { %><div class="text-muted">لا توجد فواتير عليها متبقي للتحصيل.</div><% } %>
 </div>
 <% } %>
 
@@ -226,27 +237,26 @@
   // Collection calculation script
   (() => {
     const inputs = document.querySelectorAll('.alloc-amount');
-    const beforeCells = document.querySelectorAll('[id^="before-"]');
-    const afterCells = document.querySelectorAll('[id^="after-"]');
     const collectedTotalEl = document.getElementById('collectedTotal');
     const remainingTotalEl = document.getElementById('remainingTotal');
+    const collectionAmountEl = document.getElementById('collectionAmount');
 
     function calc() {
       let collected = 0;
       inputs.forEach(input => {
-        const val = Number(input.value) || 0;
+        const raw = Number(input.value) || 0;
+        const val = raw > 0 ? raw : 0;
         const remaining = Number(input.dataset.remaining) || 0;
         const invoiceId = input.dataset.invoiceId;
         collected += val;
-        const beforeCell = document.getElementById('before-' + invoiceId);
         const afterCell = document.getElementById('after-' + invoiceId);
-        if (beforeCell) beforeCell.textContent = remaining.toFixed(4);
-        if (afterCell) afterCell.textContent = (remaining - val).toFixed(4);
+        if (afterCell) afterCell.textContent = Math.max(0, remaining - val).toFixed(4);
       });
-      if (collectedTotalEl) collectedTotalEl.textContent = collected.toFixed(4);
+      if (collectedTotalEl) collectedTotalEl.value = collected.toFixed(4);
+      if (collectionAmountEl) collectionAmountEl.value = collected.toFixed(4);
       if (remainingTotalEl) {
-        const initial = Number(remainingTotalEl.dataset.initial || remainingTotalEl.value);
-        remainingTotalEl.textContent = (initial - collected).toFixed(4);
+        const initial = Number(remainingTotalEl.dataset.initial || 0);
+        remainingTotalEl.value = Math.max(0, initial - collected).toFixed(4);
       }
     }
     inputs.forEach(input => input.addEventListener('input', calc));

@@ -14,7 +14,8 @@ const documentSequenceModel = require('./documentSequenceModel');
 const dayCloseModel = require('./dayCloseModel');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const LIST_SQL = `SELECT ir.*, inv.invoice_no, c.name AS customer_name,
+const LIST_SQL = `SELECT ir.*, inv.invoice_no AS invoice_no, inv.invoice_date AS invoice_date, inv.grand_total AS invoice_grand_total, inv.returned_amount AS invoice_returned_amount, inv.remaining_amount AS invoice_remaining_amount, inv.payment_status AS invoice_payment_status,
+    c.name AS customer_name,
     u.name AS rep_name, v.visit_no, v.visit_date
   FROM invoice_returns ir
   JOIN invoices inv ON inv.id = ir.invoice_id
@@ -111,6 +112,24 @@ async function insertItem(item, conn) {
   );
 }
 
+/** قراءة سطور المرتجع من الطلب: تجاهل الكميات الصفرية، رفض التكرار، واشتراط سطر موجب واحد. */
+function parseReturnLines(itemIds, qtys) {
+  const toArray = (value) => Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
+  const lines = new Map();
+  const ids = toArray(itemIds);
+  const quantities = toArray(qtys);
+  for (let i = 0; i < ids.length; i++) {
+    if (!ids[i]) continue;
+    const qty = money.round(quantities[i] || '0', 2);
+    if (!money.gt(qty, 0)) continue;
+    const key = String(Number(ids[i]));
+    if (lines.has(key)) throw new Error('لا يمكن تكرار نفس صنف الفاتورة في نفس المرتجع');
+    lines.set(key, qty);
+  }
+  if (!lines.size) throw new Error('يجب إدخال كمية لسطر واحد على الأقل');
+  return lines;
+}
+
 module.exports = {
   list,
   findDetail,
@@ -129,18 +148,7 @@ module.exports = {
   /** إنشاء مسودة مرتجع مرتبطة بزيارة؛ لا يحدث مخزونًا أو رصيدًا أو قيدًا. */
   async createDraft({ repId, userId, invoiceId, visitId, itemIds, qtys, notes, clientUuid }) {
     if (clientUuid && !UUID_RE.test(String(clientUuid))) throw new Error('معرّف طلب المرتجع غير صالح');
-    const toArray = (value) => Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
-    const merged = new Map();
-    const ids = toArray(itemIds);
-    const quantities = toArray(qtys);
-    for (let i = 0; i < ids.length; i++) {
-      if (!ids[i]) continue;
-      const qty = money.round(quantities[i] || '0', 2);
-      if (!money.gt(qty, 0)) continue;
-      const key = String(ids[i]);
-      merged.set(key, money.add(merged.get(key) || '0.0000', qty));
-    }
-    if (!merged.size) throw new Error('أضف كمية لسطر واحد على الأقل');
+    const merged = parseReturnLines(itemIds, qtys);
 
     const conn = await pool.getConnection();
     try {
@@ -149,7 +157,10 @@ module.exports = {
       if (replay) {
         if (Number(replay.rep_id) !== Number(repId)) throw new Error('مفتاح الطلب مستخدم لمرتجع آخر');
         await conn.commit();
-        return { returnId: Number(replay.id), returnNo: replay.return_no, grandTotal: String(replay.grand_total), status: replay.status };
+        return {
+          returnId: Number(replay.id), returnNo: replay.return_no,
+          grandTotal: String(replay.grand_total), status: replay.status, replay: true,
+        };
       }
 
       const invoice = await invoiceModel.findForReturn(invoiceId, conn);
@@ -187,7 +198,7 @@ module.exports = {
         if (!item) throw new Error('سطر الفاتورة غير موجود');
         const remaining = money.sub(item.qty, item.returned_qty);
         if (money.gt(qty, remaining)) {
-          throw new Error(`الكمية المرتجعة أكبر من المتاح للصنف "${item.name}". المتاح ${remaining} والمطلوب ${qty}`);
+          throw new Error(`الكمية المرتجعة أكبر من المتاح للصنف "${item.name}"، المتاح ${remaining}`);
         }
         const netUnitPrice = money.div(item.line_total, item.qty);
         const lineTotal = money.round(money.mulQty(netUnitPrice, qty), 4);
@@ -215,6 +226,10 @@ module.exports = {
       for (const line of lines) {
         await module.exports.insertItem({ returnId, ...line }, conn);
       }
+      await invoiceModel.recalculateInvoiceBalance(conn, invoice.id);
+      await invoiceModel.recalculateVisitCreditInvoices(conn, {
+        visitId: resolvedVisitId, customerId: invoice.customer_id, repId: invoice.rep_id,
+      });
       await conn.commit();
       return { returnNo, returnId, grandTotal, status: 'draft' };
     } catch (err) {
@@ -227,18 +242,7 @@ module.exports = {
 
   /** تعديل مرتجع مسودة أو مرحَّل داخل زيارة مفتوحة؛ المرحَّل يُعكس ثم يُعاد تسجيله في معاملة واحدة. */
   async updateInVisit({ visitId, returnId, repId, userId, itemIds, qtys, notes }) {
-    const toArray = (value) => Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
-    const merged = new Map();
-    const ids = toArray(itemIds);
-    const quantities = toArray(qtys);
-    for (let i = 0; i < ids.length; i++) {
-      if (!ids[i]) continue;
-      const qty = money.round(quantities[i] || '0', 2);
-      if (!money.gt(qty, 0)) continue;
-      const key = Number(ids[i]);
-      merged.set(key, money.add(merged.get(key) || '0', qty));
-    }
-    if (!merged.size) throw new Error('أضف كمية لصنف مرتجع واحد على الأقل');
+    const merged = parseReturnLines(itemIds, qtys);
 
     const conn = await pool.getConnection();
     try {
@@ -280,8 +284,8 @@ module.exports = {
             refId: Number(returnId),
           });
         }
-        if (ret.refund_type === 'credit' && money.gt(ret.grand_total, 0)) {
-          await customerModel.addBalance(ret.customer_id, ret.grand_total, conn);
+        if (ret.refund_type === 'credit') {
+          if (money.gt(ret.grand_total, 0)) await customerModel.addBalance(ret.customer_id, ret.grand_total, conn);
         } else if (ret.refund_type === 'cash' && money.gt(ret.grand_total, 0)) {
           await treasuryModel.applyTransaction(conn, {
             toTreasuryId: ret.treasury_id,
@@ -293,18 +297,10 @@ module.exports = {
             createdBy: userId,
           });
         }
-        const returned = money.sub(invoice.returned_amount || '0.0000', ret.grand_total);
-        const safeReturned = money.lt(returned, 0) ? '0.0000' : returned;
-        const remaining = money.sub(money.sub(invoice.grand_total, invoice.paid_amount || '0.0000'), safeReturned);
-        const safeRem = money.lt(remaining, 0) ? '0.0000' : remaining;
-        const payStatus = money.isZero(safeRem) ? 'paid' : (money.gt(invoice.paid_amount || 0, 0) ? 'partial' : 'unpaid');
-        await db(conn).query(
-          'UPDATE invoices SET returned_amount=?, remaining_amount=?, payment_status=? WHERE id=?',
-          [safeReturned, safeRem, payStatus, invoice.id]
-        );
         const [entries] = await db(conn).query(
           `SELECT id FROM journal_entries
            WHERE source_type='invoice_return' AND source_id=? AND status='posted'
+             AND event_type LIKE 'return%'
            ORDER BY id DESC LIMIT 1 FOR UPDATE`,
           [returnId]
         );
@@ -322,16 +318,16 @@ module.exports = {
          WHERE ii.invoice_id = ? FOR UPDATE`,
         [returnId, ret.invoice_id]
       );
-      const lineMap = new Map(invLines.map((l) => [Number(l.id), l]));
+      const lineMap = new Map(invLines.map((l) => [String(l.id), l]));
 
       let grandNet = '0.0000';
       let taxTotal = '0.0000';
       const lines = [];
       for (const [invoiceItemId, qty] of merged.entries()) {
-        const line = lineMap.get(invoiceItemId);
-        if (!line) throw new Error('صنف المرتجع غير موجود في الفاتورة');
+        const line = lineMap.get(String(invoiceItemId));
+        if (!line) throw new Error('سطر الفاتورة غير موجود');
         const remaining = money.sub(line.qty, line.returned_qty);
-        if (money.gt(qty, remaining)) throw new Error(`الكمية المرتجعة لـ ${line.name} أكبر من المتاح (${remaining})`);
+        if (money.gt(qty, remaining)) throw new Error(`الكمية المرتجعة أكبر من المتاح للصنف "${line.name}"، المتاح ${remaining}`);
         const unitNet = money.gt(line.qty, 0) ? money.div(line.line_total, line.qty) : '0.0000';
         const lineNet = money.round(money.mulQty(unitNet, qty), 4);
         const lineTax = money.gt(line.qty, 0)
@@ -341,7 +337,7 @@ module.exports = {
         grandNet = money.add(grandNet, lineNet);
         taxTotal = money.add(taxTotal, lineTax);
         lines.push({
-          invoiceItemId,
+          invoiceItemId: Number(invoiceItemId),
           itemId: Number(line.item_id),
           qty,
           stockQty,
@@ -365,6 +361,10 @@ module.exports = {
       if (wasActive) {
         await module.exports.postDraftsForVisit(conn, { id: Number(visitId), rep_id: ret.rep_id, customer_id: ret.customer_id }, userId);
       }
+      await invoiceModel.recalculateInvoiceBalance(conn, ret.invoice_id);
+      await invoiceModel.recalculateVisitCreditInvoices(conn, {
+        visitId: Number(visitId), customerId: ret.customer_id, repId: ret.rep_id,
+      });
 
       try {
         const auditModel = require('./auditModel');
@@ -396,6 +396,9 @@ module.exports = {
       FROM invoice_returns ir WHERE ir.visit_id=? AND ir.status='draft' ORDER BY ir.id FOR UPDATE`,
       [visit.id]
     );
+    const creditPlan = await invoiceModel.buildPreviousReturnCreditPlan(conn, {
+      visitId: Number(visit.id), customerId: Number(visit.customer_id), repId: Number(visit.rep_id),
+    });
     for (const ret of returns) {
       if (Number(ret.rep_id) !== Number(visit.rep_id) || Number(ret.customer_id) !== Number(visit.customer_id)) {
         throw new Error('المرتجع لا يطابق المندوب والعميل المسجلين في الزيارة');
@@ -417,32 +420,43 @@ module.exports = {
         cogsReturn = money.add(cogsReturn, money.mulQty(line.unit_cost || '0.0000', line.stock_qty));
       }
       let receivableCredit = '0.0000';
-      let customerCredit = '0.0000';
+      let advanceCredit = '0.0000';
+      let appliedToCurrentInvoices = '0.0000';
       if (ret.refund_type === 'credit') {
-        receivableCredit = money.gte(invoice.remaining_amount, ret.grand_total)
-          ? ret.grand_total : invoice.remaining_amount;
-        customerCredit = money.sub(ret.grand_total, receivableCredit);
-        // The customer balance is a net position: any excess return becomes credit.
-        // Therefore the full return value reduces the balance, not only the AR part.
+        const previousVisitInvoice = !invoice.visit_id || Number(invoice.visit_id) !== Number(ret.visit_id);
+        const planLine = creditPlan.byReturn.get(Number(ret.id));
+        if (previousVisitInvoice && planLine) {
+          // مرتجع على فاتورة سابقة: المتبقي عليها أولًا، ثم الزائد على فاتورة الزيارة الحالية، ثم رصيد دائن.
+          receivableCredit = planLine.receivableCredit;
+          appliedToCurrentInvoices = planLine.appliedCredit;
+          advanceCredit = planLine.advanceCredit;
+        } else {
+          // مرتجع على فاتورة نفس الزيارة: يُخصم من متبقيها أولًا، والزائد رصيد دائن للعميل.
+          const [[prior]] = await db(conn).query(
+            `SELECT COALESCE(SUM(grand_total),0) AS returned_amount
+             FROM invoice_returns WHERE invoice_id=? AND status='active' AND id<>?`,
+            [ret.invoice_id, ret.id]
+          );
+          const priorReturned = money.round(prior.returned_amount || '0.0000', 4);
+          const rawBefore = money.sub(
+            money.sub(invoice.grand_total || '0.0000', invoice.paid_amount || '0.0000'),
+            priorReturned
+          );
+          const remainingBefore = money.gt(rawBefore, 0) ? rawBefore : '0.0000';
+          receivableCredit = money.gte(remainingBefore, ret.grand_total) ? ret.grand_total : remainingBefore;
+          advanceCredit = money.sub(ret.grand_total, receivableCredit);
+        }
+        // رصيد العميل صافي: يُخصم كامل قيمة المرتجع ويتحول الزائد إلى رصيد دائن.
         if (money.gt(ret.grand_total, 0)) {
           await customerModel.subtractBalance(ret.customer_id, ret.grand_total, conn);
         }
       } else if (money.gt(ret.grand_total, 0)) {
-          await treasuryModel.applyTransaction(conn, {
-            fromTreasuryId: ret.treasury_id, amount: ret.grand_total,
-            type: 'sale_return_cash', refTable: 'invoice_returns', refId: ret.id,
-            description: `مرتجع كاش ${ret.return_no}`, createdBy: userId,
-          });
+        await treasuryModel.applyTransaction(conn, {
+          fromTreasuryId: ret.treasury_id, amount: ret.grand_total,
+          type: 'sale_return_cash', refTable: 'invoice_returns', refId: ret.id,
+          description: `مرتجع كاش ${ret.return_no}`, createdBy: userId,
+        });
       }
-      const returned = money.add(invoice.returned_amount || '0.0000', ret.grand_total);
-      const remaining = money.gt(money.sub(money.sub(invoice.grand_total, invoice.paid_amount), returned), 0)
-        ? money.sub(money.sub(invoice.grand_total, invoice.paid_amount), returned) : '0.0000';
-      const paymentStatus = money.isZero(remaining) ? 'paid'
-        : (money.gt(invoice.paid_amount, 0) || money.gt(returned, 0) ? 'partial' : 'unpaid');
-      await db(conn).query(
-        'UPDATE invoices SET returned_amount=?,remaining_amount=?,payment_status=? WHERE id=?',
-        [returned, remaining, paymentStatus, invoice.id]
-      );
 
       const returnNet = money.sub(ret.grand_total, ret.tax_total || '0.0000');
       const journalLines = [{
@@ -452,11 +466,12 @@ module.exports = {
         accountCode: '2102', debit: ret.tax_total, description: `عكس ضريبة مخرجات ${ret.return_no}`,
       });
       if (ret.refund_type === 'credit') {
-        if (money.gt(receivableCredit, 0)) journalLines.push({
-          accountCode: '1103', credit: receivableCredit, partyType: 'customer', partyId: ret.customer_id,
+        const arCredit = money.add(receivableCredit, appliedToCurrentInvoices);
+        if (money.gt(arCredit, 0)) journalLines.push({
+          accountCode: '1103', credit: arCredit, partyType: 'customer', partyId: ret.customer_id,
         });
-        if (money.gt(customerCredit, 0)) journalLines.push({
-          accountCode: '2104', credit: customerCredit, partyType: 'customer', partyId: ret.customer_id,
+        if (money.gt(advanceCredit, 0)) journalLines.push({
+          accountCode: '2104', credit: advanceCredit, partyType: 'customer', partyId: ret.customer_id,
         });
       } else if (money.gt(ret.grand_total, 0)) {
         journalLines.push({
@@ -469,13 +484,29 @@ module.exports = {
           { accountCode: '5101', credit: cogsReturn }
         );
       }
+      const [existingEntries] = await db(conn).query(
+        `SELECT id, status FROM journal_entries
+         WHERE source_type='invoice_return' AND source_id=? AND event_type LIKE 'return%'
+         ORDER BY id FOR UPDATE`, [ret.id]
+      );
+      if (existingEntries.some((entry) => entry.status === 'posted')) {
+        throw new Error('تم ترحيل قيد هذا المرتجع بالفعل');
+      }
+      const eventType = existingEntries.length ? `return_r${existingEntries.length + 1}` : 'return';
       await accountingModel.postEntry(conn, {
         entryDate: ret.return_date, description: `مرتجع بيع ${ret.return_no}`,
-        sourceType: 'invoice_return', sourceId: ret.id, eventType: 'return', createdBy: userId,
+        sourceType: 'invoice_return', sourceId: ret.id, eventType, createdBy: userId,
         lines: journalLines,
       });
-      await db(conn).query("UPDATE invoice_returns SET status='active' WHERE id=? AND status='draft'", [ret.id]);
+      await db(conn).query(
+        "UPDATE invoice_returns SET status='active' WHERE id=? AND status='draft'",
+        [ret.id]
+      );
+      await invoiceModel.recalculateInvoiceBalance(conn, ret.invoice_id);
     }
+    await invoiceModel.recalculateVisitCreditInvoices(conn, {
+      visitId: Number(visit.id), customerId: visit.customer_id, repId: visit.rep_id,
+    });
     return returns;
   },
 
@@ -488,17 +519,30 @@ module.exports = {
       const [[ret]] = await db(conn).query('SELECT * FROM invoice_returns WHERE id=? FOR UPDATE', [id]);
       if (!ret) throw new Error('المرتجع غير موجود');
       if (ret.status === 'cancelled') { await conn.commit(); return { cancelled: false, alreadyCancelled: true }; }
-      if (ret.status !== 'active') throw new Error('لا يمكن إلغاء مرتجع غير مرحّل');
+      if (!['draft', 'active'].includes(ret.status)) throw new Error('لا يمكن إلغاء مرتجع غير صالح');
       await dayCloseModel.assertDayOpen({ repId: ret.rep_id, date: ret.return_date, conn });
       const invoice = await invoiceModel.findForReturn(ret.invoice_id, conn, true);
       if (!invoice) throw new Error('الفاتورة الأصلية غير موجودة');
+      if (ret.status === 'draft') {
+        await db(conn).query(
+          `UPDATE invoice_returns SET status='cancelled' WHERE id=? AND status='draft'`, [id]
+        );
+        await invoiceModel.recalculateInvoiceBalance(conn, ret.invoice_id);
+        if (ret.visit_id) {
+          await invoiceModel.recalculateVisitCreditInvoices(conn, {
+            visitId: Number(ret.visit_id), customerId: ret.customer_id, repId: ret.rep_id,
+          });
+        }
+        await conn.commit();
+        return { cancelled: true };
+      }
       const [lines] = await db(conn).query('SELECT item_id,stock_qty FROM invoice_return_items WHERE invoice_return_id=?', [id]);
       for (const line of lines) {
         await stockModel.applyMove(conn, { warehouseId: invoice.rep_warehouse_id, itemId: line.item_id,
           direction: 'out', qty: line.stock_qty, type: 'sale_return_cancel', refTable: 'invoice_returns', refId: id });
       }
       if (ret.refund_type === 'cash' && money.gt(ret.grand_total, '0')) {
-        await treasuryModel.applyTransaction(conn, { fromTreasuryId: ret.treasury_id,
+        await treasuryModel.applyTransaction(conn, { toTreasuryId: ret.treasury_id,
           amount: ret.grand_total, type: 'sale_return_cancel', refTable: 'invoice_returns', refId: id,
           description: `عكس مرتجع ${ret.return_no}`, createdBy: userId });
       } else if (ret.refund_type === 'credit') {
@@ -506,23 +550,22 @@ module.exports = {
         if (money.gt(ret.grand_total, '0')) await customerModel.addBalance(ret.customer_id, ret.grand_total, conn);
       }
       const [entries] = await db(conn).query(
-        `SELECT id FROM journal_entries WHERE source_type='invoice_return' AND source_id=? AND event_type='return' FOR UPDATE`, [id]
+        `SELECT id FROM journal_entries
+         WHERE source_type='invoice_return' AND source_id=? AND event_type LIKE 'return%' AND status='posted'
+         ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+        [id]
       );
       if (!entries.length) throw new Error('القيد الأصلي للمرتجع غير موجود');
       await accountingModel.reverseEntry(conn, entries[0].id, { createdBy: userId, reason: String(reason).trim() });
       await db(conn).query(
-        `UPDATE invoice_returns SET status='cancelled', cancelled_at=NOW(), cancelled_by=?, cancellation_reason=? WHERE id=? AND status='active'`,
-        [userId, String(reason).trim().slice(0, 255), id]
+        `UPDATE invoice_returns SET status='cancelled' WHERE id=? AND status='active'`, [id]
       );
-      const [[sum]] = await db(conn).query(
-        `SELECT COALESCE(SUM(grand_total),0) AS returned FROM invoice_returns WHERE invoice_id=? AND status='active'`, [ret.invoice_id]
-      );
-      const returned = money.round(sum.returned, 4);
-      const remaining = money.gt(money.sub(money.sub(invoice.grand_total, invoice.paid_amount), returned), 0)
-        ? money.sub(money.sub(invoice.grand_total, invoice.paid_amount), returned) : '0.0000';
-      const paymentStatus = money.isZero(remaining) ? 'paid' : (money.gt(invoice.paid_amount, 0) || money.gt(returned, 0) ? 'partial' : 'unpaid');
-      await db(conn).query('UPDATE invoices SET returned_amount=?,remaining_amount=?,payment_status=? WHERE id=?',
-        [returned, remaining, paymentStatus, ret.invoice_id]);
+      await invoiceModel.recalculateInvoiceBalance(conn, ret.invoice_id);
+      if (ret.visit_id) {
+        await invoiceModel.recalculateVisitCreditInvoices(conn, {
+          visitId: Number(ret.visit_id), customerId: ret.customer_id, repId: ret.rep_id,
+        });
+      }
       await conn.commit();
       return { cancelled: true };
     } catch (err) { await conn.rollback(); throw err; }

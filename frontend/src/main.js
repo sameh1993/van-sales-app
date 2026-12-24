@@ -9,6 +9,17 @@ import './css/app.scss';
 import App from './App.vue';
 import router from './router';
 
+// تسجيل Service Worker لتطبيق PWA (نطاق /app)
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js', { scope: '/app' })
+    .then((registration) => {
+      console.log('SW registered:', registration.scope);
+    })
+    .catch((error) => {
+      console.error('SW registration failed:', error);
+    });
+}
+
 const app = createApp(App);
 
 app.use(createPinia());

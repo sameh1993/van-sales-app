@@ -1,27 +1,102 @@
 /**
- * ألوان النظام — نفس هوية نسخة EJS (public/css/style.css).
- * Quasar بيقرأ ألوانه من متغيرات CSS دي وقت التشغيل.
+ * ????? ?????? - ??? ???? ???? EJS (public/css/style.css).
+ * Quasar ????? ?????? ?? ??????? CSS ?? ??? ???????.
+ * Design Tokens for RTL Arabic Mobile-First Sales App.
  */
+
 :root,
 body.body--light {
-  --q-primary: #0f5257;
-  --q-secondary: #e8a33d;
-  --q-accent: #2d9d6f;
+  /* Brand Colors */
+  --q-primary: #0f5257;        /* Petrol Teal - Primary Brand */
+  --q-secondary: #e8a33d;      /* Amber - Money/Actions */
+  --q-accent: #2d9d6f;         /* Green - Success */
   --q-positive: #2d9d6f;
-  --q-negative: #c1443d;
+  --q-negative: #c1443d;       /* Red - Error/Danger */
   --q-info: #0f5257;
   --q-warning: #e8a33d;
   --q-dark: #1a2e2f;
   --q-dark-page: #0a3a3d;
+
+  /* Spacing Scale */
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+  --spacing-2xl: 48px;
+
+  /* Border Radius */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
+  --shadow-xl: 0 20px 25px rgba(0, 0, 0, 0.15);
+
+  /* Typography */
+  --font-family-ar: 'Tajawal', 'Cairo', sans-serif;
+  --font-family-en: 'Inter', system-ui, sans-serif;
+  --font-family-mono: 'JetBrains Mono', monospace;
+
+  --font-size-xs: 0.625rem;   /* 10px */
+  --font-size-sm: 0.75rem;    /* 12px */
+  --font-size-base: 0.875rem; /* 14px */
+  --font-size-md: 1rem;       /* 16px */
+  --font-size-lg: 1.125rem;   /* 18px */
+  --font-size-xl: 1.25rem;    /* 20px */
+  --font-size-2xl: 1.5rem;    /* 24px */
+  --font-size-3xl: 1.875rem;  /* 30px */
+  --font-size-4xl: 2.25rem;   /* 36px */
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --font-weight-extrabold: 800;
+
+  /* Line Heights */
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.75;
+
+  /* Transitions */
+  --transition-fast: 150ms ease;
+  --transition-normal: 250ms ease;
+  --transition-slow: 350ms ease;
+
+  /* Z-Index Scale */
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-modal-backdrop: 300;
+  --z-modal: 400;
+  --z-popover: 500;
+  --z-tooltip: 600;
+  --z-toast: 700;
+
+  /* Breakpoints (matching Quasar) */
+  --breakpoint-xs: 0;
+  --breakpoint-sm: 600px;
+  --breakpoint-md: 1024px;
+  --breakpoint-lg: 1440px;
+  --breakpoint-xl: 1920px;
 }
 
 body {
-  font-family: 'Tajawal', 'Cairo', sans-serif;
+  font-family: var(--font-family-ar);
   background: #f7f5f1;
   color: #1a2e2f;
+  direction: rtl;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* الأرقام تفضل LTR جوه نص عربي */
+/* ??????? ???? LTR ??? ?? ???? */
 .num {
   font-variant-numeric: tabular-nums;
   direction: ltr;
@@ -36,13 +111,13 @@ body {
 
 .stat-card .stat-value {
   font-family: 'Cairo', sans-serif;
-  font-weight: 800;
-  font-size: 1.5rem;
-  line-height: 1.2;
+  font-weight: var(--font-weight-extrabold);
+  font-size: var(--font-size-2xl);
+  line-height: var(--line-height-tight);
 }
 
 .stat-card .stat-label {
-  font-size: 0.78rem;
+  font-size: var(--font-size-sm);
   color: #6b7b7c;
 }
 
@@ -58,3 +133,50 @@ body {
 .table-empty {
   color: #6b7b7c;
 }
+
+/* RTL Utilities */
+.rtl { direction: rtl; }
+.ltr { direction: ltr; }
+
+/* Focus Styles for Accessibility */
+:focus-visible {
+  outline: 2px solid var(--q-secondary);
+  outline-offset: 2px;
+}
+
+/* Scrollbar Styling */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f1f1;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--q-primary);
+  border-radius: var(--radius-full);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--q-dark);
+}
+
+/* Print Receipt Styles */
+@media print {
+  .no-print { display: none !important; }
+  .print-only { display: block !important; }
+  body { background: white !important; }
+  .q-page { padding: 0 !important; }
+}
+
+/* Quasar Overrides for RTL */
+.q-layout__drawer { direction: rtl; }
+.q-toolbar { direction: rtl; }
+.q-tabs { direction: rtl; }
+.q-table { direction: rtl; }
+.q-list { direction: rtl; }
+.q-card { direction: rtl; }
+.q-dialog { direction: rtl; }
+.q-menu { direction: rtl; }
+.q-select { direction: rtl; }
+.q-input { direction: rtl; }
+.q-btn { direction: rtl; }

@@ -23,10 +23,10 @@
 
 **Purpose**: تأسيس تجربة مبيعات موحدة وحماية بيانات المستخدم قبل القصص.
 
-- [ ] T006 توثيق tokens وأحجام اللمس والتباين وحالات التحميل/الفراغ/الخطأ في `frontend/src/css/app.scss` مع الالتزام بهوية Quasar الحالية.
-- [ ] T007 مراجعة مسار الجلسة و401/403 وCSRF من `frontend/src/api/http.js` و`routes/api/index.js` وتثبيت قواعدها في `specs/004-sales-field-app/contracts/sales-field-api.md`.
-- [ ] T008 مطابقة صلاحيات المندوب والمشرف والنطاقات داخل `models/authorizationModel.js` و`specs/004-sales-field-app/research.md`؛ لا تستخدم role checks كبديل عن permission codes.
-- [ ] T009 توثيق اعتماد الفاتورة على `specs/002-sales-invoice/` وتحديد النواقص المشتركة في `specs/004-sales-field-app/plan.md` قبل إعادة تنفيذ أي منطق بيع.
+- [X] T006 توثيق tokens وأحجام اللمس والتباين وحالات التحميل/الفراغ/الخطأ في `frontend/src/css/app.scss` مع الالتزام بهوية Quasar الحالية.
+- [X] T007 مراجعة مسار الجلسة و401/403 وCSRF من `frontend/src/api/http.js` و`routes/api/index.js` وتثبيت قواعدها في `specs/004-sales-field-app/contracts/sales-field-api.md`.
+- [X] T008 مطابقة صلاحيات المندوب والمشرف والنطاقات داخل `models/authorizationModel.js` و`specs/004-sales-field-app/research.md`؛ لا تستخدم role checks كبديل عن permission codes.
+- [X] T009 توثيق اعتماد الفاتورة على `specs/002-sales-invoice/` وتحديد النواقص المشتركة في `specs/004-sales-field-app/plan.md` قبل إعادة تنفيذ أي منطق بيع.
 
 **Checkpoint**: القرارات والحدود ثابتة؛ وكل قصة بعدها تستعمل النماذج والقواعد المشتركة.
 

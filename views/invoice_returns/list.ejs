@@ -16,7 +16,7 @@
       <% rows.forEach(r => { %>
       <tr>
         <td class="num"><%= r.return_no %></td>
-        <td class="num"><%= r.invoice_no %></td>
+        <td class="num"><%= r.invoice_no %> — <%= format.formatDate(r.invoice_date) %></td>
         <td><%= r.customer_name %></td>
         <td><%= r.rep_name %></td>
         <td class="num"><%= r.visit_no ? r.visit_no + ' - ' + format.formatDate(r.visit_date) : '—' %></td>

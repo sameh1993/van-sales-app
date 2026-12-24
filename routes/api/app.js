@@ -76,6 +76,7 @@ router.use('/settlements', require('./settlements'));
 router.use('/day-close', require('./dayCloses'));
 router.use('/cash-remittances', require('./cashRemittances'));
 router.use('/supervisor', require('./supervisor'));
+router.use('/targets', require('./targets'));
 router.use('/batches', require('./batches'));
 
 // ---- تحويل بين المناديب (U5) لنطبيق /app — نفس نموذج الواجهة الإدارية ----
