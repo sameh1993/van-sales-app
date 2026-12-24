@@ -1,0 +1,59 @@
+invoice_edit_contract:
+  summary: "تعديل فاتورة بيع مرحلة منشورة من قبل المحاسب"
+  method: PUT
+  path: /invoices/:id/edit
+  authentication: requireLogin
+  authorization: can('invoice.edit')
+  payload:
+    type: object
+    required:
+      - reason
+    properties:
+      reason:
+        type: string
+        minLength: 1
+        description: "سبب التعديل المطلوب تدوينه في سجل التدقيق"
+      # The following are informational; server recalculates all prices/tax/discount
+      # They are accepted but ignored (server re-derives from price lists/config)
+      - customer_id: { type: integer, description: "مرفوض تغيير العميل إذا كان على المرتجع/التحصيل القائم" }
+        - payment_type: { type: string, enum: [cash, credit], description: "مرفوض تغيير طريقة الدفع في posted invoice" }
+        - item_price_changes: { type: array, items: { type: object }, description: "مهمل من السيرفر; يُعاد حساب السعر من شريحة العميل" }
+        - discount_amount: { type: number, description: "مهمل من السيرفر; يُعاد حساب الخصم تجارياً" }
+        - tax_rate_changes: { type: array, description: "مهمل من السيرفر; يُعاد حساب الضريبة من الإعدادات" }
+  responses:
+    200:
+      description: "تم التعديل بنجاح مع عكس الأثر القديم وتسجيل القيد الجديد"
+      content:
+        application/json:
+          example:
+            {
+              "success": true,
+              "invoice_no": "INV-2026-00123",
+              "action": "reversal_and_repost",
+              "audit_id": 4521
+            }
+    403:
+      description: "لا تملك صلاحية تعديل هذا المستند"
+      content:
+        application/json:
+          example: { "error": "ليس لديك صلاحية تعديل هذا المستند", "code": "FORBIDDEN" }
+    400:
+      description: "طلب غير صالح — التحقق من الأسباب"
+      content:
+        application/json:
+          example: 
+            { "error": "لا يمكن تعديل فاتورة في يوم مقفول", "code": "DAY_CLOSED" }
+            { "error": "الفترة المحاسبية مقفولة", "code": "PERIOD_CLOSED" }
+            { "error": "سبب التعديل مطلوب", "code": "MISSING_REASON" }
+            { "error": "سيؤدي التعديل إلى مخزون سالب", "code": "NEGATIVE_STOCK" }
+    422:
+      description: "فشل في عملية العكس أو إعادة الترحيل"
+      content:
+        application/json:
+          example: { "error": "فailed to reverse original posting", "code": "POSTING_REVERSAL_FAILED" }
+  notes: |
+    - All price/tax/discount recalculation happens on server from price lists and config
+    - Document number (invoice_no) and date (invoice_date) are preserved
+    - If invoice has associated returns or receipts, edit is rejected until those are corrected
+    - Idempotent: retrying the same request does not duplicate journal entries or inventory moves
+    - Arabic RTL UI; all labels/messages in Arabic

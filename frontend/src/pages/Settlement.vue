@@ -5,34 +5,25 @@
       <div class="row items-center justify-between q-mb-md q-gutter-sm">
         <div>
           <div class="text-h5 text-weight-bold">إقفال اليوم</div>
-          <div class="text-caption text-grey-7">ملخص حركات اليوم وتثبيتها — التسوية تتم عند المخزن والحسابات</div>
+          <div class="text-caption text-grey-7">ملخص يوم المندوب بالكامل — بيانات للعرض فقط، ولا يعدّل أي أرصدة أو فواتير أو مخزون</div>
         </div>
         <q-btn flat round icon="refresh" :loading="dayCloseLoading" aria-label="تحديث" @click="loadDayClose" />
-        <!-- زر القفل: إخفاء النهاردة (يبقى مفعّل لو النهاردة مش مقفول) -->
-        <q-btn
-          color="positive"
-          flat
-          round
-          icon="lock_open"
-          label="إقفال اليوم"
-          @click="closeDay"
-          v-if="!dayClose?.locked && dayClose"
-        />
-        <!-- زر "اليوم مقفل" (يبقى مفعّل لو النهاردة مقفول) -->
-        <q-btn
-          color="negative"
-          flat
-          round
-          icon="lock"
-          label="اليوم مقفل"
-          disabled
-          v-else-if="dayClose?.locked"
-        />
       </div>
 
       <q-banner v-if="dayCloseError" rounded class="bg-red-1 text-negative q-mb-md">
         <template #avatar><q-icon name="error" color="negative" /></template>
         {{ dayCloseError }}
+      </q-banner>
+
+      <q-banner v-if="dayClose && !dayClose.locked && pendingVisits > 0" rounded class="bg-orange-1 text-orange-10 q-mb-md">
+        <template #avatar><q-icon name="pending_actions" color="orange-9" /></template>
+        <div class="text-weight-bold">اليوم لسه مخلصش: فيه {{ pendingVisits }} زيارة محتاجة إقفال</div>
+        <div class="text-caption">
+          <template v-if="openVisits > 0">مفتوحة: {{ openVisits }}</template>
+          <template v-if="openVisits > 0 && scheduledVisits > 0"> · </template>
+          <template v-if="scheduledVisits > 0">مجدولة: {{ scheduledVisits }}</template>
+          — أغلق كل الزيارات من صفحة الزيارة أولًا، وبعدها تقدر تقفل اليوم كله.
+        </div>
       </q-banner>
 
       <q-banner v-if="dayClose?.locked" rounded class="bg-green-1 text-positive q-mb-md">
@@ -46,21 +37,121 @@
       </div>
 
       <template v-else-if="dayClose">
-        <!-- بطاقة واحدة فقط: قيمة الفاتورة الإجمالية -->
-        <div class="row q-col-gutter-md q-mb-md">
-          <div class="col-12 col-md-4">
-            <q-card flat bordered><q-card-section>
-              <div class="text-caption text-grey-7">قيمه الفاتورة الإجمالية</div>
-              <div class="text-h6 text-weight-bold num text-primary">
-                {{ fmtMoney(dayClose.activities_summary.invoices_cash) }} · كاش
-                {{ fmtMoney(dayClose.activities_summary.invoices_credit) }} · آجل
-              </div>
-              <div class="text-caption text-grey-7 num">
-                الإجمالي: {{ fmtMoney(moneyAdd(dayClose.activities_summary.invoices_cash, dayClose.activities_summary.invoices_credit)) }} ج.م
-              </div>
-            </q-card-section></q-card>
+        <q-banner rounded class="bg-blue-grey-1 text-dark q-mb-md">
+          <template #avatar><q-icon name="visibility" color="primary" /></template>
+          <div class="text-weight-bold">ملخص اليوم — للعرض فقط</div>
+          <div class="text-caption">
+            كل الأرقام محسوبة من الحركات المسجلة في يوم {{ dayClose.date }}، والشاشة لا تعدّل أي فواتير أو أرصدة أو مخزون.
           </div>
-        </div>
+        </q-banner>
+
+        <!-- 1) جدول صافي البيع -->
+        <q-card flat bordered class="q-mb-lg">
+          <q-card-section class="q-pb-sm">
+            <div class="text-subtitle1 text-weight-bold">صافي البيع</div>
+            <div class="text-caption text-grey-7">
+              لكل عميل: التحصيل والآجل — التحصيل = مبيعات الكاش + تحصيلات العملاء − مرتجعات الكاش، والآجل = مبيعات الآجل − مرتجعات الآجل
+            </div>
+          </q-card-section>
+          <q-card-section class="q-pa-none">
+            <q-markup-table flat dense>
+              <thead>
+                <tr>
+                  <th class="text-right">العميل</th>
+                  <th class="text-left">التحصيل</th>
+                  <th class="text-left">الآجل</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in salesRows" :key="row.customer_id">
+                  <td class="text-right">{{ row.customer_name }}</td>
+                  <td class="text-left num">{{ fmtMoney(row.collected) }}</td>
+                  <td class="text-left num">{{ fmtMoney(row.credit) }}</td>
+                </tr>
+                <tr v-if="salesRows.length === 0">
+                  <td colspan="3" class="text-center text-grey-7 q-pa-md">لا توجد حركات بيع أو تحصيل في هذا اليوم</td>
+                </tr>
+                <tr class="bg-grey-2 text-weight-bold">
+                  <td class="text-right">الإجمالي</td>
+                  <td class="text-left num text-positive">{{ fmtMoney(salesTotals.collected) }}</td>
+                  <td class="text-left num text-primary">{{ fmtMoney(salesTotals.credit) }}</td>
+                </tr>
+              </tbody>
+            </q-markup-table>
+          </q-card-section>
+          <q-card-section class="row items-center justify-between bg-teal-1 q-py-sm">
+            <div class="text-weight-bold">إجمالي البيع الكلي</div>
+            <div class="text-h6 text-weight-bold num text-primary">{{ fmtMoney(salesTotals.total) }} ج.م</div>
+          </q-card-section>
+        </q-card>
+
+        <!-- 2) رصيد العربية الصالح (كميات) -->
+        <q-card flat bordered class="q-mb-lg">
+          <q-card-section class="q-pb-sm">
+            <div class="text-subtitle1 text-weight-bold">رصيد العربية الصالح</div>
+            <div class="text-caption text-grey-7">كميات البضاعة الموجودة حاليًا في مخزن العربية</div>
+          </q-card-section>
+          <q-card-section class="q-pa-none">
+            <q-markup-table flat dense>
+              <thead>
+                <tr>
+                  <th class="text-right">الصنف</th>
+                  <th class="text-right">الوحدة</th>
+                  <th class="text-left">الكمية</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in stockItems" :key="item.item_id">
+                  <td class="text-right">{{ item.name }}</td>
+                  <td class="text-right">{{ item.unit || '—' }}</td>
+                  <td class="text-left num">{{ fmtQty(item.qty) }}</td>
+                </tr>
+                <tr v-if="stockItems.length === 0">
+                  <td colspan="3" class="text-center text-grey-7 q-pa-md">لا يوجد رصيد حالي في مخزن العربية</td>
+                </tr>
+                <tr class="bg-grey-2 text-weight-bold">
+                  <td colspan="2" class="text-right">إجمالي الكميات ({{ stockItems.length }} صنف)</td>
+                  <td class="text-left num">{{ stockTotalQty }}</td>
+                </tr>
+              </tbody>
+            </q-markup-table>
+          </q-card-section>
+        </q-card>
+
+        <!-- 3) رصيد العربية من المرتجع -->
+        <q-card flat bordered class="q-mb-lg">
+          <q-card-section class="q-pb-sm">
+            <div class="text-subtitle1 text-weight-bold">رصيد العربية من المرتجع</div>
+            <div class="text-caption text-grey-7">
+              كميات البضاعة المرتجعة من العملاء والمسجلة في يوم {{ dayClose.date }} داخل مخزن العربية
+            </div>
+          </q-card-section>
+          <q-card-section class="q-pa-none">
+            <q-markup-table flat dense>
+              <thead>
+                <tr>
+                  <th class="text-right">الصنف</th>
+                  <th class="text-right">الوحدة</th>
+                  <th class="text-left">الكمية المرتجعة</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in returnItems" :key="item.item_id">
+                  <td class="text-right">{{ item.name }}</td>
+                  <td class="text-right">{{ item.unit || '—' }}</td>
+                  <td class="text-left num">{{ fmtQty(item.qty) }}</td>
+                </tr>
+                <tr v-if="returnItems.length === 0">
+                  <td colspan="3" class="text-center text-grey-7 q-pa-md">لا توجد مرتجعات في هذا اليوم</td>
+                </tr>
+                <tr class="bg-grey-2 text-weight-bold">
+                  <td colspan="2" class="text-right">إجمالي الكميات المرتجعة</td>
+                  <td class="text-left num">{{ returnTotalQty }}</td>
+                </tr>
+              </tbody>
+            </q-markup-table>
+          </q-card-section>
+        </q-card>
 
         <q-card flat bordered>
           <q-card-section class="row items-center justify-between q-gutter-sm">
@@ -72,15 +163,17 @@
               </div>
             </div>
             <q-btn
+              v-if="!dayClose.locked"
               color="primary"
               icon="lock"
               label="إقفال اليوم"
               no-caps
               class="text-weight-bold"
               :loading="closeSaving"
-              :disable="dayClose.locked"
+              :disable="dayClose.locked || pendingVisits > 0"
               @click="closeDay"
             />
+            <q-chip v-else color="negative" text-color="white" icon="lock" label="اليوم مقفل" />
           </q-card-section>
         </q-card>
       </template>
@@ -321,6 +414,17 @@ const notes = ref('');
 let clientUuid = uuid();
 
 const repId = computed(() => Number(auth.user?.repId || 0));
+const openVisits = computed(() => Number(dayClose.value?.activities_summary?.open_visits || 0));
+const scheduledVisits = computed(() => Number(dayClose.value?.activities_summary?.scheduled_visits || 0));
+const pendingVisits = computed(() => openVisits.value + scheduledVisits.value);
+const salesRows = computed(() => dayClose.value?.sales_by_customer || []);
+const salesTotals = computed(() => dayClose.value?.sales_totals || {
+  collected: '0.0000', credit: '0.0000', total: '0.0000',
+});
+const stockItems = computed(() => dayClose.value?.stock_items || []);
+const returnItems = computed(() => dayClose.value?.return_items || []);
+const stockTotalQty = computed(() => sumQty(stockItems.value));
+const returnTotalQty = computed(() => sumQty(returnItems.value));
 const items = computed(() => meta.value?.items || []);
 const cash = computed(() => meta.value?.cash || {});
 const canWrite = computed(() => Boolean(auth.canSubmitSettlement));
@@ -372,9 +476,14 @@ function formatDateTime(value) {
   return date.toLocaleString('ar-EG');
 }
 
-/** جمع قيمتين ماليتين بنظام 4 كسور عشرية (BigInt) */
-function moneyAdd(a, b) {
-  return fmtUnits(toUnits(String(a ?? '0')) + toUnits(String(b ?? '0')));
+/** جمع كميات الأصناف بنظام 4 كسور عشرية (BigInt) وإرجاع نص منسق للعرض */
+function sumQty(rows) {
+  const units = rows.reduce((sum, row) => sum + toUnits(row.qty), 0n);
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const major = (abs / 10000n).toString();
+  const minor = (abs % 10000n).toString().padStart(4, '0').slice(0, 2);
+  return `${negative && abs > 0n ? '-' : ''}${major}.${minor}`;
 }
 
 async function loadDayClose() {
@@ -393,6 +502,11 @@ async function loadDayClose() {
 
 async function closeDay() {
   if (!dayClose.value || dayClose.value.locked || closeSaving.value) return;
+  if (pendingVisits.value > 0) {
+    dayCloseError.value = 'لا يمكن إقفال اليوم وفيه زيارات لسه مفتوحة أو مجدولة — أغلق كل زيارات اليوم أولًا';
+    Notify.create({ type: 'negative', message: dayCloseError.value });
+    return;
+  }
 
   // منع إقفال اليوم إذا كانت هناك فواتير محلية غير مزامنة
   try {

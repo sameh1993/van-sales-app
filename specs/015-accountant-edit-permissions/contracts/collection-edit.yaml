@@ -1,0 +1,64 @@
+collection_edit_contract:
+  summary: "تعدي تحصيل مرحلة منشور من قبل المحاسب"
+  method: PUT
+  path: /collections/:id/edit
+  authentication: requireLogin
+  authorization: can('collection.edit')
+  payload:
+    type: object
+    required:
+      - reason
+    properties:
+      reason:
+        type: string
+        minLength: 1
+        description: "سبب التعديل المطلوب تدوينه في سجل التدقيق"
+      - amount: { type: number, description: "مبلغ التحصيل الجديد (أكبر من صفر)" }
+      - allocations:
+          type: array
+          items:
+            type: object
+            properties:
+              invoiceId: { type: integer, description: "معرف الفاتورة (آجلة فقط)" }
+              amount: { type: number, description: "مبلغ التوزيع على هذه الفاتورة" }
+          description: "توزيع المبلغ على فواتير العميل (إجمالي يجب أن equals amount)"
+      - notes: { type: string, description: "ملاحظات جديدة (تُحفظ)" }
+  responses:
+    200:
+      description: "تم التعديل بنجاح مع عكس الأثر القديم وتسجيل القيد الجديد"
+      content:
+        application/json:
+          example:
+            {
+              "success": true,
+              "receipt_no": "REC-2026-00987",
+              "action": "reversal_and_repost",
+              "audit_id": 4523
+            }
+    403:
+      description: "لا تملك صلاحية تعديل هذا المستند"
+      content:
+        application/json:
+          example: { "error": "ليس لديك صلاحية تعديل هذا المستند", "code": "FORBIDDEN" }
+    400:
+      description: "طلب غير صالح — التحقق من الأسباب"
+      content:
+        application/json:
+          example: 
+            { "error": "لا يمكن تعديل تحصيل في يوم مقفول", "code": "DAY_CLOSED" }
+            { "error": "الفترة المحاسبية مقفولة", "code": "PERIOD_CLOSED" }
+            { "error": "لا يمكن تعديل تحصيل ملغي", "code": "RECEIPT_CANCELLED" }
+            { "error": "المبلغ أكبر من المتبقي على الفاتورة", "code": "EXCEEDS_REMAINING" }
+            { "error": "مبلغ التحصيل يجب أن يكون أكبر من صفر", "code": "AMOUNT_ZERO_OR_NEGATIVE" }
+            { "error": "سبب التعديل مطلوب", "code": "MISSING_REASON" }
+    422:
+      description: "فشل في عملية العكس أو إعادة الترحيل"
+      content:
+        application/json:
+          example: { "error": "فailed to reverse original posting", "code": "POSTING_REVERSAL_FAILED" }
+  notes: |
+    - Accept only credit (آجل) invoices; cash invoices rejected (different edit flow)
+    - Distribution must equal total amount; excess over remaining_amount per invoice rejected
+    - Allocations only on active (non-cancelled) credit invoices for same rep/customer
+    - If refund difference requires treasury cash-out: checked for sufficient treasury balance
+    - Arabic RTL UI; all labels/messages in Arabic

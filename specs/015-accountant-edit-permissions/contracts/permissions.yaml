@@ -1,0 +1,47 @@
+permissions:
+  - code: invoice.edit
+    module: sales
+    description: "تعديل فاتورة بيع مرحلة منشورة (قيد reversal/repost)"
+    is_active: true
+    requires_period_open: true
+    requires_day_open: true
+    edits_allowed:
+      - customer
+      - payment_type
+      - items_qty
+      - discount
+      - notes (omitted from new calculation, preserved original)
+    preserves:
+      - invoice_no
+      - invoice_date
+      - rep_id
+  - code: invoice_return.edit
+    module: sales
+    description: "تعدي مرتجع عميل مرحلة منشورة (قيد reversal/repost)"
+    is_active: true
+    requires_period_open: true
+    requires_day_open: true
+    edits_allowed:
+      - items_qty
+      - notes
+      - refund_type (cash ↔ credit only with full recalc)
+    preserves:
+      - return_no
+      - return_date
+      - invoice_id
+      - refund_type original logic (recalculated)
+  - code: collection.edit
+    module: finance
+    description: "تعدي تحصيل مرحلة منشور (قيد reversal/repost)"
+    is_active: true
+    requires_period_open: true
+    requires_day_open: true
+    edits_allowed:
+      - amount
+      - allocations (redistribution among invoices)
+      - notes
+    preserves:
+      - receipt_no
+      - receipt_date
+      - rep_id
+      - customer_id

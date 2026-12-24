@@ -6,7 +6,7 @@ import { quasar, transformAssetUrls } from '@quasar/vite-plugin';
 const expressTarget = process.env.APP_SERVER_URL || 'http://127.0.0.1:3000';
 
 /**
- * مسارات شاشات EJS التي يخدمها Express (الدخول، اللوحة، المشرف، الإدارة...).
+ * مسارات EJS التي يخدمها Express، وملفات PWA الثابتة (manifest / service worker / icons).
  * أي مسار جديد في server.js يجب إضافته هنا، وإلا عرض Vite رسالة
  * "The server is configured with a public base URL of /app/" بدل الصفحة.
  */
@@ -18,6 +18,8 @@ const expressPaths = [
   '/urgent-visits', '/targets', '/settings', '/invoice-returns',
   '/settlements', '/cash-remittances', '/treasuries', '/price-lists',
   '/promotions', '/reports', '/team-followup', '/routes', '/distribution-routes',
+  // ملفات PWA الموجودة في public/ ويخدمها Express على الجذر
+  '/manifest.json', '/sw.js', '/icons',
 ];
 
 // const expressPaths = [

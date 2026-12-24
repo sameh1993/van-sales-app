@@ -1,0 +1,62 @@
+return_edit_contract:
+  summary: "تعدي مرتجع عميل مرحلة منشور من قبل المحاسب"
+  method: PUT
+  path: /invoice-returns/:id/edit
+  authentication: requireLogin
+  authorization: can('invoice_return.edit')
+  payload:
+    type: object
+    required:
+      - reason
+    properties:
+      reason:
+        type: string
+        minLength: 1
+        description: "سبب التعديل المطلوب تدوينه في سجل التدقيق"
+      - items_qty:
+          type: object
+          description: "مصفوفة object{itemId, qty}; يُعاد حساب السعر من الفاتورة الأصلية فقط"
+        - notes: { type: string, description: "ملاحظات جديدة (تُحفظ)" }
+        - refund_type: { 
+            type: string, 
+            enum: [cash, credit], 
+            description: "تغيير نوع الاسترداد (كاش ↔ ائتمان) مع إعادة حساب كاملة" 
+          }
+  responses:
+    200:
+      description: "تم التعديل بنجاح مع عكس الأثر القديم وتسجيل القيد الجديد"
+      content:
+        application/json:
+          example:
+            {
+              "success": true,
+              "return_no": "RV-2026-00456",
+              "action": "reversal_and_repost",
+              "audit_id": 4522
+            }
+    403:
+      description: "لا تملك صلاحية تعديل هذا المستند"
+      content:
+        application/json:
+          example: { "error": "ليس لديك صلاحية تعديل هذا المستند", "code": "FORBIDDEN" }
+    400:
+      description: "طلب غير صالح — التحقق من الأسباب"
+      content:
+        application/json:
+          example: 
+            { "error": "لا يمكن تعديل مرتجع في يوم مقفول", "code": "DAY_CLOSED" }
+            { "error": "الفترة المحاسبية مقفولة", "code": "PERIOD_CLOSED" }
+            { "error": "لا يمكن تعديل مرتجع ملغى", "code": "RETURN_CANCELLED" }
+            { "error": "كمية مرتجعة أكبر من المتاح", "code": "EXCEEDS_AVAILABLE" }
+            { "error": "سبب التعديل مطلوب", "code": "MISSING_REASON" }
+    422:
+      description: "فشل في عملية العكس أو إعادة الترحيل"
+      content:
+        application/json:
+          example: { "error": "فailed to reverse original posting", "code": "POSTING_REVERSAL_FAILED" }
+  notes: |
+    - Slice per-slice: each invoice_item_id can only appear once in the return (unique constraint)
+    - Unit price of each item taken from the original invoice snapshot only (not from request)
+    - Qty available = original_qty - SUM of all executed refunds on that invoice_item_id
+    - If original invoice is cash: treasury repayment calculated; if credit: customer balance adjusted
+    - Arabic RTL UI; all labels/messages in Arabic

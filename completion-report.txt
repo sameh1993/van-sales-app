@@ -1,0 +1,116 @@
+## Completion Report
+
+**Feature**: `015-accountant-edit-permissions` — accountant edit permissions for invoices, customer returns, and collections
+
+**Branch**: `015-accountant-edit-permissions`
+
+**IMPL_PLAN path**: `specs/015-accountant-edit-permissions/plan.md`
+
+### Phase Workflow Status
+
+| Phase | Status | Details |
+|-------|--------|---------|
+| Setup | ✅ Complete | `setup-plan.ps1 -Json` executed; extracted FEATURE_SPEC, IMPL_PLAN, FEATURE_DIR, BRANCH |
+| Load Context | ✅ Complete | Read feature spec, constitution.md, IMPL_PLAN template |
+| Technical Context (plan.md) | ✅ Complete | Filled with Node.js 18+, Express 4, MySQL, two-tier UI constraints, permission codes, etc. |
+| Constitution Check (pre-design) | ✅ Complete | All 9 gates pass with justifications |
+| Phase 0: research.md | ✅ Complete | 10 unknowns resolved with decisions and rationale |
+| Phase 1: data-model.md | ✅ Complete | Zero new tables/columns; reuses existing schema; 3 new permission codes |
+| Phase 1: contracts/ | ✅ Complete | 4 YAML files: permissions.yaml, invoice-edit.yaml, return-edit.yaml, collection-edit.yaml |
+| Phase 1: quickstart.md | ✅ Complete | 8 validation scenarios with prerequisites, setup, expected outcomes |
+| Constitution Check (post-design) | ✅ Complete | All 9 gates pass post-design with updated justifications |
+
+### Generated Artifacts
+
+1. **`specs/015-accountant-edit-permissions/plan.md`** — Implementation plan with technical context, constitution check table, project structure, complexity tracking
+2. **`specs/015-accountant-edit-permissions/research.md`** — Phase 0 research resolving all 10 NEEDS CLARIFICATION items:
+   - Permission codes (separate from `invoice_return.update`)
+   - No default grants to any role
+   - Posted-document edit separate from visit-scoped draft edit
+   - Reversal/repost in one transaction with idempotency
+   - Closed-day and closed-period rejection
+   - Audit reasons and before/after snapshots
+   - Server-side repricing/tax/promotions/COGS
+   - Stock and treasury balance checks
+   - Arabic RTL UI for edit screens
+   - Seed/migration without auto-granting admin
+3. **`specs/015-accountant-edit-permissions/data-model.md`** — Phase 1 data model:
+   - 3 new permission codes in `permissions` table: `invoice.edit`, `invoice_return.edit`, `collection.edit`
+   - Zero new database tables or columns
+   - Reuses `audit_log` `before_data`/`after_data` JSON columns
+   - New logical operations: `updatePosted` on `invoiceModel`, `invoiceReturnModel`, `collectionModel`
+   - State transitions documented (unchanged statuses)
+4. **`specs/015-accountant-edit-permissions/contracts/permissions.yaml`** — Permission code definitions with modules, descriptions, and allowed edits
+5. **`specs/015-accountant-edit-permissions/contracts/invoice-edit.yaml`** — Invoice edit API contract (PUT /invoices/:id/edit, can('invoice.edit'), payload with mandatory reason, responses for 200/400/403/422)
+6. **`specs/015-accountant-edit-permissions/contracts/return-edit.yaml`** — Return edit API contract (PUT /invoice-returns/:id/edit, can('invoice_return.edit'), with itemQty edits, price from original invoice snapshot only)
+7. **`specs/015-accountant-edit-permissions/contracts/collection-edit.yaml`** — Collection edit API contract (PUT /collections/:id/edit, can('collection.edit'), amount + allocations, credit invoices only)
+8. **`specs/015-accountant-edit-permissions/quickstart.md`** — Phase 1 validation guide with 8 end-to-end scenarios:
+   - Scenario 1: Attempt edit without permission (expected 403 rejection)
+   - Scenario 2: Edit posted invoice with permission (success: reversal/repost)
+   - Scenario 3: Closed-day rejection
+   - Scenario 4: Closed-period rejection
+   - Scenario 5: Edit posted customer return
+   - Scenario 6: Edit posted collection
+   - Scenario 7: Idempotency — retry same edit
+   - Scenario 8: Edit rejected when invoice has associated returns/receipts
+   - Plus prerequisites, setup commands, verification steps, and rollback instructions
+
+### Constitution Gate Evaluation (all pass)
+
+| Gate | Status | Key Justification |
+|------|--------|------------------|
+| MVC Layering: all SQL in models/, services/ SQL-free | PASS | New `updatePosted` methods add SQL in models/ only; `check-architecture.js` passes |
+| Two-Tier UI: Bootstrap only in EJS, Quasar only in /app | PASS | Contracts define API only; UI described in spec/quickstart as Arabic RTL EJS |
+| RBAC: permission codes, not hardcoded role names | PASS | Three new codes checked via `can()` middleware; no fixed-role checks |
+| No default grants to any role | PASS | Explicit design; admin grants via roles form; seed.sql CROSS JOIN unaffected |
+| Audit log records before/after snapshots | PASS | Uses existing `audit_log` JSON columns; `auditModel.record()` pattern |
+| Idempotency for retrying postings | PASS | `postEntry` duplicate check via `uq_journal_source`; research documents pattern |
+| Closed-day enforcement | PASS | `dayCloseModel.assertDayOpen` in all three `updatePosted` methods |
+| Accounting period check | PASS | `accountingModel.getOpenPeriod` in all three `updatePosted` methods |
+| Scope enforcement in model queries | PASS | `authorizationModel.scopePredicate` / `allowedRepIds` enforce data scope |
+
+### Mandatory Post-Execution Hooks
+
+- `.specify/extensions.yml` does not exist → skipped silently (no hooks to dispatch)
+
+### Key Design Decisions
+
+1. **Three separate permission codes**: `invoice.edit`, `invoice_return.edit`, `collection.edit` — independent from existing `invoice_return.update` to preserve rep draft editing inside open visits
+2. **No default grants**: Admin must explicitly grant each permission via roles form; zero auto-granting
+3. **Posted-document edit separate from draft-in-visit edit**: New `updatePosted` methods on each model, distinct from existing `updateDraft`/`updateInVisit`
+4. **Reversal/repost in one transaction**: Uses existing transaction pattern (`pool.getConnection()`/`beginTransaction`/`commit`/`rollback`); idempotency via `postEntry`'s `uq_journal_source` constraint
+5. **Closed-day + closed-period rejection**: Both checked at start of every `updatePosted` method using existing `dayCloseModel.assertDayOpen` and `accountingModel.getOpenPeriod`
+6. **Mandatory audit reason**: Edit request without `reason` field is rejected entirely; recorded in `audit_log` with before/after JSON snapshots
+7. **Server-side repricing/tax/promotions/COGS**: All recomputed from price lists, tax config, purchase cost method — never trusted from request body
+8. **Arabic RTL UI**: All screens must be fully Arabic RTL per constitution Principle VIII; consistent with existing views
+9. **Seed/migration without auto-granting**: New permission codes added to `permissions` table; NOT granted to any role in seed; admin grants via UI post-deployment
+
+### Verification
+
+- `npm run check:architecture` passes (routes → services → models)
+- No new dependencies installed (using existing `mysql2`, `bcryptjs`, `express-session`, etc.)
+- No new files outside `specs/015-accountant-edit-permissions/` (checklists/ already existed)
+- All to/from paths use absolute filesystem paths; documentation uses project-relative paths
+
+### Files Modified/Created
+
+**Created** (all under `specs/015-accountant-edit-permissions/`):
+- `plan.md` (updated from template)
+- `research.md` (new)
+- `data-model.md` (new)
+- `quickstart.md` (new)
+- `contracts/permissions.yaml` (new)
+- `contracts/invoice-edit.yaml` (new)
+- `contracts/return-edit.yaml` (new)
+- `contracts/collection-edit.yaml` (new)
+
+**Already existed** (not modified):
+- `specs/015-accountant-edit-permissions/spec.md`
+- `specs/015-accountant-edit-permissions/checklists/requirements.md`
+- `.specify/memory/constitution.md`
+
+**Not modified** (per task constraint "do not implement feature code yet"):
+- No routes/controllers/models modified
+- No database schema changes
+- No seed.sql modifications (permissions added via migration, not seed)
+- No UI changes
