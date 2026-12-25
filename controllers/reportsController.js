@@ -10,14 +10,7 @@ async function customerStatement(req, res) {
       req.flash("error", "معرف العميل مطلوب");
       return res.redirect("/reports");
     }
-    const conn = res.locals?.conn; // will be provided by route middleware
-    // If no conn available, we'll render with empty data or ask for session
-    let rows;
-    if (conn) {
-      rows = await reportModel.customerStatement(customerId, { from, to, repId }, conn);
-    } else {
-      rows = [];
-    }
+    let rows = await reportModel.customerStatement(customerId, { from, to, repId }, res.locals?.conn);
     res.render("reports/customer_statement", {
       pageTitle: "كشف حساب العميل",
       active: "reports",
@@ -42,12 +35,7 @@ async function supplierStatement(req, res) {
       req.flash("error", "معرف المورد مطلوب");
       return res.redirect("/reports");
     }
-    let rows;
-    if (res.locals?.conn) {
-      rows = await reportModel.supplierStatement(supplierId, { from, to, repId }, res.locals.conn);
-    } else {
-      rows = [];
-    }
+    const rows = await reportModel.supplierStatement(supplierId, { from, to, repId }, res.locals?.conn);
     res.render("reports/supplier_statement", {
       pageTitle: "كشف حساب المورد",
       active: "reports",
@@ -137,7 +125,10 @@ async function trialBalance(req, res) {
 async function lostSales(req, res) {
   try {
     const user = req.session.user;
-    const { from, to, repId } = req.query;
+    const { repId, rep_id } = req.query;
+    const today = new Date().toISOString().slice(0, 10);
+    const from = req.query.from || `${today.slice(0, 8)}01`;
+    const to = req.query.to || today;
 
     // تحديد نطاق المندوبين المسموح للمستخدم برؤيتهم
     const allowedRepIds = authorizationModel.allowedRepIds(req.authorization, 'lost_sales.view');
@@ -154,8 +145,9 @@ async function lostSales(req, res) {
 
     // التحقق من أن repId المطلوب within النطاق المسموح
     let requestedRepId = null;
-    if (repId) {
-      const rid = Number(repId);
+    const rawRepId = repId || rep_id;
+    if (rawRepId) {
+      const rid = Number(rawRepId);
       if (effectiveRepIds === null || effectiveRepIds.includes(rid)) {
         requestedRepId = rid;
       }
@@ -163,11 +155,9 @@ async function lostSales(req, res) {
       requestedRepId = Number(user.repId);
     }
 
-    let conn;
-    if (res.locals?.conn) {
-      conn = res.locals.conn;
-    }
-    const matrix = await reportModel.lostSalesMatrix(from || "", to || "", conn, { repIds: effectiveRepIds });
+    const conn = res.locals?.conn;
+    const matrixRepIds = requestedRepId ? [requestedRepId] : effectiveRepIds;
+    const matrix = await reportModel.lostSalesMatrix(from, to, conn, { repIds: matrixRepIds });
     const types = [
       { value: "lost_sales", label: "فاقد البيع" },
       { value: "sales_by_rep", label: "المبيعات لكل مندوب" },
@@ -185,30 +175,35 @@ async function lostSales(req, res) {
       { value: "promotion_usage", label: "استخدام العروض" },
     ];
     // جلب قائمة المناديب النشطة لفلتر التقرير (مقيّدة بالنطاق)
-    let repsQuery = `
-      SELECT r.id, u.name, w.code AS rep_code
-      FROM reps r
-      JOIN users u ON u.id = r.user_id
-      LEFT JOIN warehouses w ON w.id = r.warehouse_id
-      WHERE r.is_active = 1 AND u.is_active = 1
-    `;
-    let repsParams = [];
-    if (effectiveRepIds && effectiveRepIds.length > 0) {
-      repsQuery += ` AND r.id IN (?)`;
-      repsParams.push(effectiveRepIds);
-    }
-    repsQuery += ` ORDER BY u.name`;
-    const [reps] = await conn.query(repsQuery, repsParams);
+    const reps = await reportModel.activeReps(effectiveRepIds, conn);
     res.render("reports/lost-sales", {
       pageTitle: "تقرير فاقد البيع",
       active: "reports",
       type: "lost_sales",
-      from: from || "",
-      to: to || "",
+      from,
+      to,
       repId: requestedRepId || "",
       reps,
       types,
       matrix,
+    });
+  } catch (err) {
+    console.error(err);
+    req.flash("error", safeMessage(err));
+    res.redirect("/reports");
+  }
+}
+
+async function treasuryStats(req, res) {
+  try {
+    const { from, to } = req.query;
+    const stats = await reportModel.treasuryStats({ from, to }, res.locals?.conn);
+    res.render("reports/treasury_stats", {
+      pageTitle: "إحصائيات الخزينة",
+      active: "reports",
+      from: from || "",
+      to: to || "",
+      stats,
     });
   } catch (err) {
     console.error(err);
@@ -232,5 +227,6 @@ module.exports = {
   incomeStatementDetailed,
   trialBalance,
   lostSales,
+  treasuryStats,
   list,
 };

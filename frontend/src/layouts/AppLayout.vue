@@ -110,6 +110,7 @@
             <q-item-section avatar><q-icon name="groups" /></q-item-section>
             <q-item-section>متابعة الفريق</q-item-section>
           </q-item>
+          
           <q-item clickable :to="{ name: 'targets' }" exact active-class="bg-primary text-white">
             <q-item-section avatar><q-icon name="flag" /></q-item-section>
             <q-item-section>أهداف المناديب</q-item-section>

@@ -2,13 +2,7 @@
   const activeType = 'ar_aging';
 %>
 <div class="card-x" dir="rtl">
-  <h5 class="mb-3">أر-age ديون العملاء</h5>
-  <% if (error) { %>
-    <div class="alert alert-danger small"><%= error %></div>
-  <% } %>
-  <% if (success) { %>
-    <div class="alert alert-success small"><%= success %></div>
-  <% } %>
+  <h5 class="mb-3">أعمار ديون العملاء</h5>
 
   <form method="GET" action="/reports/ar-aging" class="row g-3 mb-3">
     <div class="col-md-3">
@@ -70,7 +64,7 @@
     <% }) %>
   </div>
   <% } else { %>
-  <div class="alert alert-info small">لا توجد فواتير مفتوحة للفترة specified.</div>
+  <div class="alert alert-info small">لا توجد فواتير مفتوحة للفترة المحددة.</div>
   <% } %>
 </div>
 <%- include('../layout/footer') %>

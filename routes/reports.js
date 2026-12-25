@@ -23,7 +23,7 @@ router.get(
     body("to").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("إلى التاريخ غير صالح"),
     body("repId").optional({ checkFalsy: true }).isInt({ min: 0 }).withMessage("معرف المندوب غير صالح"),
   ],
-  handleValidation,
+  handleValidation({ redirectTo: "/reports" }),
   reportsCtrl.customerStatement
 );
 
@@ -37,7 +37,7 @@ router.get(
     body("to").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("إلى التاريخ غير صالح"),
     body("repId").optional({ checkFalsy: true }).isInt({ min: 0 }).withMessage("معرف المندوب غير صالح"),
   ],
-  handleValidation,
+  handleValidation({ redirectTo: "/reports" }),
   reportsCtrl.supplierStatement
 );
 
@@ -51,7 +51,7 @@ router.get(
     body("repId").optional({ checkFalsy: true }).isInt({ min: 0 }).withMessage("معرف المندوب غير صالح"),
     body("asOf").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("تاريخ المقارنة غير صالح"),
   ],
-  handleValidation,
+  handleValidation({ redirectTo: "/reports" }),
   reportsCtrl.arAging
 );
 
@@ -63,7 +63,7 @@ router.get(
     body("from").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("من التاريخ غير صالح"),
     body("to").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("إلى التاريخ غير صالح"),
   ],
-  handleValidation,
+  handleValidation({ redirectTo: "/reports" }),
   reportsCtrl.incomeStatementDetailed
 );
 
@@ -75,8 +75,20 @@ router.get(
     body("from").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("من التاريخ غير صالح"),
     body("to").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("إلى التاريخ غير صالح"),
   ],
-  handleValidation,
+  handleValidation({ redirectTo: "/reports" }),
   reportsCtrl.trialBalance
+);
+
+router.get(
+  "/treasury-stats",
+  requireLogin,
+  can("report.view"),
+  [
+    body("from").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("من التاريخ غير صالح"),
+    body("to").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("إلى التاريخ غير صالح"),
+  ],
+  handleValidation({ redirectTo: "/reports" }),
+  reportsCtrl.treasuryStats
 );
 
 router.get(
@@ -88,7 +100,7 @@ router.get(
     body("to").optional({ checkFalsy: true }).custom((v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v))).withMessage("إلى التاريخ غير صالح"),
     body("repId").optional({ checkFalsy: true }).isInt({ min: 0 }).withMessage("معرف المندوب غير صالح"),
   ],
-  handleValidation,
+  handleValidation({ redirectTo: "/reports" }),
   reportsCtrl.lostSales
 );
 

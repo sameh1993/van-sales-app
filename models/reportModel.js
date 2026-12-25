@@ -542,16 +542,117 @@ async function filterOptions(conn) {
 }
 
 /** ┘à┘è╪▓╪º┘å ╪º┘ä┘à╪▒╪º╪¼╪╣╪⌐ ┘à┘å ╪º┘ä┘é┘è┘ê╪» ╪º┘ä┘à╪▒╪¡┘ä╪⌐ ┘ü┘é╪╖. */
-async function trialBalance(from, to, conn) {
+async function trialBalance(opts, conn) {
+  const from = (opts && opts.from) || '2000-01-01';
+  const to = (opts && opts.to) || '2099-12-31';
   const [rows] = await db(conn).query(
-    `SELECT a.code, a.name, a.account_type,
+    `SELECT a.code, a.name, a.account_type, a.normal_balance,
             COALESCE(SUM(l.debit),0) AS debit, COALESCE(SUM(l.credit),0) AS credit,
             COALESCE(SUM(l.debit-l.credit),0) AS balance
        FROM journal_lines l JOIN journal_entries je ON je.id=l.journal_entry_id
        JOIN accounts a ON a.id=l.account_id
       WHERE je.entry_date BETWEEN ? AND ? AND je.status IN ('posted','reversed')
-      GROUP BY a.id, a.code, a.name, a.account_type ORDER BY a.code`, [from, to]
+      GROUP BY a.id, a.code, a.name, a.account_type, a.normal_balance ORDER BY a.code`, [from, to]
   );
+  const [[totals]] = await db(conn).query(
+    `SELECT COALESCE(SUM(l.debit),0) AS totalDebit, COALESCE(SUM(l.credit),0) AS totalCredit
+       FROM journal_lines l JOIN journal_entries je ON je.id=l.journal_entry_id
+      WHERE je.entry_date BETWEEN ? AND ? AND je.status IN ('posted','reversed')`, [from, to]
+  );
+  return {
+    rows,
+    totalDebit: String(totals.totalDebit),
+    totalCredit: String(totals.totalCredit),
+  };
+}
+
+/** إحصائيات الخزينة: رصيد وإجمالي movements */
+async function treasuryStats(opts, conn) {
+  const fromDate = (opts && opts.from) || '2000-01-01';
+  const toDate = (opts && opts.to) || '2099-12-31';
+
+  // رصيد الخزنة الرئيسية من القيود (حساب 1101)
+  const [mainTreasury] = await db(conn).query(
+    `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS balance
+       FROM journal_lines jl
+       JOIN journal_entries je ON je.id = jl.journal_entry_id
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE a.code = '1101' AND je.status IN ('posted','reversed')
+        AND je.entry_date BETWEEN ? AND ?`, [fromDate, toDate]
+  );
+
+  // رصيد خزائن المناديب من القيود (حساب 1109)
+  const [repTreasury] = await db(conn).query(
+    `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS balance
+       FROM journal_lines jl
+       JOIN journal_entries je ON je.id = jl.journal_entry_id
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE a.code = '1109' AND je.status IN ('posted','reversed')
+        AND je.entry_date BETWEEN ? AND ?`, [fromDate, toDate]
+  );
+
+  // إجمالي المدفوعات من خزائن المناديب
+  const [totalPaid] = await db(conn).query(
+    `SELECT COALESCE(SUM(jl.credit - jl.debit), 0) AS totalPaid
+       FROM journal_lines jl
+       JOIN journal_entries je ON je.id = jl.journal_entry_id
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE a.code = '1109' AND je.status IN ('posted','reversed')
+        AND je.entry_date BETWEEN ? AND ?`, [fromDate, toDate]
+  );
+
+  // إجمالي الإيداعات (المحصولات) لخزائن المناديب
+  const [totalCollected] = await db(conn).query(
+    `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS totalCollected
+       FROM journal_lines jl
+       JOIN journal_entries je ON je.id = jl.journal_entry_id
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE a.code = '1109' AND je.status IN ('posted','reversed')
+        AND je.entry_date BETWEEN ? AND ?`, [fromDate, toDate]
+  );
+
+  // حركةtransactions dernière 20
+  const [recentTxns] = await db(conn).query(
+    `SELECT tt.id, tt.transaction_type, tt.amount, tt.transaction_date, tt.description,
+            u.name AS created_by_name,
+            CASE WHEN tt.from_treasury_id IS NOT NULL THEN (SELECT name FROM treasuries WHERE id = tt.from_treasury_id)
+                 WHEN tt.to_treasury_id IS NOT NULL THEN (SELECT name FROM treasuries WHERE id = tt.to_treasury_id)
+            END AS treasury_name
+       FROM treasury_transactions tt
+       LEFT JOIN users u ON u.id = tt.created_by
+      ORDER BY tt.id DESC LIMIT 20`
+  );
+
+  // إغلاقات اليومية الأخيرة
+  const [recentClosings] = await db(conn).query(
+    `SELECT tdc.*, u.name AS closed_by_name FROM treasury_daily_closings tdc
+     LEFT JOIN users u ON u.id = tdc.closed_by
+     ORDER BY tdc.closing_date DESC LIMIT 10`
+  );
+
+  return {
+    mainTreasuryBalance: String(mainTreasury[0]?.balance || 0),
+    repTreasuryBalance: String(repTreasury[0]?.balance || 0),
+    totalPaid: String(totalPaid[0]?.totalPaid || 0),
+    totalCollected: String(totalCollected[0]?.totalCollected || 0),
+    recentTxns,
+    recentClosings,
+  };
+}
+
+async function activeReps(repIds = null, conn) {
+  let sql = `SELECT r.id, u.name, w.code AS rep_code
+               FROM reps r
+               JOIN users u ON u.id = r.user_id
+               LEFT JOIN warehouses w ON w.id = r.warehouse_id
+              WHERE r.is_active = 1 AND u.is_active = 1`;
+  const params = [];
+  if (Array.isArray(repIds) && repIds.length > 0) {
+    sql += ` AND r.id IN (?)`;
+    params.push(repIds);
+  }
+  sql += ` ORDER BY u.name`;
+  const [rows] = await db(conn).query(sql, params);
   return rows;
 }
 
@@ -720,12 +821,12 @@ async function incomeStatementDetailed(opts, conn) {
            a.code as account_code, a.name as account_name,
            jl.debit, jl.credit,
            CASE WHEN a.normal_balance = 'debit' THEN (jl.debit - jl.credit) ELSE (jl.credit - jl.debit) END as amount,
-           CASE WHEN a.type = 'revenue' THEN 'revenue' ELSE 'expense' END as line_type
+           CASE WHEN a.account_type = 'revenue' THEN 'revenue' ELSE 'expense' END as line_type
     FROM journal_entries je
     JOIN journal_lines jl ON jl.journal_entry_id = je.id
     JOIN accounts a ON a.id = jl.account_id
     WHERE je.status IN ('posted','reversed')
-      AND a.type IN ('revenue','expense')
+      AND a.account_type IN ('revenue','expense')
       AND je.entry_date >= ?
       AND je.entry_date <= ?
     ORDER BY je.entry_date DESC, je.id DESC`, [from, to]);
@@ -757,9 +858,11 @@ module.exports = {
   promotionUsage,
   lostSalesMatrix,
   filterOptions,
+  activeReps,
   trialBalance,
   incomeStatement,
   balanceSheet,
   inventoryValuation,
   subledgerReconciliation,
+  treasuryStats,
 };

@@ -1,0 +1,144 @@
+<%- include('../layout/header') %><%
+  const activeType = 'treasury_stats';
+%>
+<div class="card-x" dir="rtl">
+  <h5 class="mb-3">إحصائيات الخزينة</h5>
+  <% if (error) { %>
+    <div class="alert alert-danger small"><%= error %></div>
+  <% } %>
+  <% if (success) { %>
+    <div class="alert alert-success small"><%= success %></div>
+  <% } %>
+
+  <form method="GET" action="/reports/treasury-stats" class="row g-3 mb-3">
+    <div class="col-md-3">
+      <label class="form-label">من تاريخ</label>
+      <input type="date" name="from" value="<%= from || '' %>" class="form-control">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">إلى تاريخ</label>
+      <input type="date" name="to" value="<%= to || '' %>" class="form-control">
+    </div>
+    <div class="col-md-2">
+      <button class="btn btn-brand w-100">عرض التقرير</button>
+    </div>
+  </form>
+
+  <% if (stats) { %>
+  <div class="row q-col-gutter-md q-mb-md">
+    <!-- رصيد الخزنة الرئيسية -->
+    <div class="col-6 col-md-3">
+      <div class="card flat bg-primary text-white q-mb-md">
+        <div class="card-header">الرصيد الرئيسي</div>
+        <div class="card-body">
+          <h3 class="card-title num"><%= Number(stats.mainTreasuryBalance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</h3>
+          <p class="card-text text-caption">خزنة المحاسب</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- رصيد خزائن المناديب -->
+    <div class="col-6 col-md-3">
+      <div class="card flat bg-success text-white q-mb-md">
+        <div class="card-header">رصيد المناديب</div>
+        <div class="card-body">
+          <h3 class="card-title num"><%= Number(stats.repTreasuryBalance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</h3>
+          <p class="card-text text-caption">إجمالي خزائن المناديب</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- إجمالي المدفوعات -->
+    <div class="col-6 col-md-3">
+      <div class="card flat bg-warning text-dark q-mb-md">
+        <div class="card-header">إجمالي المدفوعات</div>
+        <div class="card-body">
+          <h3 class="card-title num text-negative"><%= Number(stats.totalPaid).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</h3>
+          <p class="card-text text-caption">من خزائن المناديب</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- إجمالي الإيداعات -->
+    <div class="col-6 col-md-3">
+      <div class="card flat bg-info text-white q-mb-md">
+        <div class="card-header">إجمالي الإيداعات</div>
+        <div class="card-body">
+          <h3 class="card-title num"><%= Number(stats.totalCollected).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</h3>
+          <p class="card-text text-caption">من خزائن المناديب</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- حركة transactions الأخيرة -->
+  <div class="mt-4">
+    <h6 class="text-weight-bold">أخر 20 حركة</h6>
+    <div class="table-responsive">
+      <table class="table table-x table-hover mb-0">
+        <thead><tr>
+          <th>التاريخ</th>
+          <th>نوع الحركة</th>
+          <th>المبلغ</th>
+          <th>الوصف</th>
+          <th>الخزنة</th>
+        </tr></thead>
+        <tbody>
+          <% stats.recentTxns.forEach((txn) => { %>
+          <tr>
+            <td><%= txn.transaction_date ? String(txn.transaction_date).slice(0,10) : '-' %></td>
+            <td><% if (txn.transaction_type) { %>
+              <% switch(txn.transaction_type) { %>
+                <% case 'opening': %><span class="badge bg-primary">افتتاحي</span><% break; %>
+                <% case 'sale_cash': %><span class="badge bg-success">مبيعات كاش</span><% break; %>
+                <% case 'sale_return_cash': %><span class="badge bg-warning">مرتجع كاش</span><% break; %>
+                <% case 'collection': %><span class="badge bg-info"> تحصيل</span><% break; %>
+                <% case 'remittance': %><span class="badge bg-secondary">توريد</span><% break; %>
+                <% case 'expense': %><span class="badge bg-danger">مصروف</span><% break; %>
+                <% case 'settlement_variance': %><span class="badge bg-light">فرق جرد</span><% break; %>
+                <% default: %><span class="badge bg-secondary">أخرى</span><% break; %>
+              <% } %>
+            <% } else { %><span class="badge bg-secondary">--</span><% } %></td>
+            <td class="num"><%= Number(txn.amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</td>
+            <td><%= txn.description || '-' %></td>
+            <td><%= txn.treasury_name || '---' %></td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- إقفالات اليومية الأخيرة -->
+  <div class="mt-4">
+    <h6 class="text-weight-bold">أخر 10 إقفال يومي</h6>
+    <div class="table-responsive">
+      <table class="table table-x table-hover mb-0">
+        <thead><tr>
+          <th>التاريخ</th>
+          <th>الرصيد الافتتاحي</th>
+          <th>المجموع المحصل</th>
+          <th>المجموع المصروف</th>
+          <th>الرصيد الختامي</th>
+          <th>م chiused By</th>
+        </tr></thead>
+        <tbody>
+          <% stats.recentClosings.forEach((closing) => { %>
+          <tr>
+            <td><%= closing.closing_date ? String(closing.closing_date).slice(0,10) : '-' %></td>
+            <td class="num"><%= Number(closing.opening_balance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</td>
+            <td class="num"><%= Number(closing.total_collected).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</td>
+            <td class="num"><%= Number(closing.total_paid_out).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</td>
+            <td class="num"><%= Number(closing.closing_balance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</td>
+            <td><%= closing.closed_by_name || '---' %></td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <% } else { %>
+  <div class="alert alert-info small">لا توجد بيانات للفترة المحددة.</div>
+  <% } %>
+</div>
+<%- include('../layout/footer') %>

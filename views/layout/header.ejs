@@ -38,14 +38,14 @@
     <% } %>
 
     <% if (can('issue_voucher.view')) { %>
-    <a href="/issue-vouchers" class="<%= active==='issue_vouchers'?'active':'' %><% if (typeof pendingIssueVouchersCount !== 'undefined' && pendingIssueVouchersCount > 0) { %> badge-link<% } %>"><i class="fa-solid fa-dolly"></i> أذون الصرف<% if (typeof pendingIssueVouchersCount !== 'undefined' && pendingIssueVouchersCount > 0) { %><span class="badge bg-warning text-dark ms-1"><%= pendingIssueVouchersCount %></span><% } %></a>
+    <!-- <a href="/issue-vouchers" class="<%= active==='issue_vouchers'?'active':'' %><% if (typeof pendingIssueVouchersCount !== 'undefined' && pendingIssueVouchersCount > 0) { %> badge-link<% } %>"><i class="fa-solid fa-dolly"></i> أذون الصرف<% if (typeof pendingIssueVouchersCount !== 'undefined' && pendingIssueVouchersCount > 0) { %><span class="badge bg-warning text-dark ms-1"><%= pendingIssueVouchersCount %></span><% } %></a> -->
     <% } %>
 
-    <% if (can('invoice.create')) { %>
+    <!-- <% if (can('invoice.create')) { %>
     <div class="section-label">شغلي اليومي</div>
     <a href="/visits" class="<%= active==='visits'?'active':'' %>"><i class="fa-solid fa-location-dot"></i> زيارات العملاء</a>
     <a href="/invoices" class="<%= active==='invoices'?'active':'' %>"><i class="fa-solid fa-file-invoice"></i> فاتورة بيع</a>
-    <!-- <a href="/invoices" class="<%= active==='invoices'?'active':'' %>"><i class="fa-solid fa-file-invoice"></i> فاتورة بيع</a> -->
+     <a href="/invoices" class="<%= active==='invoices'?'active':'' %>"><i class="fa-solid fa-file-invoice"></i> فاتورة بيع</a> 
     <a href="/invoice-returns" class="<%= active==='invoice_returns'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> مرتجعات العملاء</a>
     <a href="/settlements" class="<%= active==='settlements'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> التسوية اليومية</a>
     <a href="/cash-remittances" class="<%= active==='cash_remittances'?'active':'' %><% if (typeof pendingCashRemittancesCount !== 'undefined' && pendingCashRemittancesCount > 0) { %> badge-link<% } %>"><i class="fa-solid fa-sack-dollar"></i> التوريدات النقدية<% if (typeof pendingCashRemittancesCount !== 'undefined' && pendingCashRemittancesCount > 0) { %><span class="badge bg-warning text-dark ms-1"><%= pendingCashRemittancesCount %></span><% } %></a>
@@ -57,7 +57,7 @@
     <a href="/opening-balances" class="<%= active==='opening_balances'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> الأرصدة الافتتاحية</a>
     <% } %>
     <% } %>
-
+    -->
     <% if (can('visit.schedule') && !can('invoice.create')) { %>
     <div class="section-label">المبيعات</div>
     <a href="/visits" class="<%= active==='visits'?'active':'' %>"><i class="fa-solid fa-calendar-days"></i> جدول الزيارات</a>
@@ -87,6 +87,10 @@
     <a href="/invoice-returns" class="<%= active==='invoice_returns'?'active':'' %>"><i class="fa-solid fa-rotate-left"></i> مرتجعات العملاء</a>
     <a href="/customers" class="<%= active==='customers'?'active':'' %>"><i class="fa-solid fa-users"></i> أرصدة العملاء</a>
     <a href="/suppliers" class="<%= active==='suppliers'?'active':'' %>"><i class="fa-solid fa-truck-field"></i> الموردين</a>
+     <a href="/customers" class="<%= active==='customers'?'active':'' %>"><i class="fa-solid fa-users"></i> العملاء</a>
+   <!-- <a href="/suppliers" class="<%= active==='suppliers'?'active':'' %>"><i class="fa-solid fa-truck-field"></i> الموردين</a> -->
+    <!-- <a href="/opening-balances" class="<%= active==='opening_balances'?'active':'' %>"><i class="fa-solid fa-scale-balanced"></i> الأرصدة الافتتاحية</a> -->
+    <a href="/treasuries" class="<%= active==='treasuries'?'active':'' %>"><i class="fa-solid fa-vault"></i> خزنتي</a>
     <% if (can('report.view')) { %>
     <a href="/reports" class="<%= active==='reports'?'active':'' %>"><i class="fa-solid fa-chart-pie"></i> التقارير</a>
     <% } %>

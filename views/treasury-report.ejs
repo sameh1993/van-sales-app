@@ -1,0 +1,152 @@
+<%- include('../layout/header') %><%<%--
+  Treasury Report Standalone Page
+  Shows main treasury balance, rep treasuries, recent transactions, and daily closings
+%--%><% 
+  const activeType = 'treasury-report';
+%>
+<div class="card-x" dir="rtl">
+  <h5 class="mb-3">تقرير الخزينة</h5>
+
+  <form method="GET" action="/treasury-report" class="row g-3 mb-3">
+    <div class="col-md-3">
+      <label class="form-label">من تاريخ</label>
+      <input type="date" name="from" value="<%= from || '' %>" class="form-control">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">إلى تاريخ</label>
+      <input type="date" name="to" value="<%= to || '' %>" class="form-control">
+    </div>
+    <div class="col-md-2">
+      <button class="btn btn-brand w-100">تطبيق الفلترة</button>
+    </div>
+  </form>
+
+  <% if (mainTreasury || repTreasuries) { %>
+
+  <!-- Main Treasury Summary -->
+  <div class="row q-col-gutter-md q-mb-md">
+    <% if (mainTreasury) { %>
+    <div class="col-6 col-md-4">
+      <div class="card flat bg-primary text-white q-mb-md">
+        <div class="card-header">الخزنة الرئيسية</div>
+        <div class="card-body">
+          <h3 class="card-title num"><%= Number(mainTreasury.balance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</h3>
+          <p class="card-text text-caption">رصيد محاسبي من القيود</p>
+          <% if (mainTreasury.opening_balance !== undefined) { %>
+            <p class="text-caption">الرصيد الافتتاحي: <%= Number(mainTreasury.opening_balance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</p>
+          <% } %>
+        </div>
+      </div>
+    </div>
+    <% } %>
+
+    <!-- Rep Treasuries Summary -->
+    <div class="col-6 col-md-4">
+      <div class="card flat bg-success text-white q-mb-md">
+        <div class="card-header">إجمالي خزائن المناديب</div>
+        <div class="card-body">
+          <h3 class="card-title num text-white"><%= Number(totalRepBalance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</h3>
+          <p class="card-text text-caption">إجمالي الأرصدة</p>
+          <% if (repTreasuries && repTreasuries.length > 0) { %>
+            <p class="text-caption">عدد الخزائن: <%= repTreasuries.length %></p>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Balances Comparison -->
+  <% if (mainTreasury && repTreasuries) { %>
+  <div class="row q-col-gutter-md q-mb-md">
+    <div class="col-12">
+      <div class="card flat bg-info text-white q-mb-md">
+        <div class="card-header">ميزان الخزن</div>
+        <div class="card-body">
+          <p class="text-caption">الخزنة الرئيسية: <%= Number(mainTreasury.balance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</p>
+          <p class="text-caption">خزائن المناديب (الإجمالي): <%= Number(totalRepBalance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</p>
+          <% if (Number(mainTreasury.balance) > Number(totalRepBalance)) { %>
+            <p class="text-success">فارق: <%= Number(mainTreasury.balance - totalRepBalance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م (خزنة رئيسية أكبر)</p>
+          <% } else if (Number(mainTreasury.balance) < Number(totalRepBalance)) { %>
+            <p class="text-warning">فارق: <%= Number(totalRepBalance - mainTreasury.balance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م (خزائن المناديب أكبر)</p>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+  <% } %>
+  <% } else { %>
+  <div class="alert alert-info small">لا توجد خزائن مضبوطة للفترة المحددة.</div>
+  <% } %>
+
+  <!-- Recent Transactions -->
+  <% if (allRecentTxns && allRecentTxns.length > 0) { %>
+  <div class="mt-4">
+    <h6 class="text-weight-bold">أخر 15 حركة</h6>
+    <div class="table-responsive">
+      <table class="table table-x table-hover mb-0">
+        <thead><tr>
+          <th>التاريخ</th>
+          <th>النوع</th>
+          <th>المبلغ</th>
+          <th>الوصف</th>
+          <th>الخزنة</th>
+        </tr></thead>
+        <tbody>
+          <% allRecentTxns.forEach((txn) => { %>
+          <tr>
+            <td><%= txn.transaction_date ? String(txn.transaction_date).slice(0,10) : '-' %></td>
+            <td><% if (txn.transaction_type) { %>
+              <% switch(txn.transaction_type) { %>
+                <% case 'opening': %><span class="badge bg-primary">افتتاحي</span><% break; %>
+                <% case 'sale_cash': %><span class="badge bg-success">مبيعات كاش</span><% break; %>
+                <% case 'sale_return_cash': %><span class="badge bg-warning">مرتجع كاش</span><% break; %>
+                <% case 'collection': %><span class="badge bg-info">تحصيل</span><% break; %>
+                <% case 'remittance': %><span class="badge bg-secondary">توريد</span><% break; %>
+                <% case 'expense': %><span class="badge bg-danger">مصروف</span><% break; %>
+                <% case 'settlement_variance': %><span class="badge bg-light">فرق جرد</span><% break; %>
+                <% default: %><span class="badge bg-secondary">أخرى</span><% break; %>
+              <% } %>
+            <% } else { %><span class="badge bg-secondary">--</span><% } %></td>
+            <td class="num"><%= Number(txn.amount).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</td>
+            <td><%= txn.description || '-' %></td>
+            <td><%= txn.treasury_name || '---' %></td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <% } %>
+
+  <!-- Daily Closings -->
+  <% if (mainClosings && mainClosings.length > 0) { %>
+  <div class="mt-4">
+    <h6 class="text-weight-bold">أخر 10 إقفالات يومية (الخزنة الرئيسية)</h6>
+    <div class="table-responsive">
+      <table class="table table-x table-hover mb-0">
+        <thead><tr>
+          <th>التاريخ</th>
+          <th>الرصيد الافتتاحي</th>
+          <th>المجموع المحصل</th>
+          <th>المجموع المصروف</th>
+          <th>الرصيد الختامي</th>
+          <th>إقفال بواسطة</th>
+        </tr></thead>
+        <tbody>
+          <% mainClosings.forEach((closing) => { %>
+          <tr>
+            <td><%= closing.closing_date ? String(closing.closing_date).slice(0,10) : '-' %></td>
+            <td class="num"><%= Number(closing.opening_balance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</td>
+            <td class="num"><%= Number(closing.total_collected).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</td>
+            <td class="num"><%= Number(closing.total_paid_out).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</td>
+            <td class="num"><%= Number(closing.closing_balance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) %> ج.م</td>
+            <td><%= closing.closed_by_name || '---' %></td>
+          </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <% } %>
+</div>
+<%- include('../layout/footer') %>

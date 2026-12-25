@@ -57,7 +57,7 @@
       <select name="rep_id" class="form-select" onchange="this.form.submit()">
         <option value="">الكل</option>
         <% reps.forEach(rep => { %>
-          <option value="<%= rep.id %>" <%= repId===String(rep.id)?'selected':'' %>><%= rep.name %></option>
+          <option value="<%= rep.id %>" <%= String(repId)===String(rep.id)?'selected':'' %>><%= rep.name %></option>
         <% }) %>
       </select>
     </div>

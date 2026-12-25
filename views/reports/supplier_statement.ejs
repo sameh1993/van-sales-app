@@ -3,12 +3,6 @@
 %>
 <div class="card-x" dir="rtl">
   <h5 class="mb-3">كشف حساب المورد</h5>
-  <% if (error) { %>
-    <div class="alert alert-danger small"><%= error %></div>
-  <% } %>
-  <% if (success) { %>
-    <div class="alert alert-success small"><%= success %></div>
-  <% } %>
 
   <form method="GET" action="/reports/supplier-statement/<%= supplierId %>" class="row g-3 mb-3">
     <input type="hidden" name="supplierId" value="<%= supplierId %>">
@@ -19,13 +13,6 @@
     <div class="col-md-3">
       <label class="form-label">إلى تاريخ</label>
       <input type="date" name="to" value="<%= to || '' %>" class="form-control">
-    </div>
-    <div class="col-md-2">
-      <label class="form-label">المندوب</label>
-      <select name="repId" class="form-select">
-        <option value="">جميع المندوبين</option>
-        <% (repOptions || []).forEach((r) => { %><option value="<%= r.id %>" <%= (rId||'')===String(r.id)?'selected':'' %>><%= r.name %></option><% }) %>
-      </select>
     </div>
     <div class="col-md-2">
       <button class="btn btn-brand w-100">عرض التقرير</button>
@@ -68,7 +55,7 @@
     <strong>الرصيد النهائي:</strong> <%= Number(rows.reduce((sum,r)=>sum-(r.debit-r.credit),0)).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:4}) %>
   </div>
   <% } else { %>
-  <div class="alert alert-info small">لا توجد قيود للفترة specified.</div>
+  <div class="alert alert-info small">لا توجد قيود للفترة المحددة.</div>
   <% } %>
 </div>
 <%- include('../layout/footer') %>
