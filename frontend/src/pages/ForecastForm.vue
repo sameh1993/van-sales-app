@@ -64,9 +64,12 @@
               <template #avatar><q-icon name="warning" color="warning" /></template>
               في فوركاست بالفعل للمندوب بتاريخ
               <span class="num text-weight-bold">{{ state.forecast_date }}</span>
-              <a class="text-primary text-weight-bold q-mr-sm" :href="`/app/forecasts/${existingForecast.id}`">
+              <router-link
+                class="text-primary text-weight-bold q-mr-sm"
+                :to="{ name: 'forecast-detail', params: { id: existingForecast.id } }"
+              >
                 (#{{ existingForecast.id }})
-              </a>
+              </router-link>
             </q-banner>
           </div>
         </q-card-section>

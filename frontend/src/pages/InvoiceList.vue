@@ -65,6 +65,7 @@
               <th>الخصم</th>
               <th>الصافي</th>
               <th>الحالة</th>
+              <th>إيصال</th>
             </tr>
           </thead>
           <tbody>
@@ -81,6 +82,10 @@
               <td class="text-center num text-weight-bold text-primary">{{ fmtMoney(row.grand_total) }}</td>
               <td class="text-center">
                 <q-badge :color="statusMeta(row.status).color" :label="statusMeta(row.status).label" />
+              </td>
+              <td class="text-center">
+                <q-btn flat dense round icon="receipt_long" color="primary" aria-label="عرض الإيصال"
+                  :to="{ name: 'invoice-receipt', params: { id: row.id } }" />
               </td>
             </tr>
           </tbody>

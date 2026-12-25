@@ -84,12 +84,12 @@
     >
       <template #avatar><q-icon name="north_east" color="warning" /></template>
       فاقد هذا الفوركاست اتورّث في فوركاست أحدث.
-      <a
+      <router-link
         class="text-primary text-weight-bold"
-        :href="`/app/forecasts/${forecast.carried_to_forecast_id}`"
+        :to="{ name: 'forecast-detail', params: { id: forecast.carried_to_forecast_id } }"
       >
         فوركاست #{{ forecast.carried_to_forecast_id }}
-      </a>
+      </router-link>
     </q-banner>
 
     <q-banner
@@ -152,13 +152,13 @@
           <q-icon name="list_alt" class="q-ml-xs" /> أصناف الفوركاست
           <span class="text-caption text-grey-7">({{ itemRows.length }})</span>
         </div>
-        <a
+        <span
           v-if="forecast.converted_issue_voucher_id"
-          class="text-primary text-caption"
-          :href="`/issue-vouchers/${forecast.converted_issue_voucher_id}`"
+          class="text-caption text-grey-7 num"
         >
-          فتح إذن الصرف #{{ forecast.converted_issue_voucher_id }}
-        </a>
+          <q-icon name="receipt_long" class="q-ml-xs" />
+          إذن الصرف #{{ forecast.converted_issue_voucher_id }}
+        </span>
       </q-card-section>
 
       <q-table

@@ -8,12 +8,14 @@ function tokenFor(req) {
   return req.session.csrfToken;
 }
 
+const PUBLIC_API_POST_PATHS = new Set(['/api/auth/login']);
+
 function csrf(req, res, next) {
   const shouldIssueToken = req.session.user || req.path === '/login' || req.path === '/api/csrf';
   const token = req.session.csrfToken || (shouldIssueToken ? tokenFor(req) : null);
   res.locals.csrfToken = token;
   if (SAFE_METHODS.has(req.method)) return next();
-  if (req.path.startsWith('/api/') && !req.session.user) {
+  if (req.path.startsWith('/api/') && !req.session.user && !PUBLIC_API_POST_PATHS.has(req.path)) {
     return res.status(401).json({ error: 'الجلسة انتهت — سجّل الدخول من جديد', code: 'AUTH_REQUIRED' });
   }
 

@@ -1365,6 +1365,64 @@ async function recalculateVisitCreditInvoices(conn, { visitId, customerId, repId
   return results;
 }
 
+async function findReceiptForRep({ id, repId, conn }) {
+  const [rows] = await db(conn).query(
+    `SELECT inv.id, inv.invoice_no, inv.rep_id, inv.customer_id, inv.visit_id, inv.invoice_date,
+            inv.payment_type, inv.status, inv.subtotal, inv.discount_total, inv.tax_total,
+            inv.grand_total, inv.paid_amount, inv.returned_amount, inv.remaining_amount,
+            c.name AS customer_name
+     FROM invoices inv
+     JOIN customers c ON c.id = inv.customer_id
+     WHERE inv.id = ?`,
+    [id]
+  );
+  const inv = rows[0];
+  if (!inv) {
+    const err = new Error('الفاتورة غير موجودة');
+    err.status = 404; err.isOperational = true;
+    throw err;
+  }
+  if (repId !== undefined && Number(inv.rep_id) !== Number(repId)) {
+    const err = new Error('هذه الفاتورة ليست لك');
+    err.status = 403; err.isOperational = true;
+    throw err;
+  }
+  const [items] = await db(conn).query(
+    `SELECT ii.id, ii.item_id, i.name, ii.qty, ii.unit_price, ii.line_total, ii.is_bonus
+     FROM invoice_items ii
+     JOIN items i ON i.id = ii.item_id
+     WHERE ii.invoice_id = ?
+     ORDER BY ii.id`,
+    [id]
+  );
+  return {
+    id: Number(inv.id),
+    invoice_no: inv.invoice_no,
+    customer_id: Number(inv.customer_id),
+    customer_name: inv.customer_name,
+    visit_id: inv.visit_id ? Number(inv.visit_id) : null,
+    invoice_date: String(inv.invoice_date).slice(0, 10),
+    payment_type: inv.payment_type,
+    status: inv.status,
+    subtotal: String(inv.subtotal),
+    discount_total: String(inv.discount_total),
+    tax_total: String(inv.tax_total),
+    grand_total: String(inv.grand_total),
+    paid_amount: String(inv.paid_amount),
+    returned_amount: String(inv.returned_amount),
+    remaining_amount: String(inv.remaining_amount),
+    items: items.map((item) => ({
+      id: Number(item.id),
+      item_id: Number(item.item_id),
+      name: item.name,
+      qty: String(item.qty),
+      unit_price: String(item.unit_price),
+      line_total: String(item.line_total),
+      is_bonus: Number(item.is_bonus),
+    })),
+  };
+}
+
 module.exports = {
   listToday,
   listByDate,
@@ -1389,6 +1447,7 @@ module.exports = {
   modifyInvoiceLine,
   cancelInvoiceLine,
   findDraftForEdit,
+  findReceiptForRep,
   updateDraft,
   cancelDraft,
   recalculateInvoiceBalance,

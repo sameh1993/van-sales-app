@@ -4,12 +4,64 @@
  */
 const express = require('express');
 const router = express.Router();
-const { requireApiLogin, can } = require('../../middleware/auth');
+const { requireApiLogin, can, canAny } = require('../../middleware/auth');
+const itemModel = require('../../models/itemModel');
 const dashboardController = require('../../controllers/dashboardController');
 const { handleValidation } = require('../../middleware/validation');
 const { listApiCustomerDebts } = require('../../scripts/validators/invoiceValidator');
 const authorizationModel = require('../../models/authorizationModel');
 const settingsModel = require('../../models/settingsModel');
+const bcrypt = require('bcryptjs');
+const userModel = require('../../models/userModel');
+const asyncHandler = require('../../middleware/asyncHandler');
+const { loginRateLimit } = require('../../middleware/rateLimit');
+
+// تسجيل دخول خاص بتطبيق المبيعات (جلسة وكوكي مستقلين عن الباك أوفيس)
+router.post('/auth/login', loginRateLimit(), asyncHandler(async (req, res) => {
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '');
+  if (!username || !password) {
+    return res.status(400).json({ error: 'اسم المستخدم وكلمة المرور مطلوبان', code: 'VALIDATION_ERROR' });
+  }
+
+  const user = await userModel.findActiveByUsername(username);
+  const match = user ? await bcrypt.compare(password, user.password_hash) : false;
+  if (!user || !match) {
+    return res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة', code: 'INVALID_CREDENTIALS' });
+  }
+
+  const rep = await userModel.findRepAssetsByUserId(user.id);
+  const authz = await authorizationModel.getUserAuthorization(user.id);
+  const permissions = Object.keys(authz.grants);
+
+  await new Promise((resolve, reject) => {
+    req.session.regenerate((err) => (err ? reject(err) : resolve()));
+  });
+  req.session.user = {
+    id: user.id, name: user.name, username: user.username, role: user.role,
+    repId: rep ? rep.id : null,
+    warehouseId: rep ? rep.warehouse_id : null,
+    treasuryId: rep ? rep.treasury_id : null,
+    permissions,
+  };
+  await new Promise((resolve, reject) => {
+    req.session.save((err) => (err ? reject(err) : resolve()));
+  });
+
+  return res.json({
+    user: {
+      id: user.id,
+      name: user.name,
+      username: user.username,
+      role: user.role,
+      permissions,
+      repId: rep ? rep.id : null,
+      warehouseId: rep ? rep.warehouse_id : null,
+      treasuryId: rep ? rep.treasury_id : null,
+      visitScheduleScopes: (authz.grants['visit.schedule'] || []).map((grant) => grant.scope),
+    },
+  });
+}));
 
 router.get('/csrf', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -24,9 +76,10 @@ router.get('/offline/config', async (req, res, next) => {
 router.use(requireApiLogin);
 
 router.post('/logout', (req, res, next) => {
+  const cookieName = req.app.get('sessionCookieName') || 'connect.sid';
   req.session.destroy((err) => {
     if (err) return next(err);
-    res.clearCookie('connect.sid', { path: '/' });
+    res.clearCookie(cookieName, { path: '/' });
     return res.status(204).end();
   });
 });
@@ -83,9 +136,16 @@ router.use('/batches', require('./batches'));
 const pool = require('../../config/db');
 const repTransferModel = require('../../models/repTransferModel');
 
-router.get('/reps', can('rep_transfer.create'), async (req, res, next) => {
+router.get('/reps', canAny('rep_transfer.create', 'sales_stats.view', 'target.set'), async (req, res, next) => {
   try {
     res.json({ reps: await repTransferModel.listActiveReps() });
+  } catch (err) { next(err); }
+});
+
+router.get('/items/active', canAny('sales_stats.view', 'target.set'), async (req, res, next) => {
+  try {
+    const items = await itemModel.findActive();
+    res.json({ items: items.map((item) => ({ id: Number(item.id), name: item.name, sku: item.sku })) });
   } catch (err) { next(err); }
 });
 

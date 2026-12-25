@@ -17,10 +17,6 @@
 
     <a href="/dashboard" class="<%= active==='dashboard'?'active':'' %>"><i class="fa-solid fa-gauge"></i> الرئيسية</a>
 
-    <% if (can('invoice.create')) { %>
-    <a href="/app"><i class="fa-solid fa-mobile-screen"></i> واجهة التطبيق</a>
-    <% } %>
-
     <% if (can('forecast.view') || can('forecast.propose')) { %>
     <div class="section-label">الفوركاست</div>
     <a href="/forecasts" class="<%= active==='forecasts'?'active':'' %><% if (typeof proposedForecastsCount !== 'undefined' && proposedForecastsCount > 0) { %> badge-link<% } %>"><i class="fa-solid fa-chart-line"></i> الفوركاست<% if (typeof proposedForecastsCount !== 'undefined' && proposedForecastsCount > 0) { %><span class="badge bg-warning text-dark ms-1"><%= proposedForecastsCount %></span><% } %></a>

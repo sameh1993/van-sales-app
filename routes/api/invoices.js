@@ -206,6 +206,27 @@ router.post(
   }),
 );
 
+// @desc   جلب فاتورة للعرض/الإيصال (قراءة فقط — أي حالة)
+// @route  GET /api/invoices/:id/receipt
+// @access private [rep]
+router.get(
+  '/:id/receipt',
+  invoiceIdParam,
+  handleValidation(),
+  wrap(async (req, res) => {
+    const user = req.session.user;
+    try {
+      const invoice = await invoiceModel.findReceiptForRep({
+        id: req.params.id,
+        repId: user.repId,
+      });
+      return res.json({ invoice });
+    } catch (err) {
+      return fail(res, err);
+    }
+  }),
+);
+
 // @desc   جلب بيانات فاتورة مسودة لتعديلها
 // @route  GET /api/invoices/:id
 // @access private [rep]

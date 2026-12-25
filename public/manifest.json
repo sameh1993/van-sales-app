@@ -1,14 +1,14 @@
 {
   "name": "تطبيق المندوب - نظام البيع المتحرك",
   "short_name": "المندوب",
-  "start_url": "/app/",
+  "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
   "theme_color": "#0F5257",
   "background_color": "#FFFFFF",
   "dir": "rtl",
   "lang": "ar",
-  "scope": "/app",
+  "scope": "/",
   "icons": [
     {
       "src": "/icons/icon-192.svg",

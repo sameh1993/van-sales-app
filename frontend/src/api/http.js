@@ -1,23 +1,32 @@
 import axios from 'axios';
 
 /**
- * عميل API — نفس سياق Express ونفس session cookie.
- * 401 معناها انتهاء الجلسة، فنُعيد المستخدم لصفحة الدخول الحالية.
+ * عميل API لتطبيق المبيعات — نفس أصل التطبيق (بورت/دومين التطبيق المستقل).
+ * يمكن ضبط عنوان السيرفر لقواعد بعيدة/موبايل عبر VITE_API_BASE_URL.
  */
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+
 const http = axios.create({
-  baseURL: '/api',
+  baseURL: API_BASE,
   withCredentials: true,
   headers: { 'X-Requested-With': 'XMLHttpRequest' },
 });
 
 let csrfToken = null;
 let csrfRequest = null;
+
+/** إعادة تعيين رمز CSRF بعد تسجيل الدخول/الخروج لأن الجلسة تتجدد. */
+export function resetCsrfToken() {
+  csrfToken = null;
+  csrfRequest = null;
+}
+
 http.interceptors.request.use(async (config) => {
   const method = String(config.method || 'get').toLowerCase();
   if (!['post', 'put', 'patch', 'delete'].includes(method)) return config;
 
   if (!csrfToken) {
-    csrfRequest ||= axios.get('/api/csrf', { withCredentials: true })
+    csrfRequest ||= axios.get(`${API_BASE}/csrf`, { withCredentials: true })
       .then((response) => { csrfToken = response.data.csrfToken; return csrfToken; })
       .finally(() => { csrfRequest = null; });
     await csrfRequest;
@@ -30,8 +39,10 @@ http.interceptors.request.use(async (config) => {
 http.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
-      window.location.href = '/login';
+    const url = String(error.config?.url || '');
+    const isLoginRequest = url.includes('/auth/login');
+    if (error.response && error.response.status === 401 && !isLoginRequest && window.location.pathname !== '/login') {
+      window.location.assign('/login');
     }
     return Promise.reject(error);
   },

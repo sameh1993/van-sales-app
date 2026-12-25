@@ -13,6 +13,7 @@ const format = require('./lib/format');
 const labels = require('./lib/labels');
 
 const app = express();
+app.set('sessionCookieName', 'connect.sid');
 
 // حماية HTTP القياسية؛ نعطل CSP الافتراضي مؤقتًا لأن صفحات EJS الحالية
 // تستخدم Bootstrap/Font Awesome/Google Fonts من CDN، مع إبقاء بقية الرؤوس الأمنية.
@@ -28,6 +29,11 @@ app.set('views', path.join(__dirname, 'views'));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(express.json({ limit: '1mb' }));
 app.use(methodOverride('_method'));
+
+// تطبيق المبيعات (Vue/Quasar) أصبح على سيرفر/رابط مستقل (app-server.js على APP_PORT)
+// ولا يُخدم من الباك أوفيس نهائيًا.
+app.use('/app', (req, res) => res.status(404).send('الصفحة غير موجودة'));
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.use(session({
@@ -85,7 +91,7 @@ app.use('/urgent-visits', require('./routes/urgentVisits'));
 app.use('/targets', require('./routes/targets'));
 app.use('/settings', require('./routes/settings'));
 app.use('/invoice-returns', require('./routes/invoiceReturns'));
-app.use('/api', require('./routes/api'));
+// واجهة/API تطبيق المبيعات انتقلت بالكامل إلى app-server.js (منفذ APP_PORT) — لا تُخدم من الباك أوفيس.
 app.use('/settlements', require('./routes/settlements'));
 app.use('/cash-remittances', require('./routes/cashRemittances'));
 app.use('/supplier-payments', require('./routes/supplier-payments'));
@@ -101,9 +107,6 @@ app.use('/promotions', pricingRoutes.promotions);
 app.use('/reports', require('./routes/reports'));
 app.use('/team-followup', require('./routes/supervisor'));
 app.use(require('./routes/routesAdmin'));
-
-// نقطة تجميع مستقلة لتطبيق المبيعات (Vue/API) بعد مسارات النظام.
-app.use(require('./routes/app'));
 
 app.use((req, res) => res.status(404).send('الصفحة غير موجودة'));
 

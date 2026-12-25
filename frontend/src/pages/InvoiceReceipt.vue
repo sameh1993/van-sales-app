@@ -17,13 +17,19 @@
       </div>
     </div>
 
+    <q-banner v-if="error" rounded class="bg-red-1 text-negative q-mb-md">
+      <template #avatar><q-icon name="error" color="negative" /></template>
+      {{ error }}
+    </q-banner>
+
     <q-card flat bordered class="q-mb-md">
       <q-card-section>
         <div class="row items-center justify-between">
           <div>
             <div class="text-subtitle1 text-weight-bold">{{ customerName }}</div>
             <div class="text-caption text-grey-7">
-              العميل: {{ customerId }} · نوع الدفع: {{ paymentTypeLabel }}
+              <span v-if="invoice?.invoice_no">رقم الفاتورة: <b class="num">{{ invoice.invoice_no }}</b> · </span>
+              العميل رقم {{ customerId }} · نوع الدفع: {{ paymentTypeLabel }}
             </div>
           </div>
           <div class="text-right">
@@ -110,16 +116,16 @@
         color="dark"
         label="طباعة على الشاشة"
         no-caps
-        @click="window.print()"
+        @click="printReceipt"
       />
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import http from '@/api/http';
+import http, { apiError } from '@/api/http';
 import { listQueue } from '@/api/offlineStore';
 
 const route = useRoute();
@@ -150,10 +156,17 @@ const statusLabel = computed(() => {
 });
 
 async function loadInvoice() {
+  error.value = '';
   try {
-    // محاولة جلب الفاتورة من السيرفر إذا كانت مزامنة
-    const { data } = await http.get(`/invoices/${route.params.id}`);
+    const { data } = await http.get(`/invoices/${route.params.id}/receipt`);
     invoice.value = data.invoice;
+    lines.value = (data.invoice.items || []).map((line) => ({
+      name: line.name,
+      qty: line.qty,
+      unit_price: line.unit_price,
+      line_total: line.line_total,
+      is_bonus: line.is_bonus,
+    }));
     status.value = 'synced';
   } catch (err) {
     // إذا لم توجد على السيرفر، ابحث في الطابور المحلي
@@ -179,11 +192,17 @@ async function loadInvoice() {
           is_bonus: it.is_bonus || 0
         }));
         status.value = local.status || 'pending';
+      } else {
+        error.value = apiError(err, 'تعذر تحميل بيانات الإيصال');
       }
     } catch (e) {
       error.value = 'تعذر تحميل بيانات الإيصال';
     }
   }
+}
+
+function printReceipt() {
+  window.print();
 }
 
 async function retrySync() {

@@ -1,15 +1,15 @@
 /**
- * API ??????? ??????? - ?????? ????? ????? ?????? ?????? ?????? ??????? ???????.
+ * API أهداف المناديب - قراءة الأهداف والإنجاز وإنشاء/تحديث الأهداف الشهرية.
  */
 const express = require('express');
 const router = express.Router();
 const targetModel = require('../../models/targetModel');
 const authorizationModel = require('../../models/authorizationModel');
-const { can, canAny } = require('../../middleware/auth');
+const { can } = require('../../middleware/auth');
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-/** ????? ??????? ??????? */
+/** قائمة أهداف المناديب */
 router.get(
   '/',
   can('sales_stats.view'),
@@ -21,7 +21,7 @@ router.get(
   }),
 );
 
-/** ????? ??????? ??????? ????? ???? */
+/** نسب إنجاز أهداف المناديب في شهر */
 router.get(
   '/achievement',
   can('sales_stats.view'),
@@ -33,7 +33,7 @@ router.get(
   }),
 );
 
-/** ????? ????? ??????? */
+/** إنشاء أو تحديث هدف مندوب */
 router.post(
   '/',
   can('target.set'),
@@ -46,20 +46,11 @@ router.post(
     const value = req.body.value;
 
     if (!repId || !month || !type || !value) {
-      return res.status(400).json({ error: '???? ????????' });
+      return res.status(400).json({ error: 'بيانات الهدف غير مكتملة' });
     }
 
-    const conn = await targetModel.db.pool.getConnection();
-    try {
-      await targetModel.upsert({ repId, month, type, itemId, value, userId: user.id }, conn);
-      await conn.commit();
-      res.json({ message: '?? ??????? ?????? ??????' });
-    } catch (err) {
-      await conn.rollback();
-      throw err;
-    } finally {
-      conn.release();
-    }
+    await targetModel.saveTarget({ repId, month, type, itemId, value, userId: user.id });
+    return res.json({ message: 'تم حفظ الهدف بنجاح' });
   }),
 );
 

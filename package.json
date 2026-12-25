@@ -5,6 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "start:app": "node app-server.js",
     "dev": "nodemon server.js --trace-deprecation",
     "app:dev": "vite --config frontend/vite.config.js",
     "app:build": "vite build --config frontend/vite.config.js",

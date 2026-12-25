@@ -54,9 +54,9 @@
           <q-item-section>الفوركاست</q-item-section>
         </q-item>
 
-        <q-item v-if="auth.canAssignUrgentVisit" clickable tag="a" href="/urgent-visits">
+        <q-item v-if="auth.canViewUrgentVisits" clickable :to="{ name: 'urgent-visits' }" active-class="bg-primary text-white">
           <q-item-section avatar><q-icon name="bolt" /></q-item-section>
-          <q-item-section>تكليف زيارة عاجلة</q-item-section>
+          <q-item-section>الزيارات العاجلة</q-item-section>
         </q-item>
 
         <template v-if="auth.canAccessVisits">
@@ -67,11 +67,6 @@
         </template>
 
         <template v-if="auth.canCreateInvoice">
-          <q-item clickable :to="{ name: 'urgent-visits' }" active-class="bg-primary text-white">
-            <q-item-section avatar><q-icon name="bolt" /></q-item-section>
-            <q-item-section>الزيارات العاجلة</q-item-section>
-          </q-item>
-
           <q-item clickable :to="{ name: 'invoice-new' }" active-class="bg-primary text-white">
             <q-item-section avatar><q-icon name="point_of_sale" /></q-item-section>
             <q-item-section>فاتورة بيع</q-item-section>
@@ -92,8 +87,34 @@
 
         <q-item v-if="auth.canAccessSettlements" clickable :to="{ name: 'settlements' }" exact active-class="bg-primary text-white">
           <q-item-section avatar><q-icon name="fact_check" /></q-item-section>
-          <q-item-section>إقفال اليوم</q-item-section>
+          <q-item-section>{{ auth.isRep ? 'إقفال اليوم' : 'تسوية المندوب' }}</q-item-section>
         </q-item>
+
+        <q-item v-if="auth.canAccessRemittances" clickable :to="{ name: 'cash-remittances' }" exact active-class="bg-primary text-white">
+          <q-item-section avatar><q-icon name="savings" /></q-item-section>
+          <q-item-section>التوريد النقدي</q-item-section>
+        </q-item>
+
+        <q-item v-if="auth.isRep && auth.canViewTreasury" clickable :to="{ name: 'treasury' }" exact active-class="bg-primary text-white">
+          <q-item-section avatar><q-icon name="account_balance_wallet" /></q-item-section>
+          <q-item-section>خزنتي</q-item-section>
+        </q-item>
+
+        <q-item v-if="auth.isRep && auth.canCreateInvoice" clickable :to="{ name: 'rep-to-rep-transfer' }" exact active-class="bg-primary text-white">
+          <q-item-section avatar><q-icon name="swap_horiz" /></q-item-section>
+          <q-item-section>تحويل بين المناديب</q-item-section>
+        </q-item>
+
+        <template v-if="auth.canViewFollowup">
+          <q-item clickable :to="{ name: 'team-followup' }" exact active-class="bg-primary text-white">
+            <q-item-section avatar><q-icon name="groups" /></q-item-section>
+            <q-item-section>متابعة الفريق</q-item-section>
+          </q-item>
+          <q-item clickable :to="{ name: 'targets' }" exact active-class="bg-primary text-white">
+            <q-item-section avatar><q-icon name="flag" /></q-item-section>
+            <q-item-section>أهداف المناديب</q-item-section>
+          </q-item>
+        </template>
       </q-list>
     </q-drawer>
 

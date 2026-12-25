@@ -64,8 +64,11 @@ async function main() {
     // 1. جدول rep_transfers — إزالة الكود السري وتعديل الحالات
     // ============================================================
 
-    // إزالة أعمدة الكود السري إذا كانت موجودة
-    const secretCols = ['secret_code_hash', 'secret_code_plain', 'failed_attempts', 'locked_until', 'expires_at'];
+    // إزالة أعمدة الكود السري إذا كانت موجودة (بما فيها الأسماء القديمة code_hash/code_attempts/code_locked_until)
+    const secretCols = [
+      'secret_code_hash', 'secret_code_plain', 'failed_attempts', 'locked_until', 'expires_at',
+      'code_hash', 'code_attempts', 'code_locked_until',
+    ];
     for (const col of secretCols) {
       if (await columnExists(conn, 'rep_transfers', col)) {
         await conn.query(`ALTER TABLE rep_transfers DROP COLUMN ${col}`);
@@ -89,6 +92,21 @@ async function main() {
       console.log('العمود موجود: confirmed_at');
     }
 
+    // ترحيل بيانات الحالات القديمة إلى أعمدة التأكيد الجديدة
+    if (await columnExists(conn, 'rep_transfers', 'completed_by')) {
+      await conn.query(
+        `UPDATE rep_transfers
+         SET confirmed_by = completed_by, confirmed_at = completed_at
+         WHERE confirmed_by IS NULL AND completed_by IS NOT NULL`
+      );
+      await conn.query(
+        `UPDATE rep_transfers SET status = 'completed'
+         WHERE status = '' AND completed_by IS NOT NULL`
+      );
+    }
+    // أي حالة فارغة متبقية (كانت expired/rejected/locked) تُعتبر ملغاة
+    await conn.query(`UPDATE rep_transfers SET status = 'cancelled' WHERE status = ''`);
+
     // تعديل حالة التحويل إلى pending/completed/cancelled فقط (إذا كانت القيم القديمة موجودة)
     const rtEnum = await conn.query(
       `SELECT COLUMN_TYPE FROM information_schema.COLUMNS
@@ -106,18 +124,7 @@ async function main() {
     // 2. جدول issue_vouchers — استبدال in_transit/settled/rejected بـ pending/completed/cancelled
     // ============================================================
 
-    // إزالة أعمدة القبول/الرفض القديمة إذا كانت موجودة
-    const ivCols = ['settled_by', 'settled_at', 'rejected_by', 'rejected_at', 'rejection_reason'];
-    for (const col of ivCols) {
-      if (await columnExists(conn, 'issue_vouchers', col)) {
-        await conn.query(`ALTER TABLE issue_vouchers DROP COLUMN ${col}`);
-        console.log('تم إسقاط العمود:', col, 'من جدول issue_vouchers');
-      } else {
-        console.log('العمود غير موجود (مُسقط مسبقاً):', col);
-      }
-    }
-
-    // إضافة أعمدة التأكيد إذا لم تكن موجودة
+    // إضافة أعمدة التأكيد إذا لم تكن موجودة (قبل إسقاط الأعمدة القديمة)
     if (!await columnExists(conn, 'issue_vouchers', 'confirmed_by')) {
       await conn.query(`ALTER TABLE issue_vouchers ADD COLUMN confirmed_by INT UNSIGNED NULL COMMENT 'المندوب الذي أكّد استلام الإذن' AFTER issued_by`);
       console.log('أضيف العمود confirmed_by إلى جدول issue_vouchers');
@@ -132,17 +139,58 @@ async function main() {
     }
 
     // تعديل حالة إذن الصرف إلى draft/pending/completed/cancelled فقط
+    // مهم: ننقل البيانات ونحدّث الحالات القديمة أثناء احتواء الـ ENUM على القيمتين القديمة والجديدة
+    // قبل تضييقه، لأن تضييق الـ ENUM أولاً يحوّل القيم القديمة إلى ''.
     const ivEnum = await conn.query(
       `SELECT COLUMN_TYPE FROM information_schema.COLUMNS
        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='issue_vouchers' AND COLUMN_NAME='status'`
     );
-    if (ivEnum[0].length && ivEnum[0][0].COLUMN_TYPE.includes("'in_transit'")) {
-      await conn.query(`ALTER TABLE issue_vouchers MODIFY COLUMN status ENUM('draft','pending','completed','cancelled') NOT NULL DEFAULT 'draft'`);
-      // تحويل الحالات القديمة: issued → pending, in_transit → pending, settled → completed, rejected → cancelled
+    const ivColType = ivEnum[0].length ? ivEnum[0][0].COLUMN_TYPE : '';
+    const hasOldIvCols = (await columnExists(conn, 'issue_vouchers', 'settled_by'))
+      || (await columnExists(conn, 'issue_vouchers', 'rejected_by'));
+    const hasOldIvStatuses = ["'in_transit'", "'settled'", "'received'", "'rejected'"]
+      .some(v => ivColType.includes(v));
+
+    if (hasOldIvCols || hasOldIvStatuses) {
+      // توسيع مؤقت للـ ENUM ليشمل القديم والجديد معاً
+      await conn.query(`ALTER TABLE issue_vouchers MODIFY COLUMN status ENUM('draft','pending','completed','cancelled','issued','in_transit','received','rejected','settled') NOT NULL DEFAULT 'draft'`);
+
+      // نقل بيانات من أكّد/رفض من الأعمدة القديمة إلى أعمدة التأكيد الجديدة
+      if (await columnExists(conn, 'issue_vouchers', 'settled_by')) {
+        await conn.query(
+          `UPDATE issue_vouchers
+           SET confirmed_by = COALESCE(confirmed_by, settled_by),
+               confirmed_at = COALESCE(confirmed_at, settled_at)
+           WHERE settled_by IS NOT NULL`
+        );
+      }
+      if (await columnExists(conn, 'issue_vouchers', 'rejected_by')) {
+        await conn.query(
+          `UPDATE issue_vouchers
+           SET confirmed_by = COALESCE(confirmed_by, rejected_by),
+               confirmed_at = COALESCE(confirmed_at, rejected_at)
+           WHERE rejected_by IS NOT NULL`
+        );
+      }
+
+      // تحويل الحالات القديمة: issued/in_transit → pending، received/settled → completed، rejected → cancelled
       await conn.query(`UPDATE issue_vouchers SET status='pending' WHERE status IN ('issued','in_transit')`);
-      await conn.query(`UPDATE issue_vouchers SET status='completed' WHERE status='settled'`);
+      await conn.query(`UPDATE issue_vouchers SET status='completed' WHERE status IN ('received','settled')`);
       await conn.query(`UPDATE issue_vouchers SET status='cancelled' WHERE status='rejected'`);
+
+      await conn.query(`ALTER TABLE issue_vouchers MODIFY COLUMN status ENUM('draft','pending','completed','cancelled') NOT NULL DEFAULT 'draft'`);
       console.log('تم تعديل حالات issue_vouchers إلى draft/pending/completed/cancelled');
+    }
+
+    // إزالة أعمدة القبول/الرفض القديمة إذا كانت موجودة
+    const ivCols = ['settled_by', 'settled_at', 'rejected_by', 'rejected_at', 'rejection_reason'];
+    for (const col of ivCols) {
+      if (await columnExists(conn, 'issue_vouchers', col)) {
+        await conn.query(`ALTER TABLE issue_vouchers DROP COLUMN ${col}`);
+        console.log('تم إسقاط العمود:', col, 'من جدول issue_vouchers');
+      } else {
+        console.log('العمود غير موجود (مُسقط مسبقاً):', col);
+      }
     }
 
     await conn.commit();

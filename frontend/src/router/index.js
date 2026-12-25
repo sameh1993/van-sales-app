@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 
 import AppLayout from '@/layouts/AppLayout.vue';
+import Login from '@/pages/Login.vue';
 import ForecastList from '@/pages/ForecastList.vue';
 import ForecastDetail from '@/pages/ForecastDetail.vue';
 import ForecastForm from '@/pages/ForecastForm.vue';
@@ -22,8 +23,10 @@ import NotFound from '@/pages/NotFound.vue';
 import RepToRepTransfer from '@/pages/RepToRepTransfer.vue';
 
 const router = createRouter({
-  history: createWebHistory('/app'),
+  // التطبيق مستقل على جذره (بورت/دومين خاص) — لا يوجد بادئة /app
+  history: createWebHistory('/'),
   routes: [
+    { path: '/login', name: 'login', component: Login, meta: { public: true } },
     {
       path: '/',
       component: AppLayout,
@@ -46,7 +49,7 @@ const router = createRouter({
         { path: 'targets', name: 'targets', component: Targets, meta: { followupAccess: true } },
         { path: 'visits', name: 'visits', component: Visits, meta: { visitAccess: true } },
         { path: 'visits/:id', name: 'visit-detail', component: VisitDetail, props: true, meta: { visitAccess: true } },
-        { path: 'visits/urgent', name: 'urgent-visits', component: UrgentVisits, meta: { repOnly: true } },
+        { path: 'visits/urgent', name: 'urgent-visits', component: UrgentVisits, meta: { urgentAccess: true } },
     { path: 'rep-to-rep-transfer', name: 'rep-to-rep-transfer', component: RepToRepTransfer, meta: { repOnly: true } },
         { path: ':pathMatch(.*)*', name: 'not-found', component: NotFound },
       ],
@@ -60,10 +63,17 @@ router.beforeEach(async (to) => {
     try {
       await auth.load();
     } catch (error) {
-      // 401 بيتم تحويله لصفحة الدخول من interceptor الـ http
-      return false;
+      // 401 بيتم التعامل معاه داخل التطبيق (بدون تحويل للباك أوفيس)
+      if (to.meta.public) return true;
+      return { name: 'login', query: to.fullPath && to.fullPath !== '/' ? { redirect: to.fullPath } : {} };
     }
   }
+
+  if (to.meta.public) {
+    if (auth.user) return { name: auth.isRep ? 'home' : 'forecasts' };
+    return true;
+  }
+  if (!auth.user) return { name: 'login' };
 
   if (to.meta.mode === 'new' && !auth.canCreateForecast) {
     return { name: 'forecasts' };
@@ -71,6 +81,9 @@ router.beforeEach(async (to) => {
 
   if (to.meta.repOnly && !auth.canCreateInvoice) {
     return { name: 'forecasts' };
+  }
+  if (to.meta.urgentAccess && !auth.canViewUrgentVisits) {
+    return { name: auth.isRep ? 'home' : 'forecasts' };
   }
   if (to.name === 'home' && !auth.isRep) return { name: 'forecasts' };
   if (to.meta.debtPermission && !auth.canViewCustomerDebts) return { name: 'home' };
@@ -88,6 +101,7 @@ router.beforeEach(async (to) => {
 });
 
 const TITLES = {
+  login: 'تسجيل الدخول',
   'forecast-detail': 'تفاصيل الفوركاست',
   invoices: 'فواتير اليوم',
   'invoice-new': 'فاتورة بيع جديدة',

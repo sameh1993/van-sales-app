@@ -26,7 +26,26 @@ async function list({ repIds = null, month = null } = {}, conn) {
   const [rows] = await db(conn).query(
     `SELECT t.*, u.name rep_name, i.name item_name FROM rep_targets t JOIN reps r ON r.id=t.rep_id
      JOIN users u ON u.id=r.user_id LEFT JOIN items i ON i.id=t.item_id WHERE ${where.join(' AND ')} ORDER BY t.target_month DESC,u.name,i.name`, params);
-  return rows;
+  const achievementCache = new Map();
+  const output = [];
+  for (const row of rows) {
+    const targetMonth = String(row.target_month).slice(0, 7);
+    const cacheKey = `${row.rep_id}|${targetMonth}`;
+    let achieved = null;
+    if (!achievementCache.has(cacheKey)) {
+      achievementCache.set(cacheKey, await achievement(row.rep_id, targetMonth, conn));
+    }
+    const summary = achievementCache.get(cacheKey);
+    achieved = summary.rows.find((a) => a.target_type === row.target_type
+      && String(a.item_id ?? '') === String(row.item_id ?? '')) || null;
+    output.push({
+      ...row,
+      type: row.target_type,
+      achieved: achieved ? achieved.achieved : '0.0000',
+      percentage: achieved ? achieved.percentage : '0.00',
+    });
+  }
+  return output;
 }
 
 async function achievement(repId, month, conn) {
@@ -70,4 +89,18 @@ async function achievements(repIds, month, conn) {
   return output;
 }
 
-module.exports = { upsert, list, achievement, achievements };
+async function saveTarget({ repId, month, type, itemId = null, value, userId }) {
+  const conn = await db(null).getConnection();
+  try {
+    await upsert({ repId, month, type, itemId, value, userId }, conn);
+    await conn.commit();
+    return true;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+module.exports = { upsert, list, achievement, achievements, saveTarget };

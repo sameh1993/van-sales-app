@@ -4,6 +4,7 @@
  * بدون كود سري، بدون محاولات إدخال، بدون قفل.
  */
 
+const crypto = require('crypto');
 const pool = require('../config/db');
 const repTransferModel = require('../models/repTransferModel');
 const itemModel = require('../models/itemModel');
@@ -31,6 +32,7 @@ async function newForm(req, res) {
     pageTitle: 'تحويل بين مندوبين',
     active: 'rep_transfers',
     items,
+    clientUuid: crypto.randomUUID(),
   });
 }
 
@@ -177,4 +179,17 @@ async function cancel(req, res) {
   }
 }
 
-module.exports = { index, newForm, create, view, confirm, cancel };
+/** جلب كميات أصناف مخزون مندوب (JSON لنموذج التحويل في الباك أوفيس) */
+async function repStock(req, res) {
+  const repId = Number(req.params.repId);
+  if (!repId) return res.status(400).json({ error: 'مندوب غير صحيح' });
+  try {
+    const stock = await repTransferModel.getRepStock(repId);
+    return res.json(stock);
+  } catch (err) {
+    console.error('REP STOCK ERROR:', err.message);
+    return res.status(500).json({ error: 'تعذر جلب مخزون المندوب' });
+  }
+}
+
+module.exports = { index, newForm, create, view, confirm, cancel, repStock };

@@ -191,18 +191,12 @@
         </template>
 
         <template #body-cell-voucher="props">
-                    {{ props.row.converted_issue_voucher_id ? props.row.converted_issue_voucher_id : " -- " }}
-          <!-- <q-td :props="props">
-  
-            <a
-              v-if="props.row.converted_issue_voucher_id"
-              class="text-primary num"
-              :href="`/issue-vouchers/${props.row.converted_issue_voucher_id}`"
-            >
+          <q-td :props="props">
+            <span v-if="props.row.converted_issue_voucher_id" class="num text-weight-bold">
               #{{ props.row.converted_issue_voucher_id }}
-            </a>
+            </span>
             <span v-else class="text-grey-6">—</span>
-          </q-td> -->
+          </q-td>
         </template>
 
         <template #body-cell-actions="props">

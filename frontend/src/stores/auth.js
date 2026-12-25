@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import http from '@/api/http';
+import http, { resetCsrfToken } from '@/api/http';
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({ user: null, loaded: false }),
@@ -10,6 +10,7 @@ export const useAuthStore = defineStore('auth', {
     canCreateForecast: (state) => !!state.user && (state.user.permissions || []).includes('forecast.propose'),
     canCreateInvoice: (state) => !!state.user && !!state.user.repId && (state.user.permissions || []).includes('invoice.create'),
     canAssignUrgentVisit: (state) => !!state.user && (state.user.permissions || []).includes('urgent_visit.assign'),
+    canViewUrgentVisits: (state) => !!state.user && !!state.user.repId && (state.user.permissions || []).includes('visit.create'),
     canViewCustomerDebts: (state) => !!state.user && !!state.user.repId && (state.user.permissions || []).includes('customer_debt.view'),
     canViewTreasury: (state) => !!state.user && (state.user.permissions || []).includes('treasury.view'),
     canScheduleVisits: (state) => !!state.user && (state.user.permissions || []).includes('visit.schedule'),
@@ -38,8 +39,16 @@ export const useAuthStore = defineStore('auth', {
       this.loaded = true;
       return this.user;
     },
+    async login(username, password) {
+      const { data } = await http.post('/auth/login', { username, password });
+      resetCsrfToken();
+      this.user = data.user;
+      this.loaded = true;
+      return this.user;
+    },
     async logout() {
       await http.post('/logout');
+      resetCsrfToken();
       this.user = null;
       this.loaded = false;
     },

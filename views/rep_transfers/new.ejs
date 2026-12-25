@@ -55,7 +55,7 @@
     const repId = this.value;
     if (!repId) return;
     try {
-      const res = await fetch('/api/reps/' + repId + '/stock');
+      const res = await fetch('/rep-transfers/reps/' + repId + '/stock');
       const data = await res.json();
       document.querySelectorAll('.available-qty').forEach(el => {
         const itemId = el.dataset.itemId;
