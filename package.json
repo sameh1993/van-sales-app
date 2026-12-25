@@ -8,6 +8,7 @@
     "dev": "nodemon server.js --trace-deprecation",
     "app:dev": "vite --config frontend/vite.config.js",
     "app:build": "vite build --config frontend/vite.config.js",
+    "app:build:prod": "VITE_API_BASE_URL='' npm run app:build:prod",
     "app:cap:init": "npx cap init",
     "app:cap:add-android": "npx cap add android",
     "app:cap:sync": "npx cap sync android",

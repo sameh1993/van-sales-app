@@ -121,7 +121,8 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5173;
-app.listen(PORT, () => console.log(`✓ السيرفر شغال على http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`✓ السيرفر شغال على http://localhost:${PORT}
+                                          DB_Host: ${process.env.DB_HOST}`));
 
 // لقطة يومية قابلة لإعادة التشغيل؛ لا نعتمد على مكتبة cron إضافية.
 function scheduleWarehouseSnapshot() {

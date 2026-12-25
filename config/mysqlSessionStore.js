@@ -1,4 +1,5 @@
 const session = require('express-session');
+var pool = require("./db.js")
 
 /** مخزن جلسات MySQL يعتمد على pool المشروع الحالي. */
 class MySQLSessionStore extends session.Store {
