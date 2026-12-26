@@ -14,6 +14,8 @@ const labels = require('./lib/labels');
 
 const app = express();
 app.set('sessionCookieName', 'connect.sid');
+// على Vercel/Proxy ينتهي HTTPS عند الـ Edge؛ بدونه يرفض express-session إرسال كوكي الجلسة في production
+app.set('trust proxy', 1);
 
 // حماية HTTP القياسية؛ نعطل CSP الافتراضي مؤقتًا لأن صفحات EJS الحالية
 // تستخدم Bootstrap/Font Awesome/Google Fonts من CDN، مع إبقاء بقية الرؤوس الأمنية.

@@ -12,6 +12,7 @@ const { listApiCustomerDebts } = require('../../scripts/validators/invoiceValida
 const authorizationModel = require('../../models/authorizationModel');
 const settingsModel = require('../../models/settingsModel');
 const bcrypt = require('bcryptjs');
+const csrf = require('../../middleware/csrf');
 const userModel = require('../../models/userModel');
 const asyncHandler = require('../../middleware/asyncHandler');
 const { loginRateLimit } = require('../../middleware/rateLimit');
@@ -37,6 +38,7 @@ router.post('/auth/login', loginRateLimit(), asyncHandler(async (req, res) => {
   await new Promise((resolve, reject) => {
     req.session.regenerate((err) => (err ? reject(err) : resolve()));
   });
+  const csrfToken = csrf.issueCsrfToken(req);
   req.session.user = {
     id: user.id, name: user.name, username: user.username, role: user.role,
     repId: rep ? rep.id : null,
@@ -49,6 +51,7 @@ router.post('/auth/login', loginRateLimit(), asyncHandler(async (req, res) => {
   });
 
   return res.json({
+    csrfToken,
     user: {
       id: user.id,
       name: user.name,

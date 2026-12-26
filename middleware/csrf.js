@@ -8,6 +8,12 @@ function tokenFor(req) {
   return req.session.csrfToken;
 }
 
+/** إصدار توكن جديد بعد تجديد الجلسة (تسجيل الدخول) لمنع إعادة استخدام التوكن القديم. */
+function issueCsrfToken(req) {
+  req.session.csrfToken = crypto.randomBytes(32).toString('hex');
+  return req.session.csrfToken;
+}
+
 const PUBLIC_API_POST_PATHS = new Set(['/api/auth/login']);
 
 function csrf(req, res, next) {
@@ -18,6 +24,8 @@ function csrf(req, res, next) {
   if (req.path.startsWith('/api/') && !req.session.user && !PUBLIC_API_POST_PATHS.has(req.path)) {
     return res.status(401).json({ error: 'الجلسة انتهت — سجّل الدخول من جديد', code: 'AUTH_REQUIRED' });
   }
+  // تسجيل الدخول نقطة عامة وتُجدَّد الجلسة فور نجاحها، لذا لا يُشترط توكن CSRF قبلها
+  if (PUBLIC_API_POST_PATHS.has(req.path) && !req.session.user) return next();
 
   const expected = token || tokenFor(req);
 
@@ -30,4 +38,5 @@ function csrf(req, res, next) {
   return next();
 }
 
+csrf.issueCsrfToken = issueCsrfToken;
 module.exports = csrf;

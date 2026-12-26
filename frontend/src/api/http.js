@@ -21,6 +21,12 @@ export function resetCsrfToken() {
   csrfRequest = null;
 }
 
+/** حفظ التوكن الجديد الصادر مع تسجيل الدخول لتفادي طلب /csrf إضافي. */
+export function setCsrfToken(token) {
+  csrfToken = token || null;
+  csrfRequest = null;
+}
+
 http.interceptors.request.use(async (config) => {
   const method = String(config.method || 'get').toLowerCase();
   if (!['post', 'put', 'patch', 'delete'].includes(method)) return config;
@@ -39,9 +45,21 @@ http.interceptors.request.use(async (config) => {
 http.interceptors.response.use(
   (response) => response,
   (error) => {
+    // لو انتهت صلاحية توكن CSRF (أو تجدّدت الجلسة)، نجدد التوكن ونعيد الطلب مرة واحدة تلقائيًا
+    if (error.response?.status === 403
+      && error.response?.data?.code === 'CSRF_INVALID'
+      && error.config
+      && !error.config._csrfRetried) {
+      csrfToken = null;
+      csrfRequest = null;
+      error.config._csrfRetried = true;
+      return http(error.config);
+    }
+
     const url = String(error.config?.url || '');
     const isLoginRequest = url.includes('/auth/login');
-    const loginPath = `${import.meta.env.VITE_APP_BASE || ''}/login`;
+    const appBase = String(import.meta.env.VITE_APP_BASE || '').replace(/\/+$/, '');
+    const loginPath = `${appBase}/login`;
     if (error.response && error.response.status === 401 && !isLoginRequest && window.location.pathname !== loginPath) {
       window.location.assign(loginPath);
     }

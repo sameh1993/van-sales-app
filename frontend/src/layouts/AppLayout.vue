@@ -174,7 +174,8 @@ const initials = computed(() => (user.value?.name ? user.value.name.substring(0,
 async function logout() {
   try {
     await auth.logout();
-    window.location.assign(`${import.meta.env.VITE_APP_BASE || ''}/login`);
+    const appBase = String(import.meta.env.VITE_APP_BASE || '').replace(/\/+$/, '');
+    window.location.assign(`${appBase}/login`);
   } catch (error) {
     Notify.create({
       type: 'negative',

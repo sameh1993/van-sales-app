@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import http, { resetCsrfToken } from '@/api/http';
+import http, { resetCsrfToken, setCsrfToken } from '@/api/http';
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({ user: null, loaded: false }),
@@ -56,7 +56,7 @@ export const useAuthStore = defineStore('auth', {
     },
     async login(username, password) {
       const { data } = await http.post('/auth/login', { username, password });
-      resetCsrfToken();
+      setCsrfToken(data.csrfToken);
       this.user = data.user;
       this.loaded = true;
       return this.user;
