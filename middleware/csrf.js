@@ -14,18 +14,18 @@ function issueCsrfToken(req) {
   return req.session.csrfToken;
 }
 
-const PUBLIC_API_POST_PATHS = new Set(['/api/auth/login']);
+// نقطتا تسجيل الدخول عامتان وتُجدَّد الجلسة فور نجاحهما، لذا لا يُشترط توكن CSRF قبلهما
+const PUBLIC_LOGIN_PATHS = new Set(['/api/auth/login', '/login']);
 
 function csrf(req, res, next) {
   const shouldIssueToken = req.session.user || req.path === '/login' || req.path === '/api/csrf';
   const token = req.session.csrfToken || (shouldIssueToken ? tokenFor(req) : null);
   res.locals.csrfToken = token;
   if (SAFE_METHODS.has(req.method)) return next();
-  if (req.path.startsWith('/api/') && !req.session.user && !PUBLIC_API_POST_PATHS.has(req.path)) {
+  if (req.path.startsWith('/api/') && !req.session.user && !PUBLIC_LOGIN_PATHS.has(req.path)) {
     return res.status(401).json({ error: 'الجلسة انتهت — سجّل الدخول من جديد', code: 'AUTH_REQUIRED' });
   }
-  // تسجيل الدخول نقطة عامة وتُجدَّد الجلسة فور نجاحها، لذا لا يُشترط توكن CSRF قبلها
-  if (PUBLIC_API_POST_PATHS.has(req.path) && !req.session.user) return next();
+  if (PUBLIC_LOGIN_PATHS.has(req.path) && !req.session.user) return next();
 
   const expected = token || tokenFor(req);
 

@@ -7,6 +7,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const { loginRateLimit } = require('../middleware/rateLimit');
 
 router.get('/login', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   if (req.session.user) return res.redirect('/dashboard');
   // رسائل الفلاش تُقرأ مرة واحدة في middleware العام (res.locals.messages)،
   // لذلك نعرضها من هناك بدل قراءتها مرة ثانية فترجع فارغة.
