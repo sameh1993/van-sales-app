@@ -26,8 +26,8 @@ import Routes from '@/pages/Routes.vue';
 import DistributionRoutes from '@/pages/DistributionRoutes.vue';
 
 const router = createRouter({
-  // التطبيق مستقل على جذره (بورت/دومين خاص) — لا يوجد بادئة /app
-  history: createWebHistory('/'),
+  // محلياً الجذر /، وعلى Vercel يُضبط VITE_APP_BASE=/app/ ليتعايش مع الباك أوفيس
+  history: createWebHistory(import.meta.env.VITE_APP_BASE || '/'),
   routes: [
     { path: '/login', name: 'login', component: Login, meta: { public: true } },
     {

@@ -41,6 +41,7 @@ app.use(session({
   store: new MySQLSessionStore(pool),
   resave: false,
   saveUninitialized: false,
+  connectionLimit: 10,
   cookie: {
     maxAge: 8 * 60 * 60 * 1000,
     httpOnly: true,
@@ -125,8 +126,6 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5173;
-app.listen(PORT, () => console.log(`✓ السيرفر شغال على http://localhost:${PORT}
-                                          DB_Host: ${process.env.DB_HOST}`));
 
 // لقطة يومية قابلة لإعادة التشغيل؛ لا نعتمد على مكتبة cron إضافية.
 function scheduleWarehouseSnapshot() {
@@ -138,4 +137,12 @@ function scheduleWarehouseSnapshot() {
     scheduleWarehouseSnapshot();
   }, Math.max(1000, next.getTime() - now.getTime()));
 }
-scheduleWarehouseSnapshot();
+
+// على Vercel يُستورد التطبيق كـ Serverless Function بدون listen أو مؤقت داخلي.
+if (require.main === module) {
+  app.listen(PORT, () => console.log(`✓ السيرفر شغال على http://localhost:${PORT}
+                                          DB_Host: ${process.env.DB_HOST}`));
+  scheduleWarehouseSnapshot();
+}
+
+module.exports = app;

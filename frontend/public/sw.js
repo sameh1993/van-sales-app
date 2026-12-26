@@ -1,5 +1,7 @@
-const CACHE = 'van-sales-app-v2';
-const APP_SHELL = ['/', '/index.html'];
+const CACHE = 'van-sales-app-v3';
+// يعمل مع الجذر / محلياً ومع /app/ على Vercel دون تعديل يدوي
+const BASE = self.registration.scope;
+const APP_SHELL = [BASE, `${BASE}index.html`];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -26,7 +28,7 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     fetch(event.request).catch(() =>
-      caches.match(event.request).then((cached) => cached || caches.match('/index.html'))
+      caches.match(event.request).then((cached) => cached || caches.match(`${BASE}index.html`))
     )
   );
 });

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install",
+  "buildCommand": "VITE_APP_BASE=/app/ npm run app:build",
+  "outputDirectory": "public",
+  "env": {
+    "VITE_APP_BASE": "/app/"
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.js" },
+    { "source": "/app/(.*)", "destination": "/app/index.html" },
+    { "source": "/(.*)", "destination": "/api/backoffice.js" }
+  ]
+}

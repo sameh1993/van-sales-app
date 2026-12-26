@@ -13,7 +13,7 @@ const appServerTarget = process.env.APP_SERVER_URL || 'http://127.0.0.1:3001';
  */
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
-  base: '/',
+  base: process.env.VITE_APP_BASE || '/',
   plugins: [
     vue({ template: { transformAssetUrls } }),
     quasar(),

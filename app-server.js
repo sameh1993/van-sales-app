@@ -85,4 +85,8 @@ app.use((err, req, res, next) => {
   return res.status(status).send(message);
 });
 
-app.listen(APP_PORT, () => console.log(`✓ سيرفر تطبيق المبيعات شغال على http://localhost:${APP_PORT}`));
+if (require.main === module) {
+  app.listen(APP_PORT, () => console.log(`✓ سيرفر تطبيق المبيعات شغال على http://localhost:${APP_PORT}`));
+}
+
+module.exports = app;

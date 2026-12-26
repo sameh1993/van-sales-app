@@ -9,9 +9,10 @@ import './css/app.scss';
 import App from './App.vue';
 import router from './router';
 
-// تسجيل Service Worker لتطبيق المبيعات على نطاق الجذر (السيرفر المستقل للتطبيق)
+// تسجيل Service Worker على بادئة التطبيق (/ محلياً، /app/ على Vercel)
+const APP_BASE = import.meta.env.VITE_APP_BASE || '/';
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  navigator.serviceWorker.register('/sw.js', { scope: '/' })
+  navigator.serviceWorker.register(`${APP_BASE}sw.js`, { scope: APP_BASE })
     .then((registration) => {
       console.log('SW registered:', registration.scope);
     })

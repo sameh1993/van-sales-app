@@ -41,8 +41,9 @@ http.interceptors.response.use(
   (error) => {
     const url = String(error.config?.url || '');
     const isLoginRequest = url.includes('/auth/login');
-    if (error.response && error.response.status === 401 && !isLoginRequest && window.location.pathname !== '/login') {
-      window.location.assign('/login');
+    const loginPath = `${import.meta.env.VITE_APP_BASE || ''}/login`;
+    if (error.response && error.response.status === 401 && !isLoginRequest && window.location.pathname !== loginPath) {
+      window.location.assign(loginPath);
     }
     return Promise.reject(error);
   },
