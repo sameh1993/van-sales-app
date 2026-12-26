@@ -1,6 +1,13 @@
 <%- include('../layout/header') %>
 <div class="card-x" dir="rtl">
   <h5>المتابعة اليومية للفريق</h5>
+  <% if (res.locals.can('urgent_visit.assign')) { %>
+  <div class="mb-3">
+    <a href="/urgent-visits" class="btn btn-brand w-100">
+      <i class="fa-solid fa-arrow-up-right-from-square ms-1"></i> تكليف زيارة عاجلة
+    </a>
+  </div>
+  <% } %>
   <div class="table-responsive">
     <table class="table table-x mb-0">
       <thead><tr><th>المندوب</th><th>المخزن</th><th>قيمة العربية</th><th>المبيعات</th><th>المرتجعات</th><th>التحصيل</th></tr></thead>

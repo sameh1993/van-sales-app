@@ -45,7 +45,8 @@
       </div>
 
       <q-list dark padding>
-        <q-item v-if="auth.isRep" clickable :to="{ name: 'home' }" exact active-class="bg-primary text-white">
+        <!-- <q-item v-if="auth.isRep" clickable :to="{ name: 'home' }" exact active-class="bg-primary text-white"> -->
+        <q-item clickable :to="{ name: 'home' }" exact active-class="bg-primary text-white">
           <q-item-section avatar><q-icon name="home" /></q-item-section>
           <q-item-section>الرئيسية</q-item-section>
         </q-item>
@@ -105,6 +106,7 @@
           <q-item-section>تحويل بين المناديب</q-item-section>
         </q-item>
 
+        
         <template v-if="auth.canViewFollowup">
           <q-item clickable :to="{ name: 'team-followup' }" exact active-class="bg-primary text-white">
             <q-item-section avatar><q-icon name="groups" /></q-item-section>
@@ -116,6 +118,21 @@
             <q-item-section>أهداف المناديب</q-item-section>
           </q-item>
         </template>
+        
+        <q-item v-if="auth.canViewRoutes" clickable :to="{ name: 'routes' }" exact active-class="bg-primary text-white">
+          <q-item-section avatar><q-icon name="route" /></q-item-section>
+          <q-item-section>خطوط السير</q-item-section>
+        </q-item>
+
+        <q-item v-if="auth.canViewRoutes" clickable :to="{ name: 'distribution-routes' }" exact active-class="bg-primary text-white">
+          <q-item-section avatar><q-icon name="event" /></q-item-section>
+          <q-item-section>خطوط التوزيع</q-item-section>
+        </q-item>
+<!-- 
+        <q-item v-if="auth.user" clickable :to="{ name: 'permissions' }" exact active-class="bg-primary text-white">
+          <q-item-section avatar><q-icon name="lock" /></q-item-section>
+          <q-item-section>صلاحياتي</q-item-section>
+        </q-item> -->
       </q-list>
     </q-drawer>
 

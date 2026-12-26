@@ -55,6 +55,7 @@ router.post('/auth/login', loginRateLimit(), asyncHandler(async (req, res) => {
       username: user.username,
       role: user.role,
       permissions,
+      permissionGrants: authorizationModel.listPermissionGrants(authz),
       repId: rep ? rep.id : null,
       warehouseId: rep ? rep.warehouse_id : null,
       treasuryId: rep ? rep.treasury_id : null,
@@ -95,7 +96,8 @@ router.get('/me', async (req, res, next) => {
       name: user.name,
       username: user.username,
       role: user.role,
-      permissions: user.permissions || [],
+      permissions: Object.keys(authorization.grants),
+      permissionGrants: authorizationModel.listPermissionGrants(authorization),
       repId: user.repId || null,
       warehouseId: user.warehouseId || null,
       treasuryId: user.treasuryId || null,
@@ -131,6 +133,7 @@ router.use('/cash-remittances', require('./cashRemittances'));
 router.use('/supervisor', require('./supervisor'));
 router.use('/targets', require('./targets'));
 router.use('/batches', require('./batches'));
+router.use('/routes', require('./routes'));
 
 // ---- تحويل بين المناديب (U5) لنطبيق /app — نفس نموذج الواجهة الإدارية ----
 const pool = require('../../config/db');

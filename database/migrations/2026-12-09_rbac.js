@@ -12,7 +12,7 @@ const permissions = [
 const roles = {
   admin: { name: 'أدمن', scope: 'all', all: true },
   sales_manager: { name: 'مدير مبيعات', scope: 'all', codes: ['target.set','forecast.view','sales_stats.view','lost_sales.view','rep_daily_followup.view','invoice.view','report.view'] },
-  supervisor: { name: 'مشرف', scope: 'team', codes: ['forecast.approve','forecast.view','rep_daily_followup.view','customer_statement.view','rep_statement.view','sales_stats.view','invoice.view','lost_sales.view'] },
+  supervisor: { name: 'مشرف', scope: 'team', codes: ['forecast.approve','forecast.view','rep_daily_followup.view','customer_statement.view','rep_statement.view','sales_stats.view','invoice.view','lost_sales.view','visit.schedule','urgent_visit.assign'] },
   warehouse_manager: { name: 'مدير مخزن', scope: 'all', codes: ['forecast.view','forecast.approve','lost_sales.view','warehouse_ledger.view','car_balance.view','warehouse.view','issue_voucher.view','issue_voucher.create','issue_voucher.edit','issue_voucher.approve','receipt_voucher.view','return_voucher.view','transfer.view','report.view'] },
   warehouse_keeper: { name: 'أمين مخزن', scope: 'all', codes: ['forecast.view','forecast.approve','issue_voucher.view','issue_voucher.create','issue_voucher.edit','issue_voucher.approve','receipt_voucher.view','receipt_voucher.create','return_voucher.view','return_voucher.create','transfer.view','transfer.create','rep_stocktake.review','warehouse.view','warehouse.manage','car_balance.view'] },
   treasury_accountant: { name: 'محاسب الخزينة', scope: 'all', codes: ['cash_transfer.confirm','supplier_payment.execute','expense.create','treasury.view','supplier_payment.approve','report.view'] },

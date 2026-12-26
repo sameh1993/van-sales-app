@@ -110,7 +110,21 @@
     <div class="v num" style="font-size:28px;color:var(--red);"><%= Number(stats.custBalance).toLocaleString('en-US') %> ج.م</div>
   </div>
 
-  <% if (['admin', 'sales_manager', 'warehouse_manager'].includes(role)) { %>
+  <% if (role !== 'rep' && stats.targetValue) { %>
+    <div class="row g-3 mb-3">
+      <div class="col-12">
+        <div class="stat-card">
+          <i class="fa-solid fa-percent mb-2 fs-4"></i>
+          <div class="v num" style="color:var(--primary);">
+            <%= Math.round((Number(stats.todaySalesTotal) / Number(stats.targetValue)) * 100) %>
+          </div>
+          <div class="l">نسبة مبيعات اليوم من الهدف</div>
+        </div>
+      </div>
+    </div>
+  <% } %>
+
+  <% if (['admin', 'sales_manager', 'warehouse_manager', 'supervisor'].includes(role)) { %>
     <div class="d-flex gap-2 mt-3 flex-wrap">
       <a href="/forecasts/new" class="btn btn-brand px-4">
         <i class="fa-solid fa-plus ms-1"></i> عمل فوركاست لمندوب

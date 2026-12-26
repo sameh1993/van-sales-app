@@ -21,6 +21,9 @@ import TeamFollowup from '@/pages/TeamFollowup.vue';
 import Targets from '@/pages/Targets.vue';
 import NotFound from '@/pages/NotFound.vue';
 import RepToRepTransfer from '@/pages/RepToRepTransfer.vue';
+import Permissions from '@/pages/Permissions.vue';
+import Routes from '@/pages/Routes.vue';
+import DistributionRoutes from '@/pages/DistributionRoutes.vue';
 
 const router = createRouter({
   // التطبيق مستقل على جذره (بورت/دومين خاص) — لا يوجد بادئة /app
@@ -47,6 +50,9 @@ const router = createRouter({
         { path: 'treasury', name: 'treasury', component: Treasury, meta: { repOnly: true, treasuryAccess: true } },
         { path: 'team-followup', name: 'team-followup', component: TeamFollowup, meta: { followupAccess: true } },
         { path: 'targets', name: 'targets', component: Targets, meta: { followupAccess: true } },
+        { path: 'permissions', name: 'permissions', component: Permissions },
+        { path: 'routes', name: 'routes', component: Routes, meta: { routeAccess: true } },
+        { path: 'distribution-routes', name: 'distribution-routes', component: DistributionRoutes, meta: { routeAccess: true } },
         { path: 'visits', name: 'visits', component: Visits, meta: { visitAccess: true } },
         { path: 'visits/:id', name: 'visit-detail', component: VisitDetail, props: true, meta: { visitAccess: true } },
         { path: 'visits/urgent', name: 'urgent-visits', component: UrgentVisits, meta: { urgentAccess: true } },
@@ -93,6 +99,7 @@ router.beforeEach(async (to) => {
   if (to.meta.settlementAccess && !auth.canAccessSettlements) return { name: 'forecasts' };
   if (to.meta.remittanceAccess && !auth.canAccessRemittances) return { name: 'forecasts' };
   if (to.meta.followupAccess && !auth.canViewFollowup) return { name: 'forecasts' };
+  if (to.meta.routeAccess && !auth.canViewRoutes) return { name: 'forecasts' };
 
   // الزيارة هي وحدة العمل (PROJECT_CONTEXT 1.9): لا تُفتح فاتورة بدون زيارة مفتوحة.
   if (to.name === 'invoice-new' && !to.query.visit_id) return { name: 'visits', query: { new: '1' } };
@@ -116,6 +123,9 @@ const TITLES = {
   treasury: 'خزنتي',
   'team-followup': 'متابعة الفريق',
   targets: 'أهداف المندوبين',
+  permissions: 'صلاحياتي',
+  routes: 'خطوط السير',
+  'distribution-routes': 'خطوط التوزيع',
 };
 
 router.afterEach((to) => {

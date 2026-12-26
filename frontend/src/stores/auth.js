@@ -30,6 +30,21 @@ export const useAuthStore = defineStore('auth', {
     canConfirmRemittance: (state) => !!state.user && (state.user.permissions || []).includes('cash_transfer.confirm'),
     canAccessRemittances: (state) => !!state.user && ((!!state.user.repId && (state.user.permissions || []).includes('cash_transfer.request')) || (state.user.permissions || []).includes('cash_transfer.confirm')),
     canViewFollowup: (state) => !!state.user && (state.user.permissions || []).includes('rep_daily_followup.view'),
+    canViewRoutes: (state) => !!state.user && (
+      (state.user.permissions || []).includes('visit.schedule')
+      || (state.user.permissions || []).includes('collection.review')
+    ),
+    canManageRoutes: (state) => !!state.user && (state.user.permissions || []).includes('visit.schedule'),
+    // الصلاحيات الحقيقية كما يرسلها السيرفر (الوصف العربي والنطاق من جدول RBAC)
+    permissionGrants: (state) => (state.user && Array.isArray(state.user.permissionGrants))
+      ? state.user.permissionGrants
+      : (state.user?.permissions || []).map((code) => ({
+        code,
+        description: code,
+        module: '',
+        scopes: [],
+        approvalLimit: null,
+      })),
   },
   actions: {
     async load(force = false) {
